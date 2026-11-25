@@ -6,8 +6,8 @@ description: Run OpenCode sessions on the user's private boxd machines, one work
 # boxd sessions
 
 The machine running this session is the source of truth. A work is one task with one id, one machine (`oc-<workId>`) and
-one root session; the work machine is a cache with more CPU. Read a tool's description before its first call; the input
-names below are the real ones.
+one root session plus the child sessions its subagents start; the work machine is a cache with more CPU. Read a tool's
+description before its first call; the input names below are the real ones.
 
 ## The order
 
@@ -30,7 +30,9 @@ runs one command with a timeout; `boxd_reassign({ from, to })` moves an unstarte
 `boxd_golden` builds golden images (`boxd_ensure` builds a missing one by itself); `boxd_events_list({ since })` reads the
 ledger's phase changes as events, for a collector or a script.
 
-`saved` says whether this machine holds the work: `fresh` (a harvest after the last prompt), `stale` or `none`.
+`saved` says whether this machine holds the work: `fresh` (a harvest after the last prompt), `stale` or `none`. A
+work's phase covers its whole session tree: it is busy while the root or any child session its subagents start runs, so a
+coordinating root waiting on subagents is not idle.
 
 ## Many works at once
 

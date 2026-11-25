@@ -42,6 +42,11 @@ beforeEach(async () => {
   fake?.dispose()
   guestServer.sessions.clear()
   guestServer.pending.clear()
+  guestServer.quirks.activeFails = false
+  guestServer.quirks.ignoresTypeFilter = false
+  guestServer.quirks.listFails = false
+  guestServer.quirks.listTimes = true
+  guestServer.quirks.vanished.clear()
   fake = startFakeCli({ guestPort: guestServer.port })
   runtime = clocked(fake)
   machine = fake.machine({ name: "oc-review-api", region: "fra", labels: { owner: "opencode-boxd" } })
@@ -201,6 +206,53 @@ describe("sessions", () => {
     if (process.platform === "linux") expect(phase.reading?.residentGiB).toBeGreaterThan(0)
     else expect(phase.reading).toEqual({ residentGiB: 0, load1: 0 })
     expect(await runtime.guest.phase(await readTarget(), { sessionId: "ses_none" }, context())).toMatchObject({ phase: "missing", outcome: null })
+  })
+
+  test("phase is busy while a child session runs, and lastActivityAt is the tree's newest time", async () => {
+    await setup()
+    guestServer.sessions.set("ses_root", { id: "ses_root", busy: false, directory: DIRECTORY, messages: [], inbox: [], updated: 1_700_000_000_000 })
+    guestServer.sessions.set("ses_child", { id: "ses_child", parentID: "ses_root", busy: true, directory: DIRECTORY, messages: [], inbox: [], updated: 1_700_000_000_000 })
+    guestServer.say("ses_root", "The coordinator's report.", 1_700_000_000_500)
+    guestServer.say("ses_child", "The subagent's own words.", 1_763_200_000_000)
+    const phase = await runtime.guest.phase(await readTarget(), { sessionId: "ses_root" }, context())
+    expect(phase).toMatchObject({ phase: "busy", lastActivityAt: "2025-11-15T09:46:40.000Z", lastText: "The coordinator's report." })
+    expect(phase.outcome).toBeNull()
+  })
+
+  test("phase stays idle when every session in the tree is idle, with the tree's newest time", async () => {
+    await setup()
+    guestServer.sessions.set("ses_root", { id: "ses_root", busy: false, directory: DIRECTORY, messages: [], inbox: [], updated: 1_700_000_000_000 })
+    guestServer.sessions.set("ses_child", { id: "ses_child", parentID: "ses_root", busy: false, directory: DIRECTORY, messages: [], inbox: [], updated: 1_763_200_000_000 })
+    guestServer.complete("ses_root")
+    const phase = await runtime.guest.phase(await readTarget(), { sessionId: "ses_root" }, context())
+    expect(phase).toMatchObject({ phase: "idle", outcome: "completed", lastActivityAt: "2025-11-15T09:46:40.000Z" })
+  })
+
+  test("phase stays busy when the root runs, whatever the children say", async () => {
+    await setup()
+    guestServer.sessions.set("ses_root", { id: "ses_root", busy: true, directory: DIRECTORY, messages: [], inbox: [], updated: 1_700_000_000_000 })
+    guestServer.sessions.set("ses_child", { id: "ses_child", parentID: "ses_root", busy: false, directory: DIRECTORY, messages: [], inbox: [], updated: 1_700_000_000_000 })
+    expect(await runtime.guest.phase(await readTarget(), { sessionId: "ses_root" }, context())).toMatchObject({ phase: "busy" })
+  })
+
+  test("phase ignores a busy child of another root, and a child that vanishes while the tree is read", async () => {
+    await setup()
+    guestServer.sessions.set("ses_root", { id: "ses_root", busy: false, directory: DIRECTORY, messages: [], inbox: [], updated: 1_700_000_000_000 })
+    guestServer.sessions.set("ses_other", { id: "ses_other", busy: false, directory: DIRECTORY, messages: [], inbox: [], updated: 1_700_000_000_000 })
+    guestServer.sessions.set("ses_stranger", { id: "ses_stranger", parentID: "ses_other", busy: true, directory: DIRECTORY, messages: [], inbox: [], updated: 1_763_200_000_000 })
+    expect(await runtime.guest.phase(await readTarget(), { sessionId: "ses_root" }, context())).toMatchObject({ phase: "idle", lastActivityAt: "2023-11-14T22:13:20.000Z" })
+    // A list without times reads each child; one that disappears in between is skipped, not failed.
+    guestServer.sessions.set("ses_gone", { id: "ses_gone", parentID: "ses_root", busy: true, directory: DIRECTORY, messages: [], inbox: [], updated: 1_763_200_000_000 })
+    guestServer.quirks.listTimes = false
+    guestServer.quirks.vanished.add("ses_gone")
+    expect(await runtime.guest.phase(await readTarget(), { sessionId: "ses_root" }, context())).toMatchObject({ phase: "idle", lastActivityAt: "2023-11-14T22:13:20.000Z" })
+  })
+
+  test("a failed tree listing fails the phase read instead of reporting an idle tree", async () => {
+    await setup()
+    guestServer.sessions.set("ses_root", { id: "ses_root", busy: true, directory: DIRECTORY, messages: [], inbox: [], updated: 1_700_000_000_000 })
+    guestServer.quirks.listFails = true
+    expect((await fail(runtime.guest.phase(await readTarget(), { sessionId: "ses_root" }, context())))?.code).toBe("GUEST_FAILED")
   })
 
   test("export writes each session of the tree on the guest with its marks; the copy back matches its digest", async () => {

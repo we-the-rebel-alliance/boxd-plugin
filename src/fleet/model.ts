@@ -12,6 +12,9 @@
  *   prompt reached since its last read.
  * - **Guest text stays data.** `lastText` and `tail` are redacted and cut; a failed run's words become a §5 code
  *   before they reach an event or a notice.
+ * - **A work is its whole session tree.** Its phase is `busy` while any session in it (the root and every child its
+ *   subagents started) is active, and `lastActivityAt` is the newest time in the tree. A tree listing that fails fails
+ *   the read, so a read that could not see the tree never answers idle.
  */
 import { BoxdError, isCode, type Code } from "../errors.js"
 import type { Phase, WorkRecord } from "../ledger/types.js"
