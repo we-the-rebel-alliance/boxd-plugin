@@ -88,8 +88,9 @@ costs no guest read; a cursor older than the kept log answers the full view with
 an idle machine's idle clock, and status never does. `/boxd-status` and the dialog read no guest at all.
 
 A phase read covers the work's whole session tree, not only its root: the work is `busy` while any session in the tree
-runs, and `lastActivityAt` is the newest time in it, so a root that waits on its subagents is not mistaken for an idle
-work. `lastText`, `tail`, `waiting` and `needsInput` stay the root coordinator's report and asks.
+runs, and `lastActivityAt` is the newest session time in it, never older than the root's last assistant message, so a
+root that waits on its subagents is not mistaken for an idle work. `lastText`, `tail`, `waiting` and `needsInput` stay the
+root coordinator's report and asks.
 
 ## The watcher and notices
 
