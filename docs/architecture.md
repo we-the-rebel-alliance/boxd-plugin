@@ -90,7 +90,8 @@ an idle machine's idle clock, and status never does. `/boxd-status` and the dial
 A phase read covers the work's whole session tree, not only its root: the work is `busy` while any session in the tree
 runs, and `lastActivityAt` is the newest session time in it, never older than the root's last assistant message, so a
 root that waits on its subagents is not mistaken for an idle work. `lastText`, `tail`, `waiting` and `needsInput` stay the
-root coordinator's report and asks.
+root coordinator's report and asks. A tree listing that fails fails the read: the work keeps its cached phase, never an
+idle answer from a read that could not see its children.
 
 ## The watcher and notices
 

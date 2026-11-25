@@ -189,7 +189,7 @@ afterAll(async () => {
 
 /** Runs the real helper's phase read against the proxy, as the guest port does. */
 async function phaseOf(sessionID: string): Promise<Record<string, unknown>> {
-  const child = spawn("/usr/bin/python3", [guest], { env: { PATH: "/usr/bin:/bin" } })
+  const child = spawn("python3", [guest], { env: { PATH: process.env.PATH ?? "/usr/bin:/bin" } })
   child.stdin.end(JSON.stringify({ action: "phase", sessionId: sessionID, base: `http://127.0.0.1:${proxy.port}` }))
   let stdout = ""
   let stderr = ""
