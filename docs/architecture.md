@@ -85,7 +85,9 @@ than 3 works that share a reason and a code fold into one `groups` line. `since`
 costs no guest read; a cursor older than the kept log answers the full view with `cursorExpired: true`.
 
 `boxd_job` takes one listing at most 2 s old and reads each running work's guest once: an explicit job pays one reset of
-an idle machine's idle clock, and status never does. `/boxd-status` and the dialog read no guest at all.
+an idle machine's idle clock, and status never does. Its `lastText` is cut to 300 characters; `full: true` returns the
+whole last assistant message up to 64,000 characters with its line breaks, and the watcher's in-process cache keeps the
+300-character cut either way. `/boxd-status` and the dialog read no guest at all.
 
 ## The watcher and notices
 

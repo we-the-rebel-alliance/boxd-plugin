@@ -60,7 +60,8 @@ returns `{ state, counts, results }` with the results in input order. Read a too
    copies files from here into the work tree first.
 3. A **notice** says when works change: one line in the coordinating session, naming the works and the cursor to read
    the rest with. `boxd_job` reads one work or many live, `boxd_status` the whole fleet, and `boxd_events_list` the
-   ledger's phase changes as events.
+   ledger's phase changes as events. `boxd_job` cuts `lastText` to 300 characters; `full: true` returns the whole last
+   assistant message, line breaks kept, up to 64,000 characters (an imported v0 guest answers at most 2,000).
 4. `boxd_harvest` brings the work's transcript and git back here. Each session is copied, verified, and then replaces
    this machine's copy; the last good copy is never overwritten before the new one is verified. `files` brings outputs
    back, and `git` reports a commit no remote ref holds.
