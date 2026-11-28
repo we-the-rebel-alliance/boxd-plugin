@@ -4,6 +4,7 @@ import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { machineRuns } from "../../src/fleet/machines.js"
+import type { Listing, OpContext } from "../../src/ports.js"
 import type { ListResult, OrphanResult } from "../../src/results.js"
 import { startWorld, type World } from "../support/fleet-world.js"
 
@@ -32,6 +33,15 @@ async function copied(w: World, workIds: readonly string[]): Promise<{ readonly 
 
 const restoredIds = (result: ListResult<OrphanResult>) => result.results.flatMap((item) => (item.state === "restored" && item.workId ? [item.workId] : []))
 const adoptedIds = (result: ListResult<OrphanResult>) => result.results.flatMap((item) => (item.state === "adopted" && item.workId ? [item.workId] : []))
+
+/** The registry machine's own fields the fresh read checks, as the fake state holds them. */
+type RegistryState = { labels: Record<string, string>; sharing: string; isolated: boolean }
+
+/** No ledger file was written: no id and no works tree. */
+const notWritten = (w: World) => {
+  expect(existsSync(join(w.root, "ledger-id"))).toBe(false)
+  expect(existsSync(join(w.root, "v1", "works"))).toBe(false)
+}
 
 describe("boxd_ensure select registry", () => {
   test("restores the records from the registry copy, then adopts a work made after the last copy", async () => {
@@ -91,6 +101,71 @@ describe("boxd_ensure select registry", () => {
     await expect(runsOf(w).boxd_ensure({ select: "registry" }, call())).rejects.toThrow(/REGISTRY_INVALID/)
     expect(existsSync(join(w.root, "ledger-id"))).toBe(false)
     expect(existsSync(join(w.root, "v1", "works", "first", "work.json"))).toBe(false)
+  })
+
+  test("refuses a registry whose labels change before the fresh read, and writes nothing", async () => {
+    const changes: Array<(machine: RegistryState) => void> = [
+      (machine) => {
+        machine.labels.owner = "not-boxd"
+      },
+      (machine) => {
+        machine.labels.ledger = "abcdef1234"
+      },
+    ]
+    for (const change of changes) {
+      world = await startWorld()
+      const w = world
+      await w.work("first")
+      await copied(w, ["first"])
+      rmSync(w.root, { recursive: true, force: true })
+      const runs = machineRuns(
+        {
+          ...w.services,
+          boxd: {
+            ...w.services.boxd,
+            async list(settings: { readonly maxAgeMs: number }, context: OpContext): Promise<Listing> {
+              const listing = await w.services.boxd.list(settings, context)
+              w.counter.fake.update((state) => {
+                const machine = state.machines.find((entry) => entry.labels.role === "registry")
+                if (machine) change(machine)
+              })
+              return listing
+            },
+          },
+        },
+        { intervalMs: 50 },
+      )
+      await expect(runs.boxd_ensure({ select: "registry" }, call())).rejects.toThrow(/REGISTRY_INVALID/)
+      notWritten(w)
+      await w.dispose()
+      world = undefined
+    }
+  })
+
+  test("refuses a registry that is shared or isolated, and writes nothing", async () => {
+    const changes: Array<(machine: RegistryState) => void> = [
+      (machine) => {
+        machine.sharing = "shared"
+      },
+      (machine) => {
+        machine.isolated = true
+      },
+    ]
+    for (const change of changes) {
+      world = await startWorld()
+      const w = world
+      await w.work("first")
+      await copied(w, ["first"])
+      w.counter.fake.update((state) => {
+        const machine = state.machines.find((entry) => entry.labels.role === "registry")
+        if (machine) change(machine)
+      })
+      rmSync(w.root, { recursive: true, force: true })
+      await expect(runsOf(w).boxd_ensure({ select: "registry" }, call())).rejects.toThrow(/REGISTRY_INVALID/)
+      notWritten(w)
+      await w.dispose()
+      world = undefined
+    }
   })
 
   test("a dry run lists the records and the later orphan, and writes nothing", async () => {
