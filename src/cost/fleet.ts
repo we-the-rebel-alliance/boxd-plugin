@@ -36,6 +36,22 @@ export function matches(select: SelectName, work: WorkSnapshot): boolean {
 
 export const workPerHour = (work: WorkSnapshot, rates: Rates) => perHour(work.phase, work.size, work.reading, rates)
 
+/**
+ * One machine's cost split across the works on it. Each share is money; the last takes the rounding remainder, so the
+ * shares add up to the machine's figure exactly.
+ */
+export function sharesOf(total: number, workIds: readonly string[]): ReadonlyMap<string, number> {
+  const values = new Map<string, number>()
+  if (workIds.length === 0) return values
+  let left = money(total)
+  workIds.forEach((workId, index) => {
+    const share = index === workIds.length - 1 ? left : money(total / workIds.length)
+    values.set(workId, share)
+    left = money(left - share)
+  })
+  return values
+}
+
 export interface FleetFigures {
   readonly perHour: number
   readonly running: number
@@ -43,20 +59,37 @@ export interface FleetFigures {
   readonly works: ReadonlyArray<{ readonly workId: string; readonly perHour: number }>
 }
 
-/** The fleet's estimated cost per hour, and each work's. */
+/**
+ * The fleet's estimated cost per hour, and each work's. Works that share a machine, as a shared machine's slots do,
+ * cost it once: its highest slot estimate is the whole machine, split across the works on it. A work with no machine id
+ * is never grouped with another, because an unknown id is not a shared machine. `running` and `asleep` count machines.
+ */
 export function figures(works: readonly WorkSnapshot[], rates: Rates): FleetFigures {
+  const groups = new Map<string, WorkSnapshot[]>()
+  for (const [index, work] of works.entries()) {
+    const key = work.machineId === null ? `unknown:${index}` : `machine:${work.machineId}`
+    const group = groups.get(key)
+    if (group) group.push(work)
+    else groups.set(key, [work])
+  }
   let total = 0
   let running = 0
   let asleep = 0
-  const each: { workId: string; perHour: number }[] = []
-  for (const work of works) {
-    const hour = workPerHour(work, rates)
-    total += hour
-    if (isRunning(work.phase)) running++
-    else if (work.phase === "asleep") asleep++
-    each.push({ workId: work.workId, perHour: money(hour) })
+  const shares = new Map<string, number>()
+  for (const group of groups.values()) {
+    let machineHour = 0
+    for (const work of group) machineHour = Math.max(machineHour, workPerHour(work, rates))
+    total += machineHour
+    if (group.some((work) => isRunning(work.phase))) running++
+    else if (group.every((work) => work.phase === "asleep")) asleep++
+    for (const [workId, share] of sharesOf(machineHour, group.map((work) => work.workId))) shares.set(workId, share)
   }
-  return { perHour: money(total), running, asleep, works: each }
+  return {
+    perHour: money(total),
+    running,
+    asleep,
+    works: works.map((work) => ({ workId: work.workId, perHour: shares.get(work.workId) ?? 0 })),
+  }
 }
 
 const call = (tool: string, select: SelectName) => `${tool}({ select: "${select}" })`

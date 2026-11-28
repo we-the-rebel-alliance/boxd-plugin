@@ -67,6 +67,23 @@ describe("the boxd-sessions skill", () => {
     expect(capabilities).toContain("outcome: completed")
   })
 
+  test("teaches when to pack works onto a shared machine, and how the fleet treats one", () => {
+    const text = readSkills()[0]!.content
+    for (const phrase of ['machine: "<name>"', "oc-shared-<name>", "slotsPerMachine", "docs fix", "review", "build", "long run", "subagents"]) {
+      expect(text).toContain(phrase)
+    }
+    const read = (path: string) => readFileSync(join(ROOT, path), "utf8")
+    const capabilities = read("docs/capabilities.md")
+    const configuration = read("docs/configuration.md")
+    for (const doc of [capabilities, configuration]) {
+      expect(doc).toContain("slotsPerMachine")
+      expect(doc).toContain("shared machine")
+      expect(doc).toContain("act on every work beside it")
+    }
+    expect(capabilities).toContain("split across its open slot works")
+    expect(capabilities).toContain("a harvest saves only that work's sessions, git and files")
+  })
+
   test("teaches the registry copy, its report and what the machine holds", () => {
     const read = (path: string) => readFileSync(join(ROOT, path), "utf8")
     const architecture = read("docs/architecture.md")

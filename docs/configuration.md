@@ -113,7 +113,11 @@ A project with a git identity and a machine budget that refuses rather than warn
 
 - `slotsPerMachine` caps how many open works one shared machine may hold, 4 by default. A work joins a shared machine
   with `boxd_ensure({ machine: "<name>" })`: the first work that names it creates `oc-shared-<name>` at that work's
-  region and size, later works join it, and a differing size or region is refused rather than resizing the machine.
+  region and size, later works join it, and a differing size or region is refused rather than resizing the machine. Each
+  slot has its own folder, password, OpenCode server, logs and declared variables, and `submit`, `job`, `read`,
+  `harvest` and the watcher act on that slot alone. A slot work's `drop` and `sleep` are refused, because either would
+  act on every work beside it. The cost block counts the machine once and splits its per-hour estimate and boxd's
+  machine cost across its open slot works.
 - `regions` is the placement allowlist for a new machine and a new golden image; a work that already lives in another
   region still converges, resumes and drops there.
 - `automation` is the plugin's own harvest-and-hibernate of finished works. `auto` means on at `access: "all"` and off

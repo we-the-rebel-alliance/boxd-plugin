@@ -129,6 +129,37 @@ describe("the per-hour estimate (§C.1)", () => {
     expect(block.works?.find((row) => row.workId === "b")?.machine).toBeNull()
   })
 
+  test("two slot works on one shared machine are counted once, each with its share", async () => {
+    const shared = "vm_shared" as never
+    const usage: Usage = { available: true, currency: "EUR", total: 0.42, estimated: false, complete: true, asOf: T0.toISOString(), rates: { ...EUR, source: "usage" }, machines: [{ machineId: shared, cost: 0.42 }] }
+    const f = make({
+      works: [work("a", { machineId: shared }), work("b", { machineId: shared })],
+      records: [record("a", { machineId: shared, machine: "oc-shared-team", slot: true }), record("b", { machineId: shared, machine: "oc-shared-team", slot: true })],
+      usage,
+    })
+    const block = await f.services.cost.block({ works: true, limit: 10 }, tag)
+    // One machine's estimate, not one per work, split across the works listed on it.
+    expect(block.perHour.estimate).toBeCloseTo(perHour("idle", "4x16", { residentGiB: 3, load1: 0 }, EUR), 10)
+    expect(block.perHour).toMatchObject({ running: 1, asleep: 0 })
+    expect(block.works?.map((row) => row.machine)).toEqual([0.21, 0.21])
+    expect(block.works?.reduce((sum, row) => sum + (row.machine ?? 0), 0)).toBeCloseTo(0.42, 10)
+  })
+
+  test("a shared machine with one asleep slot is one running machine, not a running and an asleep machine", async () => {
+    const shared = "vm_shared" as never
+    const f = make({ works: [work("a", { machineId: shared }), work("b", { machineId: shared, phase: "asleep" })] })
+    const block = await f.services.cost.block({ works: false, limit: 0 }, tag)
+    expect(block.perHour.estimate).toBeCloseTo(perHour("idle", "4x16", { residentGiB: 3, load1: 0 }, EUR), 10)
+    expect(block.perHour).toMatchObject({ running: 1, asleep: 0 })
+  })
+
+  test("works without a machine id are not one shared machine", async () => {
+    const f = make({ works: [work("a", { machineId: null }), work("b", { machineId: null })] })
+    const block = await f.services.cost.block({ works: false, limit: 0 }, tag)
+    expect(block.perHour.estimate).toBeCloseTo(2 * perHour("idle", "4x16", { residentGiB: 3, load1: 0 }, EUR), 10)
+    expect(block.perHour).toMatchObject({ running: 2, asleep: 0 })
+  })
+
   test("machine-seconds and their cost from the ledger: this ledger, today and since the oldest open work, with usage unavailable", async () => {
     const day = localDay(T0)
     const yesterday = minutesAgo(T0, 1_500)
