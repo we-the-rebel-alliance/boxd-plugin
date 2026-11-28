@@ -21,7 +21,9 @@ export function ledgerPort(store: Ledger): LedgerPort {
   return {
     id: (_context) => store.id(),
     currentId: (_context) => store.currentId(),
+    adoptId: (id, _context) => store.adoptId(id),
     get: (workId, _context) => store.get(workId),
+    importRecord: (record, context) => store.importRecord(record, context.signal),
     async phases(filter, _context) {
       const { works } = await store.refresh()
       return new Map(Object.entries(works).filter(([, entry]) => filter.closed || entry.state === "open"))

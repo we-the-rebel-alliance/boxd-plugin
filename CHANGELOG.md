@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `boxd_ensure({ select: "registry" })` restores an empty ledger from its registry machine: it copies every record,
+  export, patch and `untracked/` set down, checks each digest, takes the copy's ledger id, and then adopts the works
+  made after the last copy. `dryRun` lists what it would restore and adopt, and a ledger with records is refused.
+
 ## 0.1.0 (2026-11-28)
 
 Warm images, slots on shared machines, the done signal, labelled work events, machine-hours and cost in the ledger, a

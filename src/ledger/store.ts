@@ -164,6 +164,26 @@ export class Ledger {
     }
   }
 
+  /**
+   * Takes another ledger's id on an empty ledger, as a registry restore does: writes the id file whole beside it and
+   * renames it over any id this root held, so a reader sees the old id or the whole new one, never a half-written file.
+   */
+  async adoptId(id: string): Promise<void> {
+    if (!LEDGER_ID.test(id)) throw boxdError("LEDGER_FAILED", `"${id}" is not a ledger id (ten lowercase hex digits).`)
+    const path = join(this.root, LEDGER_PATHS.id)
+    const temp = tempBeside(path)
+    try {
+      await ensureDir(this.root)
+      await writeFileAtomic(temp, `${id}\n`)
+      await rename(temp, path)
+      this.ledgerId = id
+    } catch (error) {
+      throw ledgerError("write its id", error)
+    } finally {
+      await unlink(temp).catch(() => undefined)
+    }
+  }
+
   // ── Paths ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
   workDir(workId: string): string {
@@ -276,6 +296,12 @@ export class Ledger {
   /** Writes one whole record under its lock (re-entrant inside `withWork`), copy-on-write. */
   async put(record: WorkRecord, signal?: AbortSignal): Promise<WorkRecord> {
     return (await this.mutate(record.workId, () => record, signal))!
+  }
+
+  /** Writes a record restored from a registry copy, under its lock and copy-on-write, after checking its format and id. */
+  async importRecord(record: WorkRecord, signal?: AbortSignal): Promise<void> {
+    this.check(record.workId, record)
+    await this.put(record, signal)
   }
 
   /** Every open work (closed ones too with `closed: true`), in work-id order. */

@@ -99,6 +99,9 @@ describe("argv", () => {
       "machine", "cp", "-r", "/laptop/untracked", "oc-a:/home/boxd/.boxd-plugin/registry/untracked", "--region", "fra",
     ])
     expect(argv.copyFromArgs("fra", "oc-a", "/home/boxd/.boxd-plugin/exports/ses_a.json", "/laptop/x.tmp")).toEqual(["machine", "cp", "oc-a:/home/boxd/.boxd-plugin/exports/ses_a.json", "/laptop/x.tmp", "--region", "fra"])
+    expect(argv.copyTreeFromArgs("fra", "oc-a", "/home/boxd/.boxd-plugin/registry/untracked", "/laptop/untracked")).toEqual([
+      "machine", "cp", "-r", "oc-a:/home/boxd/.boxd-plugin/registry/untracked", "/laptop/untracked", "--region", "fra",
+    ])
     expect(() => argv.copyFromArgs("fra", "oc-a", "/home/boxd/../etc/passwd", "/x")).toThrow(/NAME_INVALID/)
     expect(() => argv.execArgs("fra", "oc-a", "  ", 5, false)).toThrow(/NAME_INVALID/)
   })

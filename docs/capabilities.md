@@ -131,7 +131,11 @@ None.
 - **The registry.** The watcher keeps a durable copy of the ledger on `oc-reg-<ledgerId>`, made on first need in the
   first work's region with daily disk backups. It copies the `ledger-id` file, records, exports, patches and
   `untracked/` sets whose digest changed, never locks. `/boxd` shows the machine, the time of the last complete copy,
-  the works it holds and a warning when the copy failed or is more than one sweep behind.
+  the works it holds and a warning when the copy failed or is more than one sweep behind. On an empty ledger,
+  `ensure` with `{ select: "registry" }` restores that copy: it chooses the organisation's registry (or the one
+  `ledger: "<id>"` names), wakes it, copies every record, export, patch and `untracked/` set down, checks each digest,
+  takes the copy's ledger id, and then adopts the works made after the last copy. A ledger with records is refused;
+  `dryRun` lists what it would restore and adopt.
 - **Orphans.** The fleet status classifies every machine as a work here, this ledger's registry, another ledger's work,
   kept by a `keep` selector, a golden builder, or an orphan with its reason and whether the plugin may act on it.
   `ensure` with

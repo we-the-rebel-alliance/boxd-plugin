@@ -527,7 +527,8 @@ function copy() {
       writeFileSync(target, bytes.subarray(0, Math.floor(bytes.length / 2)))
       fail("error: connection reset during copy")
     }
-    copyFileSync(path, target)
+    if (flags["-r"]) cpSync(path, target, { recursive: true })
+    else copyFileSync(path, target)
     process.stdout.write(`copied ${source} → ${target}\n`)
     return
   }

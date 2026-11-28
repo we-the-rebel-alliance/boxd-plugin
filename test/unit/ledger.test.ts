@@ -130,6 +130,14 @@ describe("records", () => {
     await expect(ledger.mutate("alpha", () => record("beta"))).rejects.toThrow(/LEDGER_FAILED/)
     await expect(ledger.mutate("Bad_Id", () => record("Bad_Id"))).rejects.toThrow(/NAME_INVALID/)
   }, LEDGER_TEST_TIMEOUT_MS)
+
+  test("importRecord writes a record from a registry copy under its lock, and refuses another format or id", async () => {
+    const ledger = await emptyLedger()
+    await ledger.importRecord(record("alpha", { title: "restored" }))
+    expect((await ledger.get("alpha"))?.title).toBe("restored")
+    await expect(ledger.importRecord({ ...record("alpha"), format: 2 as never })).rejects.toThrow(/LEDGER_FAILED/)
+    await expect(ledger.importRecord({ ...record("alpha"), workId: "Bad_Id" })).rejects.toThrow(/NAME_INVALID/)
+  }, LEDGER_TEST_TIMEOUT_MS)
 })
 
 describe("the index", () => {
@@ -495,5 +503,19 @@ describe("the ledger's id", () => {
     writeFileSync(join(ledger.root, "ledger-id"), "not an id\n")
     await expect(ledger.id()).rejects.toThrow(/LEDGER_FAILED/)
     expect(readFileSync(join(ledger.root, "ledger-id"), "utf8")).toBe("not an id\n")
+  })
+
+  test("adoptId takes a registry ledger's id on an empty ledger, replacing any id it held", async () => {
+    const ledger = await emptyLedger()
+    const before = await ledger.id()
+    const adopted = "0123456789"
+    await ledger.adoptId(adopted)
+    expect(await ledger.currentId()).toBe(adopted)
+    expect(await ledger.id()).toBe(adopted)
+    expect(readFileSync(join(ledger.root, "ledger-id"), "utf8").trim()).toBe(adopted)
+    expect(await new Ledger(ledger.root).id()).toBe(adopted)
+    expect(readdirSync(ledger.root).filter((name) => name.endsWith(".tmp"))).toEqual([])
+    expect(before).not.toBe(adopted)
+    await expect(ledger.adoptId("short")).rejects.toThrow(/LEDGER_FAILED/)
   })
 })

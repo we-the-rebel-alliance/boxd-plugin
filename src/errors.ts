@@ -223,6 +223,28 @@ export const CODES = {
     next: "boxd_ensure({ workId }) again: it adopts the machine if one landed.",
   },
 
+  // The registry copy.
+  REGISTRY_MISSING: {
+    state: "refused",
+    message: "No registry machine in the organisation holds a ledger copy, or none holds the ledger the call named.",
+    next: 'Check the organisation\'s machines with boxd machine list --json, leave ledger out to take the only registry, or name the right one with ledger: "<id>", then call boxd_ensure({ select: "registry" }) again.',
+  },
+  REGISTRY_AMBIGUOUS: {
+    state: "refused",
+    message: "More than one registry machine holds a ledger copy, and the call did not name which one to restore.",
+    next: 'Pass ledger: "<the ledger id>" with the copy to restore, then call boxd_ensure({ select: "registry" }) again.',
+  },
+  REGISTRY_NOT_EMPTY: {
+    state: "refused",
+    message: "This ledger already has records, and a restore would replace them, so nothing was changed.",
+    next: 'Run the restore on an empty ledger: move this ledger\'s folder aside, then call boxd_ensure({ select: "registry" }) again.',
+  },
+  REGISTRY_INVALID: {
+    state: "failed",
+    message: "The registry copy failed its checks, so nothing was written.",
+    next: 'Read the message, check the registry machine with the boxd CLI, then call boxd_ensure({ select: "registry" }) again.',
+  },
+
   // The ledger.
   LEDGER_FAILED: { state: "failed", message: "The ledger could not be read or written.", next: "Check that the ledger folder is writable, then restart OpenCode." },
   LEDGER_LOCKED: { state: "busy", message: "Another OpenCode process holds this work's lock.", next: "The same call again in a few seconds." },

@@ -67,6 +67,14 @@ inside one work for separate small tasks: each packed work has its own id, phase
 the fleet and the ledger see it. A slot work's `drop` and `sleep` are refused, because either would act on every work
 beside it.
 
+## Rebuild an operator
+
+The ledger keeps a durable copy on its registry machine, `oc-reg-<ledgerId>`. A rebuilt operator with an empty ledger
+restores it with `tools.boxd.ensure({ select: "registry", dryRun: true })`: the answer lists the works it would restore
+from the registry and the newer works it would adopt. Run the same call without `dryRun` to write them. If the
+organisation has more than one registry, pass `ledger: "<the ledger id>"` to choose. A ledger with records is refused:
+the restore only writes on an empty ledger. Every file is checked against the copy's digest before anything is written.
+
 ## Orphans
 
 A machine belongs to a work here, to another ledger, to a `keep` selector, to a golden builder, or to no one. The last

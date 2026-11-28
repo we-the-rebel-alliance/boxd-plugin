@@ -42,6 +42,7 @@ import {
   copyStdinToArgs,
   copyToArgs,
   copyTreeArgs,
+  copyTreeFromArgs,
   createBuilderArgs,
   createRegistryArgs,
   createWorkArgs,
@@ -385,6 +386,11 @@ export function createBoxdCli(options: BoxdCliOptions): BoxdPort {
     async copyFrom(target, guestPath, localPath, context) {
       const guard = readGuard(target)
       await cli(copyFromArgs(target.region, target.name, guestPath, localPath), context, TIMEOUTS.cp, { machine: target.name, region: target.region }, guard)
+    },
+
+    async copyTreeFrom(target, guestPath, localPath, context) {
+      const guard = readGuard(target)
+      await cli(copyTreeFromArgs(target.region, target.name, guestPath, localPath), context, TIMEOUTS.cp, { machine: target.name, region: target.region }, guard)
     },
 
     async machineLimit(context) {
