@@ -15,7 +15,7 @@ import { startAutomation } from "./automation.js"
 import { PLUGIN_ID } from "./constants.js"
 import { createCost, internalsOf } from "./cost/index.js"
 import { PUBLIC_RATES } from "./cost/rates.js"
-import { fleetStatus } from "./fleet/status.js"
+import { fleetStatus, statusInput } from "./fleet/status.js"
 import { createHandlers } from "./handlers/index.js"
 import { createRuns } from "./handlers/runs.js"
 import { CHANGED_CAPABILITY } from "./handlers/run.js"
@@ -86,14 +86,14 @@ export function createBoxdPlugin(seam: BoxdSeam = {}) {
       const cost: CostServices = { ...fleet, actions }
 
       let reads = 0
-      const fleetRead = () =>
-        fleetStatus(fleet, { view: "attention", limit: 10, include: [], order: "activity" }, { tag: { callId: `status-${++reads}`, source: "status-command" }, guestReads: false })
+      const fleetRead = (input: Record<string, unknown> = {}) =>
+        fleetStatus(fleet, statusInput({ view: "attention", limit: 10, include: [], order: "activity", ...input }), { tag: { callId: `status-${++reads}`, source: "status-command" }, guestReads: false })
       const worksRead = () =>
         fleetStatus(fleet, { view: "all", limit: 300, include: [], order: "activity" }, { tag: { callId: `list-${++reads}`, source: "status-command" }, guestReads: false })
       const status: StatusDeps = {
         hostVersion: host.version ?? ctx.app.version,
         problems: () => [...problems.values()],
-        fleet: fleetRead,
+        fleet: (input) => fleetRead(input),
         works: worksRead,
       }
 
@@ -117,7 +117,7 @@ export function createBoxdPlugin(seam: BoxdSeam = {}) {
             access: options.access,
             options,
             problems: () => [...problems.values()],
-            fleet: fleetRead,
+            fleet: () => fleetRead({ by: "product" }),
             rules: rulesFor(manifest, options.access),
             agents: async () => (await ctx.agent.list()).data,
             changes: CHANGES,

@@ -3,7 +3,7 @@
  * method takes one (none do: boxd's one account is the machine's own identity) and validates every door against it.
  */
 import type { JsonSchema } from "@we-the-rebel-alliance/plugin-contract/manifest"
-import { LIST_MAX_ITEMS, REGIONS, SIZES } from "../ports.js"
+import { LIST_MAX_ITEMS, REGIONS, SIZES, WORK_LABEL_KEYS } from "../ports.js"
 import { WORK_PATTERN } from "../call.js"
 
 const object = (properties: Record<string, JsonSchema>, required: readonly string[] = []): JsonSchema => ({
@@ -90,7 +90,21 @@ export const PROBE_INPUT: JsonSchema = object({
   source: { type: "string", enum: ["works"], description: 'The source: "works", the only one.' },
 })
 
+const WORK_LABEL = (description: string): JsonSchema => ({ type: "string", pattern: "^[A-Za-z0-9._/@:-]{0,63}$", description })
+
 export const STATUS_INPUT: JsonSchema = object({
+  by: choice([...WORK_LABEL_KEYS], 'Group the fleet by one work label instead of only counting it: "product", "role", "feature" or "task". The answer carries groups with awake, busy, asleep, open, cost per hour and today\'s running hours for each value.'),
+  where: {
+    type: "object",
+    description: 'Only count works that carry these labels, for example { role: "lane" }. Needs by.',
+    properties: {
+      product: WORK_LABEL("The product the work serves."),
+      role: WORK_LABEL("What the work does for the feature."),
+      feature: WORK_LABEL("The feature the work serves."),
+      task: WORK_LABEL("The task the work does."),
+    },
+    additionalProperties: false,
+  },
   list: { type: "string", enum: ["works"], description: 'For a consumer binding the boxd.works.list snapshot: "works" answers the contract\'s list output instead of the plugin status.' },
 })
 

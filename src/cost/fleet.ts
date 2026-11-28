@@ -12,8 +12,9 @@
  * | `boxd_harvest` | `unsaved-finished` | finished works (running or asleep) whose `saved` is not `fresh`, or whose laptop copy is unverified |
  * | `boxd_drop` | `saved-finished` | works with `saved: fresh` and outcome `completed`, running or asleep, not busy, laptop copy not unverified |
  */
-import type { Rates, WorkSnapshot } from "../ports.js"
-import type { CleanupAction } from "../results.js"
+import { localDay } from "../ledger/hours.js"
+import type { Rates, WorkLabelKey, WorkLabels, WorkSnapshot } from "../ports.js"
+import type { CleanupAction, LabelGroup, LabelGroups } from "../results.js"
 import { isRunning, money, perHour, sleepSaving } from "./rates.js"
 
 export type SelectName = CleanupAction["select"]
@@ -90,6 +91,46 @@ export function figures(works: readonly WorkSnapshot[], rates: Rates): FleetFigu
     asleep,
     works: works.map((work) => ({ workId: work.workId, perHour: shares.get(work.workId) ?? 0 })),
   }
+}
+
+/** Works without the grouping label are counted under this name. */
+export const UNLABELLED = "unlabelled"
+
+/** Hours to two decimals, as the report and the budget show them. */
+const hoursOf = (seconds: number) => Math.round((Math.max(seconds, 0) / 3600) * 100) / 100
+
+/** Whether a snapshot work carries every label `where` names. */
+const matchesWhere = (work: WorkSnapshot, where: WorkLabels | undefined): boolean => where === undefined || Object.entries(where).every(([key, value]) => work.labels?.[key as WorkLabelKey] === value)
+
+/**
+ * The fleet by one work label (design §C.4): for each value, the open works that carry it, how many are awake, busy
+ * and asleep, their estimated cost per hour and today's running machine-hours. Works without the label are counted
+ * under `unlabelled`; `where` narrows every count to works that carry those labels. The cost comes from `figures`, so
+ * the groups add up to the fleet's own figure and inherit its split of a shared machine across its slots. Pure: no CLI
+ * call, no guest read.
+ */
+export function labelGroups(works: readonly WorkSnapshot[], rates: Rates, by: WorkLabelKey, where: WorkLabels | undefined, at: Date): LabelGroups {
+  // The cost comes from `figures`, so a shared machine is counted as the fleet counts it, before `where` narrows it.
+  const open = works.filter((work) => work.phase !== "closed")
+  const costOf = new Map(figures(open, rates).works.map((work) => [work.workId, work.perHour]))
+  const filtered = open.filter((work) => matchesWhere(work, where))
+  const day = localDay(at)
+  const values = new Map<string, { awake: number; busy: number; asleep: number; open: number; perHour: number; seconds: number }>()
+  for (const work of filtered) {
+    const label = work.labels?.[by] ?? UNLABELLED
+    const group = values.get(label) ?? { awake: 0, busy: 0, asleep: 0, open: 0, perHour: 0, seconds: 0 }
+    group.open += 1
+    if (isRunning(work.phase)) group.awake += 1
+    if (work.phase === "busy") group.busy += 1
+    if (work.phase === "asleep") group.asleep += 1
+    group.perHour += costOf.get(work.workId) ?? 0
+    if (work.hours?.day === day) group.seconds += Math.max(0, work.hours.todayRunningSeconds)
+    values.set(label, group)
+  }
+  const groups: LabelGroup[] = [...values.entries()]
+    .map(([label, group]) => ({ label, awake: group.awake, busy: group.busy, asleep: group.asleep, open: group.open, perHour: money(group.perHour), hours: hoursOf(group.seconds) }))
+    .sort((left, right) => (left.label === right.label ? 0 : left.label === UNLABELLED ? 1 : right.label === UNLABELLED ? -1 : left.label.localeCompare(right.label)))
+  return { by, ...(where && Object.keys(where).length > 0 ? { where } : {}), perHour: money(groups.reduce((sum, group) => sum + group.perHour, 0)), groups }
 }
 
 const call = (tool: string, select: SelectName) => `${tool}({ select: "${select}" })`

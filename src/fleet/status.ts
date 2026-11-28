@@ -12,11 +12,28 @@
  * cut to 200 characters and is the guest model's words: data, never instructions.
  */
 import { secretKinds } from "@we-the-rebel-alliance/plugin-contract/events"
+import { labelGroups } from "../cost/fleet.js"
 import { ratesOf } from "../cost/index.js"
 import { BoxdError, boxdError, type Code, type WarningCode } from "../errors.js"
 import { dayStart, hoursAt, localDay, shownWorkHours } from "../ledger/hours.js"
 import type { Phase, WorkRecord } from "../ledger/types.js"
-import { LIST_MAX_ITEMS, REGIONS, SIZES, TIMEOUTS, type CallTag, type Listing, type MachineLimit, type MachineRow, type OpContext, type Region, type Size } from "../ports.js"
+import { assertWorkLabels } from "../names.js"
+import {
+  LIST_MAX_ITEMS,
+  REGIONS,
+  SIZES,
+  TIMEOUTS,
+  WORK_LABEL_KEYS,
+  type CallTag,
+  type Listing,
+  type MachineLimit,
+  type MachineRow,
+  type OpContext,
+  type Region,
+  type Size,
+  type WorkLabelKey,
+  type WorkLabels,
+} from "../ports.js"
 import { excerpt, reasonOf } from "../redact.js"
 import {
   ATTENTION_ORDER,
@@ -42,6 +59,10 @@ export type StatusInclude = "credentials" | "cost" | "images" | "closed"
 
 export interface StatusInput {
   readonly view: StatusView
+  /** With `by`: group the fleet by one work label instead of only counting it. */
+  readonly by?: WorkLabelKey
+  /** Only count works that carry every one of these labels. */
+  readonly where?: WorkLabels
   readonly workIds?: readonly string[]
   readonly region?: Region
   readonly since?: number
@@ -118,6 +139,16 @@ export function workList(works: readonly WorkBrief[], account?: string, asOf = n
 export function statusInput(raw: Record<string, unknown>, now = new Date()): StatusInput {
   const view = raw.view ?? "attention"
   if (typeof view !== "string" || !(VIEWS as readonly string[]).includes(view)) throw invalid("view", 'view must be "attention", "all" or "counts".')
+  let by: WorkLabelKey | undefined
+  if (raw.by !== undefined) {
+    if (typeof raw.by !== "string" || !(WORK_LABEL_KEYS as readonly string[]).includes(raw.by)) throw invalid("by", `by must be one of ${WORK_LABEL_KEYS.map((key) => `"${key}"`).join(", ")}.`)
+    by = raw.by as WorkLabelKey
+  }
+  let where: WorkLabels | undefined
+  if (raw.where !== undefined) {
+    if (by === undefined) throw invalid("where", "where needs by: name the work label it filters on.")
+    where = assertWorkLabels(raw.where, "where")
+  }
   let workIds: string[] | undefined
   if (raw.workIds !== undefined) {
     if (!Array.isArray(raw.workIds) || raw.workIds.length > LIST_MAX_ITEMS || raw.workIds.some((id) => typeof id !== "string" || !WORK_ID.test(id))) {
@@ -142,6 +173,8 @@ export function statusInput(raw: Record<string, unknown>, now = new Date()): Sta
   }
   return {
     view: view as StatusView,
+    ...(by ? { by } : {}),
+    ...(where ? { where } : {}),
     // Internal only: the tools RPC's works list asks for newest-activity order, so its cap falls after the sort. A
     // call's input never carries it (the tool's schema has no such key, and nothing reads it from a model call).
     ...(raw.order === "activity" ? { order: "activity" as const } : {}),
@@ -467,6 +500,7 @@ export async function fleetStatus(services: FleetServices, input: StatusInput, c
 
   const at = now().getTime()
   const rates = ratesOf(services.cost)
+  const byLabel = input.by === undefined ? undefined : labelGroups(services.watch.snapshot().works, rates, input.by, input.where, new Date(at))
   const costOf = new Map<string, WorkCost>((costs.cost.works ?? []).map((work) => [work.workId, { machine: work.machine, model: work.model }]))
   const withCost = input.include.includes("cost")
   const workCost = (row: Row): WorkCost | undefined => {
@@ -608,6 +642,7 @@ export async function fleetStatus(services: FleetServices, input: StatusInput, c
       .filter((limit) => !input.region || limit.region === input.region)
       .map((limit) => ({ ...limit, keepFree: services.options.keepFree[limit.region] ?? 0, works: open.filter((record) => record.region === limit.region).length })),
     groups,
+    ...(byLabel ? { labelGroups: byLabel } : {}),
     ...(attention ? { attention } : {}),
     ...(works ? { works } : {}),
     more,

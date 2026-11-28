@@ -609,6 +609,7 @@ export function createWatch(core: CoreServices, options: WatchOptions = {}): Wat
           size: record.size,
           ...(record.labels && Object.keys(record.labels).length > 0 ? { labels: record.labels } : {}),
           phase,
+          hours: hoursAt(record, now(), rates()),
           outcome: outcomeOf(record, obs),
           saved: core.ledger.saved(record),
           ...(obs?.needsInput ? { needsInput: obs.needsInput } : {}),

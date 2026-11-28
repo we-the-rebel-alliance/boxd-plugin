@@ -100,6 +100,11 @@ work closes. Pass the labels `product`, `role`, `feature` and `task` to `ensure`
 event also says `product:<value>` and the rest; an automation can then sum a product's day from `events_list` alone,
 without reading status on a timer.
 
+`tools.boxd.status({ by: "product" })` groups the open works by product, role, feature or task: `groups` has each
+value's awake, busy, asleep and open count, its cost per hour and today's running machine-hours. Add `where` to count
+only works that carry labels, for example `{ by: "product", where: { role: "lane" } }`; works without the label are
+`unlabelled`.
+
 A `budget` may cap today's machine cost (`daily`) and today's running hours for this ledger's works (`machineHours`).
 `budget.labels` adds caps for the works that carry one label, such as `{ match: "product=alpha", machines: 6 }`, with
 `machines`, `machineHours` and `daily` measured for that label alone. With `action: "refuse"`, a call that would make a

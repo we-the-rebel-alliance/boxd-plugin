@@ -10,7 +10,7 @@ import { redactReason } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { COMMAND_STEM, DISPLAY_NAME, SUPPORTED_HOST } from "./constants.js"
 import { isSupportedHost } from "./host-version.js"
 import type { Access, Options } from "./options.js"
-import { CAPS } from "./ports.js"
+import { CAPS, type WorkLabelKey } from "./ports.js"
 import type { AttentionItem, AutomationState, CostBlock, MachineCounts, StatusResult } from "./results.js"
 import { workList } from "./fleet/status.js"
 
@@ -121,6 +121,14 @@ function costText(cost: CostBlock | undefined): string {
   return `${machines}, ${hour}${today}${cost.today.unavailable ? ` (${cut(cost.today.unavailable, 120)})` : ""}`
 }
 
+const LABEL_TITLES: Readonly<Record<WorkLabelKey, string>> = { product: "Product", role: "Role", feature: "Feature", task: "Task" }
+
+/** One report line per value of the label: awake, asleep and the estimated cost per hour. */
+function labelGroupsText(block: StatusResult["labelGroups"], currency: string): string[] {
+  if (!block) return []
+  return block.groups.map((group) => `- ${LABEL_TITLES[block.by]} ${group.label}: ${group.awake} awake, ${group.asleep} asleep, ~${money(group.perHour, currency)}/h (an estimate)`)
+}
+
 const ORPHAN_WHY: Readonly<Record<string, string>> = { "no-ledger": "no ledger label", "no-record": "this ledger's label with no record", "legacy-labels": "legacy labels only" }
 
 /** Every machine's class, counted, in a person's words. */
@@ -225,6 +233,7 @@ function reportText(input: ReportInput): string {
     `- Orphans: ${value ? (value.cli.signedIn ? orphansText(value.machines) : "not read: the machine listing failed") : "not read"}`,
     `- Registry: ${value ? registryText(value.registry) : "not read"}`,
     `- Cost: ${costText(value?.cost)}`,
+    ...(value?.labelGroups ? labelGroupsText(value.labelGroups, value.cost.currency) : []),
     ...(value?.budget ? [`- Budget: ${budgetText(value.budget, value.cost.currency) ?? "not read"}`] : []),
     `- Automation: ${automationText(value?.automation, sources.options.notices)}`,
     `- Health: event-loop delay at most ${value?.health.loopLagMaxMs ?? 0} ms; ${value?.health.children.now ?? 0} of ${value?.health.children.cap ?? CAPS.shared} boxd processes`,

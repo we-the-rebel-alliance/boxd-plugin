@@ -18,7 +18,7 @@
  *   while waiting for a lock, a golden build, a poll interval or another pool.
  */
 
-import type { IndexEntry, MeteredDay, Phase, SavedState, SleptBy, WorkRecord } from "./ledger/types.js"
+import type { IndexEntry, MeteredDay, MeteredHours, Phase, SavedState, SleptBy, WorkRecord } from "./ledger/types.js"
 
 // ── Vocabulary ────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -798,6 +798,8 @@ export interface WorkSnapshot {
   /** What the work is, for the fleet to answer by: product, role, feature and task. */
   readonly labels?: WorkLabels
   readonly phase: Phase
+  /** The machine time the ledger counted, counted to the snapshot's time; absent before the first phase change. */
+  readonly hours?: MeteredHours
   readonly outcome: RunOutcome | null
   readonly saved: SavedState
   readonly needsInput?: "form" | "permission"
