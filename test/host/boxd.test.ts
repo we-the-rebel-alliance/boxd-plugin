@@ -525,8 +525,17 @@ describe("the plugin on OpenCode 2.4.1", () => {
       const exportBytes = exportsBefore.map((name) => readFileSync(join(localClosed, "exports", name)))
       const remoteExports = exportsBefore.map((name) => readFileSync(join(remoteLedger, "v1", "works", closedId, "exports", name)))
 
-      // One is made after the last copy, so only this ledger can know it: the restore adopts it as an orphan.
-      expect((await attempt(host, sessionID, "build", "boxd_ensure", "reject", { workId: laterId })).ok).toBe(true)
+      // One is made after the last copy, so the registry does not hold it: the restore adopts it as an orphan.
+      const later = host.boxd.seed(`oc-${laterId}`, { region: "fra", status: "running", labels: { owner: "boxd", role: "session", work: laterId } })
+      const asleepMachine = host.boxd.machines().find((machine) => machine.name === `oc-${asleepId}`)!
+      cpSync(join(host.boxd.fake.disk(asleepMachine), "home", "boxd", ".boxd-plugin"), join(host.boxd.fake.disk(later), "home", "boxd", ".boxd-plugin"), { recursive: true })
+      const laterDirectory = join(host.boxd.fake.disk(later), "home", "boxd", "work", laterId)
+      mkdirSync(laterDirectory, { recursive: true })
+      Bun.spawnSync(["git", "-C", laterDirectory, "init", "--quiet"])
+      writeFileSync(join(laterDirectory, "README.md"), `# ${laterId}\n`)
+      Bun.spawnSync(["git", "-C", laterDirectory, "add", "."])
+      Bun.spawnSync(["git", "-C", laterDirectory, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "init"])
+      host.guest.sessions.set(`ses_${laterId.replace(/-/g, "_")}`, { id: `ses_${laterId.replace(/-/g, "_")}`, busy: false, directory: `/home/boxd/work/${laterId}`, messages: [], inbox: [], updated: Date.now() })
       expect(existsSync(join(remoteLedger, "v1", "works", laterId))).toBe(false)
 
       // A rebuilt operator has no ledger folder at all.
@@ -535,7 +544,7 @@ describe("the plugin on OpenCode 2.4.1", () => {
 
       // The dry run lists the records and the later orphan, and writes nothing.
       const dry = await attempt(host, sessionID, "build", "boxd_ensure", "reject", { select: "registry", dryRun: true })
-      expect(dry.ok).toBe(true)
+      expect(dry.ok, String(dry.error)).toBe(true)
       expect(dry.output).toMatchObject({ select: "registry", dryRun: true })
       const dryIds = (dry.output as { results: Array<{ workId?: string }> }).results.flatMap((item) => (item.workId ? [item.workId] : []))
       expect(dryIds).toEqual(expect.arrayContaining([closedId, asleepId, laterId]))
