@@ -40,7 +40,7 @@ const hours = (over: Partial<MeteredHours> = {}): MeteredHours => ({
 })
 
 /** Two products, an unlabelled work, one work closed during the day, two slot works on one machine, and an outside one. */
-const alpha = record("alpha", { createdAt: start.toISOString(), labels: { product: "jelly" }, machineId: "vm_alpha" as MachineId, hours: hours() })
+const alpha = record("alpha", { createdAt: start.toISOString(), labels: { product: "shop" }, machineId: "vm_alpha" as MachineId, hours: hours() })
 const beta = record("beta", {
   createdAt: start.toISOString(),
   labels: { product: "widgets" },
@@ -111,7 +111,7 @@ describe("a day's cost by product", () => {
       currency: "EUR",
       complete: true,
       lines: [
-        { product: "jelly", works: 1, estimate: 0.9024, metered: 1, difference: -0.0976 },
+        { product: "shop", works: 1, estimate: 0.9024, metered: 1, difference: -0.0976 },
         // The shared machine's €0.80 is split across its two slot works, each €0.40, so it is counted once.
         { product: "widgets", works: 2, estimate: 0.9024, metered: 0.8, difference: 0.1024 },
         { product: "unlabelled", works: 1, estimate: 0.3, metered: 0.35, difference: -0.05 },
@@ -133,7 +133,7 @@ describe("a day's cost by product", () => {
     expect(reconcile.complete).toBe(false)
     expect(reconcile.unavailable).toContain("owners and admins")
     expect(reconcile.lines.map((line) => [line.product, line.estimate, line.metered, line.difference])).toEqual([
-      ["jelly", 0.9024, null, null],
+      ["shop", 0.9024, null, null],
       ["widgets", 0.9024, null, null],
       ["unlabelled", 0.3, null, null],
     ])
@@ -169,7 +169,7 @@ describe("a day's cost by product", () => {
   test("the day's cost event wins over counters that have moved on; a record whose counters start after the day counts nothing", () => {
     const moved = record("moved", {
       createdAt: start.toISOString(),
-      labels: { product: "jelly" },
+      labels: { product: "shop" },
       hours: hours({ day: localDay(new Date(2026, 10, 16, 9)), at: new Date(2026, 10, 16, 9).toISOString(), todayCost: 0.1 }),
     })
     const event: WorkEvent = {
@@ -244,7 +244,7 @@ describe("the status read", () => {
         {
           workId: "alpha",
           createdAt: at.toISOString(),
-          labels: { product: "jelly" },
+          labels: { product: "shop" },
           hours: { ...hours(), day, at: at.toISOString(), reading: { residentGiB: 3, load1: 0 } },
         },
       ])
@@ -262,7 +262,7 @@ describe("the status read", () => {
         guestReads: false,
       })
       expect(answer.cost.reconcile?.lines).toEqual([
-        { product: "jelly", works: 1, estimate: 0.9024, metered: 2, difference: -1.0976 },
+        { product: "shop", works: 1, estimate: 0.9024, metered: 2, difference: -1.0976 },
         { product: null, works: 0, estimate: 0, metered: 0, difference: 0 },
       ])
       expect(answer.cost.reconcile?.totals).toEqual({ estimate: 0.9024, metered: 2, difference: -1.0976 })
