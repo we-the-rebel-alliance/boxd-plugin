@@ -111,3 +111,21 @@ export default {
 
 A life event's `cost:life` covers the work's whole life, so a day's sum skips it; a work that closes today still has its
 day events for the days it existed. A work whose record has no `product` label is summed under `unlabelled`.
+
+## Reconciling a day with boxd's invoice
+
+The cost events say what the ledger estimates. boxd's metered usage says what it billed. The daily check compares the
+two for the local day that ended: read the fleet status with `include: ["cost"]` and `day: "<YYYY-MM-DD>"`, then read
+`cost.reconcile`.
+
+- `totals.estimate` is the ledger's figure for that day, from the day's cost events with closed works included.
+- `totals.metered` is boxd's own day total, and the lines' `metered` figures sum to it, so a product's line says where
+  the estimate and boxd disagree: `difference` is `estimate - metered`.
+- The line with `product: null` is the organisation's machines that no work of this ledger held; a large one means the
+  invoice covers machines outside this ledger, not that a product is wrong.
+- Without an owner's or admin's sign-in every metered figure is `null` with boxd's reason in `unavailable`; read again
+  with that sign-in before reconciling. While `complete` is false boxd is still metering the day, so wait and read
+  again rather than chasing the difference.
+
+Run the check once a day, after boxd marks the previous day complete, and keep each day's reconciliation beside the
+invoice line it was checked against.

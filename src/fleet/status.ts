@@ -14,7 +14,7 @@
 import { secretKinds } from "@we-the-rebel-alliance/plugin-contract/events"
 import { ratesOf } from "../cost/index.js"
 import { BoxdError, boxdError, type Code, type WarningCode } from "../errors.js"
-import { hoursAt, shownWorkHours } from "../ledger/hours.js"
+import { dayStart, hoursAt, localDay, shownWorkHours } from "../ledger/hours.js"
 import type { Phase, WorkRecord } from "../ledger/types.js"
 import { LIST_MAX_ITEMS, REGIONS, SIZES, TIMEOUTS, type CallTag, type Listing, type MachineLimit, type MachineRow, type OpContext, type Region, type Size } from "../ports.js"
 import { excerpt, reasonOf } from "../redact.js"
@@ -47,6 +47,8 @@ export interface StatusInput {
   readonly since?: number
   readonly limit: number
   readonly include: readonly StatusInclude[]
+  /** With `cost`: a past local day to reconcile with boxd's metered usage. */
+  readonly day?: string
   /**
    * The order `view: "all"` lists works in: by id (the model's status), or newest activity first, which the works list
    * snapshot asks for so its 50-item cap falls after the sort. Never read from a call's input.
@@ -112,8 +114,8 @@ export function workList(works: readonly WorkBrief[], account?: string, asOf = n
   }
 }
 
-/** The input, checked: a bad field is refused before anything runs. */
-export function statusInput(raw: Record<string, unknown>): StatusInput {
+/** The input, checked: a bad field is refused before anything runs. `now` says which day is today. */
+export function statusInput(raw: Record<string, unknown>, now = new Date()): StatusInput {
   const view = raw.view ?? "attention"
   if (typeof view !== "string" || !(VIEWS as readonly string[]).includes(view)) throw invalid("view", 'view must be "attention", "all" or "counts".')
   let workIds: string[] | undefined
@@ -129,6 +131,15 @@ export function statusInput(raw: Record<string, unknown>): StatusInput {
   if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > LIST_MAX_ITEMS) throw invalid("limit", `limit must be a whole number from 1 to ${LIST_MAX_ITEMS}.`)
   const include = raw.include ?? []
   if (!Array.isArray(include) || include.some((part) => !(INCLUDES as readonly unknown[]).includes(part))) throw invalid("include", `include takes ${INCLUDES.map((part) => `"${part}"`).join(", ")}.`)
+  const includes = [...new Set(include as StatusInclude[])]
+  let day: string | undefined
+  if (raw.day !== undefined) {
+    const value = raw.day
+    if (typeof value !== "string" || dayStart(value) === undefined) throw invalid("day", `day must be a local YYYY-MM-DD date; "${String(value)}" is not one.`)
+    if (value >= localDay(now)) throw invalid("day", `day must be before today, ${localDay(now)}; "${value}" is not.`)
+    if (!includes.includes("cost")) throw invalid("day", 'day reads boxd\'s metered usage, so it needs include: ["cost"].')
+    day = value
+  }
   return {
     view: view as StatusView,
     // Internal only: the tools RPC's works list asks for newest-activity order, so its cap falls after the sort. A
@@ -138,7 +149,8 @@ export function statusInput(raw: Record<string, unknown>): StatusInput {
     ...(raw.region !== undefined ? { region: raw.region as Region } : {}),
     ...(raw.since !== undefined ? { since: raw.since as number } : {}),
     limit,
-    include: [...new Set(include as StatusInclude[])],
+    include: includes,
+    ...(day ? { day } : {}),
   }
 }
 
@@ -257,7 +269,7 @@ async function costParts(services: FleetServices, input: StatusInput, tag: CallT
     }
   }
   const [block, cleanup, automation, budget] = await Promise.all([
-    safely(() => services.cost.block({ works: input.include.includes("cost"), limit: input.limit }, tag)),
+    safely(() => services.cost.block({ works: input.include.includes("cost"), limit: input.limit, ...(input.day === undefined ? {} : { day: input.day }) }, tag)),
     safely(() => services.cost.cleanup(tag)),
     safely(() => services.cost.automation()),
     services.options.budget ? safely(() => services.cost.budget(tag, listing ? { listing } : undefined)) : Promise.resolve({ value: undefined }),

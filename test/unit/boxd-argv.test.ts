@@ -79,7 +79,12 @@ describe("argv", () => {
     expect(argv.machineLimitArgs()).toEqual(["manage", "machine-limit", "--json"])
     expect(argv.usageArgs("2026-11-15")).toEqual(["manage", "usage", "--since", "2026-11-15", "--json"])
     expect(argv.usageArgs("24h")).toEqual(["manage", "usage", "--since", "24h", "--json"])
+    // A past day is a closed period: the day's local midnight to the next, both in boxd's own time form.
+    expect(argv.usageArgs("2026-11-15T00:00:00Z", "2026-11-16T00:00:00Z")).toEqual([
+      "manage", "usage", "--since", "2026-11-15T00:00:00Z", "--until", "2026-11-16T00:00:00Z", "--json",
+    ])
     expect(() => argv.usageArgs("yesterday; rm -rf")).toThrow(/NAME_INVALID/)
+    expect(() => argv.usageArgs("2026-11-15", "tomorrow; rm -rf")).toThrow(/NAME_INVALID/)
     expect(argv.removeSnapshotArgs("nyc", "oc-golden-2.4.3-2x8")).toEqual(["snapshots", "rm", "oc-golden-2.4.3-2x8", "-y", "--region", "nyc", "--json"])
     expect(argv.envListArgs()).toEqual(["env", "list", "--json"])
   })

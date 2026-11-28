@@ -23,6 +23,15 @@ export function localDay(at: Date): string {
   return `${year}-${month}-${day}`
 }
 
+/** The first instant of a local `YYYY-MM-DD`, or undefined when the text is not such a date. */
+export function dayStart(day: string): Date | undefined {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return undefined
+  const [year = 0, month = 1, date = 1] = day.split("-").map(Number)
+  const local = new Date(year, month - 1, date)
+  local.setHours(0, 0, 0, 0)
+  return localDay(local) === day ? local : undefined
+}
+
 /** The first instant of `at`'s local day. */
 function startOfDay(at: Date): number {
   const local = new Date(at)

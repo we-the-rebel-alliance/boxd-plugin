@@ -132,9 +132,12 @@ describe("reads", () => {
   })
 
   test("usage for an owner, and a plain refusal for a member", async () => {
-    expect(await boxd.usage("24h", context())).toEqual({ available: false, reason: "boxd's machine usage is for organisation owners and admins." })
+    expect(await boxd.usage("24h", undefined, context())).toEqual({ available: false, reason: "boxd's machine usage is for organisation owners and admins." })
     fake.update((state) => { state.usage = { currency: "USD", complete: true, rates: { vcpu_hour_micro: 47000, ram_gib_hour_micro: 14000, disk_gib_hour_micro: 96 }, machines: [{ id: "vm_0001", cost_micro: 1_000_000 }] } })
-    expect(await boxd.usage("24h", context())).toMatchObject({ available: true, currency: "USD", total: 1, complete: true, machines: [{ machineId: "vm_0001", cost: 1 }] })
+    expect(await boxd.usage("24h", undefined, context())).toMatchObject({ available: true, currency: "USD", total: 1, complete: true, machines: [{ machineId: "vm_0001", cost: 1 }] })
+    // A closed period carries --until, so a past day is not read to now.
+    expect(await boxd.usage("2026-11-15T00:00:00Z", "2026-11-16T00:00:00Z", context())).toMatchObject({ available: true, total: 1 })
+    expect(fake.calls()).toContain("manage usage --since 2026-11-15T00:00:00Z --until 2026-11-16T00:00:00Z --json")
   })
 
   test("snapshots in every region, cached; secrets by name, scope and hosts only", async () => {

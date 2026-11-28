@@ -141,6 +141,43 @@ export interface CostHours {
   readonly since: WorkHours
 }
 
+/**
+ * One line of a day's reconciliation: the ledger's estimate for a product, boxd's metered cost for the machines its
+ * works held that day, and the difference between them.
+ */
+export interface ReconcileLine {
+  /** The works' `product` label, `unlabelled` for works without one, or null for boxd's machines no work held. */
+  readonly product: string | null
+  readonly works: number
+  /** The ledger's estimate for the day, in the block's currency. */
+  readonly estimate: number
+  /** boxd's metered cost for the same machines that day; null without an owner's or admin's sign-in. */
+  readonly metered: number | null
+  /** `estimate - metered`; null when the metered figure is null. */
+  readonly difference: number | null
+}
+
+/**
+ * A past day's machine cost by product, reconciled with boxd's metered usage: one line per product, a line for the
+ * organisation's machines no work of this ledger held, and their sums.
+ */
+export interface ReconcileBlock {
+  readonly day: string
+  /** The metered currency, or the estimate's when boxd could not be read. */
+  readonly currency: string
+  /** boxd has marked the day complete; false while its metering still lags, or when it could not be read. */
+  readonly complete: boolean
+  /** boxd's reason the metered figures are null. */
+  readonly unavailable?: string
+  readonly lines: readonly ReconcileLine[]
+  readonly totals: {
+    readonly estimate: number
+    /** boxd's day total, which the lines' metered figures sum to. */
+    readonly metered: number | null
+    readonly difference: number | null
+  }
+}
+
 export interface AttentionItem extends Next {
   readonly workId: string
   /** The shared machine a slot work is on; absent for a work with a machine of its own. */
@@ -198,6 +235,8 @@ export interface CostBlock {
   }
   /** Machine-seconds and their estimate from the ledger alone: this ledger, today, and since the oldest open work. */
   readonly hours: CostHours
+  /** With `include: ["cost"]` and `day`: that past day's cost by product, against boxd's metered usage. */
+  readonly reconcile?: ReconcileBlock
   /** With `include: ["cost"]`, at most `limit`. */
   readonly works?: ReadonlyArray<{ readonly workId: string; readonly machine: number | null; readonly model: number | null; readonly perHour: number }>
 }

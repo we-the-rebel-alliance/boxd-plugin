@@ -19,6 +19,7 @@ import type { CoreServices, CostPort } from "../services.js"
 import { figures, sharesOf, suggestions, workPerHour } from "./fleet.js"
 import { labelMachineCount, machineCounts, matchesLabel, type MachineCounts } from "./machines.js"
 import { basis, money, PUBLIC_RATES } from "./rates.js"
+import { dayBounds, reconcileDay } from "./reconcile.js"
 import { automationState, sharedOf } from "./shared.js"
 
 /** How long one `manage usage` read for today is reused. */
@@ -96,7 +97,7 @@ export function createCost(core: CostCore): CostInternals {
     return core.runner.singleFlight(`cost:usage:${day}`, async () => {
       let value: Usage
       try {
-        value = await core.boxd.usage(day, op(call))
+        value = await core.boxd.usage(day, undefined, op(call))
       } catch (error) {
         // A failed read is not cached: the next call tries again.
         return { available: false, reason: `boxd manage usage failed: ${error instanceof Error ? error.message.split("\n")[0]!.slice(0, 160) : String(error)}` } as const
@@ -114,6 +115,22 @@ export function createCost(core: CostCore): CostInternals {
     return { machines: Math.round(raw * 100) / 100, raw, currency: value.currency, complete: value.complete, estimated: value.estimated || !value.complete }
   }
   const today = async (call: CallTag) => todayOf(await todayUsage(call))
+
+  /** One `manage usage` read for a past day's local midnight to the next, shared by concurrent callers. */
+  async function dayUsage(day: string, call: CallTag): Promise<Usage> {
+    const bounds = dayBounds(day)
+    return core.runner.singleFlight(`cost:day:${day}`, async () => {
+      let value: Usage
+      try {
+        value = await core.boxd.usage(bounds.since, bounds.until, op(call))
+      } catch (error) {
+        return { available: false, reason: `boxd manage usage failed: ${error instanceof Error ? error.message.split("\n")[0]!.slice(0, 160) : String(error)}` } as const
+      }
+      // The same read refreshes the rates the ledger's estimate is labelled with.
+      if (value.available) rates = { at: now().getTime(), value: value.rates }
+      return value
+    })
+  }
 
   /** Hours rounded to 3 decimals, a second of machine time, for the answer; the comparison uses the unrounded figure. */
   const roundHours = (value: number) => Math.round(value * 1000) / 1000
@@ -235,7 +252,7 @@ export function createCost(core: CostCore): CostInternals {
     const since = oldest === undefined ? localMidnight(now()) : new Date(oldest).toISOString().replace(/\.\d{3}Z$/, "Z")
     let value: Usage
     try {
-      value = await core.boxd.usage(since, op(call))
+      value = await core.boxd.usage(since, undefined, op(call))
     } catch {
       return null
     }
@@ -326,7 +343,7 @@ export function createCost(core: CostCore): CostInternals {
       const works = counted(core.watch.snapshot().works)
       const rate = currentRates()
       const fleet = figures(works, rate)
-      const block: CostBlock = {
+      let block: CostBlock = {
         currency: rate.currency,
         perHour: { estimate: fleet.perHour, running: fleet.running, asleep: fleet.asleep, basis: basis(rate), ratesSource: rate.source },
         // boxd machine cost only: model spend is not measured.
@@ -336,6 +353,16 @@ export function createCost(core: CostCore): CostInternals {
           ...(day.unavailable ? { unavailable: day.unavailable } : {}),
         },
         hours,
+      }
+      if (options.day !== undefined) {
+        const bounds = dayBounds(options.day)
+        const usage = await dayUsage(options.day, call)
+        const records = await core.ledger.list({ closed: true }, op(call))
+        const page = await core.ledger.eventsSince(0, op(call))
+        block = {
+          ...block,
+          reconcile: reconcileDay({ day: options.day, start: bounds.start, end: bounds.end, records, events: page.events, usage, rates: currentRates() }),
+        }
       }
       if (!options.works) return block
       const machine = day.machines === null ? null : await perWork(works, call)
