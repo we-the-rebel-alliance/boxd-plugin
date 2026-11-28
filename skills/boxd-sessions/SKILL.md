@@ -59,8 +59,13 @@ order. `tools.boxd.sleep({ select: "finished" })` sleeps every idle work whose l
 `tools.boxd.harvest({ select: "unsaved-finished" })` saves every finished work that is not saved.
 
 For a small work, pass `machine: "<name>"` to `ensure` to take a slot on `oc-shared-<name>` instead of a machine of its
-own. The first work that names it creates it at that work's region and size; later works join it, and a differing size
-or region is refused. The option `slotsPerMachine` caps the open works on it.
+own: a docs fix, a review, or another task that ends in minutes and needs no build. Give a work its own machine for a
+build, a long run, or anything that needs the machine's whole CPU or memory. The first work that names the shared
+machine creates it at that work's region and size; later works join it, and a differing size or region is refused. The
+option `slotsPerMachine` caps the open works on it. Packing works onto one shared machine replaces running subagents
+inside one work for separate small tasks: each packed work has its own id, phase, notices, transcript and harvest, so
+the fleet and the ledger see it. A slot work's `drop` and `sleep` are refused, because either would act on every work
+beside it.
 
 ## Orphans
 

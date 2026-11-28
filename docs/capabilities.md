@@ -52,6 +52,13 @@ None.
   `asleep` or `closed`, carries no `change:` label. The existing `phase:`, `outcome:`, `needs:` and `done` labels stay.
 - **The works list.** `status` with `{ list: "works" }` answers the `boxd.works.list` snapshot: at most 50 works, newest
   activity first, as the contract's `list` output.
+- **Shared machines.** `ensure` with `machine: "<name>"` puts a work in a slot on `oc-shared-<name>` instead of a
+  machine of its own: the first work that names it creates it at that work's region and size, later works join it, and
+  the option `slotsPerMachine` caps its open works. Each slot has its own folder, password, OpenCode server, logs and
+  declared variables. `submit`, `job`, `read`, `harvest` and the watcher act on that slot alone, so each work keeps its
+  own phase and notices; a harvest saves only that work's sessions, git and files. `drop` and `sleep` of a slot work are
+  refused, because either would act on every work beside it. The cost block counts the shared machine once: its per-hour
+  estimate and boxd's machine cost are split across its open slot works, and the slots add up to the machine.
 - **Machine-seconds and their cost.** Each work's record carries the time its machine existed, ran and was asleep, in
   seconds, counted by the ledger at every phase change from the record's last change: every phase but `gone` and
   `closed` adds to `existedSeconds`, the running phases add to `runningSeconds`, and `asleep` adds to `asleepSeconds`.

@@ -16,7 +16,7 @@ import { budgetLabelMatch, type Budget, type BudgetLabel } from "../options.js"
 import { TIMEOUTS, type CallTag, type FleetWatch, type Listing, type OpContext, type Rates, type Usage, type WorkSnapshot } from "../ports.js"
 import type { BudgetLabelState, BudgetState, CleanupAction, CostBlock, CostHours } from "../results.js"
 import type { CoreServices, CostPort } from "../services.js"
-import { figures, suggestions, workPerHour } from "./fleet.js"
+import { figures, sharesOf, suggestions, workPerHour } from "./fleet.js"
 import { labelMachineCount, machineCounts, matchesLabel, type MachineCounts } from "./machines.js"
 import { basis, money, PUBLIC_RATES } from "./rates.js"
 import { automationState, sharedOf } from "./shared.js"
@@ -225,7 +225,10 @@ export function createCost(core: CostCore): CostInternals {
     return budgetState(option, todayOf(usage.value), 0, undefined, undefined)
   }
 
-  /** Machine cost per work since the oldest open work was created, matched by machine id; null for a member. */
+  /**
+   * Machine cost per work since the oldest open work was created, matched by machine id; null for a member. A machine
+   * several open works share is counted once: its cost is split across the works listed on it, never repeated on each.
+   */
   async function perWork(works: readonly WorkSnapshot[], call: CallTag): Promise<Map<string, number> | null> {
     const records = await core.ledger.list({}, op(call))
     const oldest = records.reduce<string | undefined>((min, record) => (min === undefined || record.createdAt < min ? record.createdAt : min), undefined)
@@ -238,7 +241,18 @@ export function createCost(core: CostCore): CostInternals {
     }
     if (!value.available) return null
     const byMachine = new Map(value.machines.map((machine) => [machine.machineId as string, machine.cost]))
-    return new Map(works.flatMap((work) => (work.machineId && byMachine.has(work.machineId) ? [[work.workId, money(byMachine.get(work.machineId)!)] as const] : [])))
+    const groups = new Map<string, string[]>()
+    for (const work of works) {
+      if (!work.machineId || !byMachine.has(work.machineId)) continue
+      const ids = groups.get(work.machineId)
+      if (ids) ids.push(work.workId)
+      else groups.set(work.machineId, [work.workId])
+    }
+    const costs = new Map<string, number>()
+    for (const [machineId, workIds] of groups) {
+      for (const [workId, share] of sharesOf(byMachine.get(machineId) ?? 0, workIds)) costs.set(workId, share)
+    }
+    return costs
   }
 
   /** The ledger's machine-seconds and their estimate, from its records alone: every work, today, and since the oldest open work. */
