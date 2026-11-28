@@ -4,7 +4,7 @@
  * own, and a day already reported is dropped by `appendEventOnce`'s marker.
  */
 import { isRunning, money, perHour } from "./rates.js"
-import { localDay } from "../ledger/hours.js"
+import { dayStart, localDay } from "../ledger/hours.js"
 import type { CostSeconds, MeteredDay, MeteredHours, Phase } from "../ledger/types.js"
 import type { Rates, Reading, Size } from "../ports.js"
 
@@ -17,12 +17,7 @@ export interface Pricing {
 
 const exists = (phase: Phase) => phase !== "gone" && phase !== "closed"
 
-const startOfDay = (day: string): number => {
-  const [year, month, date] = day.split("-").map(Number)
-  const local = new Date(year ?? 1970, (month ?? 1) - 1, date ?? 1)
-  local.setHours(0, 0, 0, 0)
-  return local.getTime()
-}
+const startOfDay = (day: string): number => dayStart(day)!.getTime()
 
 const nextDay = (day: string): string => {
   const next = new Date(startOfDay(day))

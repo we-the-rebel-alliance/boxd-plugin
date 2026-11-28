@@ -463,7 +463,8 @@ export interface BoxdPort {
   /** `machine cp` from the guest straight to a laptop file, so the bytes never pass through the server. */
   copyFrom(target: ReadTarget | ChangeTarget, guestPath: string, localPath: string, context: OpContext): Promise<void>
   machineLimit(context: OpContext): Promise<MachineLimit>
-  usage(since: string, context: OpContext): Promise<Usage>
+  /** `manage usage` for a period: `until` closes it, or the read runs to now. */
+  usage(since: string, until: string | undefined, context: OpContext): Promise<Usage>
   /** `snapshots list --region all --json`, cached for 5 minutes. */
   snapshots(context: OpContext): Promise<readonly SnapshotRow[]>
   saveSnapshot(builder: ChangeTarget, name: string, context: OpContext): Promise<void>

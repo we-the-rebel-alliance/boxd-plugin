@@ -81,6 +81,17 @@ None.
   `product`, `role`, `feature` and `task` labels travel on the event when it holds them, so an automation can sum a
   product's day from the events alone. Read them with `events_list` and its cursor; no boxd call and no machine is
   woken.
+- **A day's reconciliation.** `boxd_status` with `include: ["cost"]` takes `day`, a local `YYYY-MM-DD` before today, and
+  answers `cost.reconcile`: for each `product` label, with works without one under `unlabelled`, the ledger's estimate
+  for that day, boxd's metered cost for the machines those works held that day, and `difference: estimate - metered`; a
+  line with `product: null` holds the rest of boxd's day total that no work of this ledger held, so the lines' metered
+  figures sum to `totals.metered`. The estimate is the watcher's cost event for the day, else the counters' own part of
+  it, with closed works included. The metered figure is one `boxd manage usage --since <the day's local midnight>
+  --until <the next>` read, matched to works by machine id; a shared machine's cost is split across its slot works in
+  proportion to their estimates, so it is counted once. Without an owner's or admin's sign-in every metered figure is
+  `null`, `unavailable` gives boxd's reason, and the estimate stands alone; `complete` is false while boxd has not
+  marked the day complete. A `day` that is today or later, malformed, or sent without `include: ["cost"]` is an input
+  refusal.
 - **Machines against the limit.** The `/boxd` report counts the organisation's machines against boxd's limit from the
   all-region listing and the machine limit the fleet read already takes, with no usage read and no owner's sign-in. Its
   `Machines:` line reads, for example, `1,180 of 1,250 in use (40 running, 12 standby, 1,128 hibernated); 31 are this

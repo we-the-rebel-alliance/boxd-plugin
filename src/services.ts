@@ -139,8 +139,8 @@ export interface FleetActions {
 // ── The cost service ────────────────────────────────────────────────────────────────────────────────────────────
 
 export interface CostPort {
-  /** The `cost` block of the status report; per-work figures only when asked. */
-  block(options: { readonly works: boolean; readonly limit: number }, context: CallTag): Promise<CostBlock>
+  /** The `cost` block of the status report; per-work figures only when asked, and a past day's reconciliation with `day`. */
+  block(options: { readonly works: boolean; readonly limit: number; readonly day?: string }, context: CallTag): Promise<CostBlock>
   /** The `cleanup` block: suggested actions, biggest saving first. */
   cleanup(context: CallTag): Promise<readonly CleanupAction[]>
   automation(): AutomationState

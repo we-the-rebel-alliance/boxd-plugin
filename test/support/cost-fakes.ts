@@ -162,6 +162,8 @@ export interface Fakes {
   readonly root: string
   clock: { now: Date }
   usage: Usage
+  /** The ledger's events, for the day reconciliation's cost events. */
+  readonly events: WorkEvent[]
   /** The guest's phase answer per work id; idle by default. `throws` makes the read fail. */
   phases: Map<string, Partial<PhaseAnswer> & { throws?: boolean }>
   /** Listing status per machine name; running by default. */
@@ -191,6 +193,7 @@ export function fakes(input: { options?: Record<string, unknown>; works?: WorkSn
     phases: new Map<string, Partial<PhaseAnswer> & { throws?: boolean }>(),
     statuses: new Map<string, MachineRow["status"]>(),
     labels: new Map<string, Record<string, string>>(),
+    events: [] as WorkEvent[],
   }
   const options = parseOptions(input.options ?? {})
   const listing = (): Listing => ({
@@ -239,8 +242,8 @@ export function fakes(input: { options?: Record<string, unknown>; works?: WorkSn
       withMachineLock: async <T>(_key: unknown, _context: unknown, fn: () => Promise<T>) => fn(),
     },
     boxd: {
-      usage: async (since: string) => {
-        calls.push(`usage ${since}`)
+      usage: async (since: string, until?: string) => {
+        calls.push(until === undefined ? `usage ${since}` : `usage ${since} ${until}`)
         return state.usage
       },
       list: async () => {
@@ -270,6 +273,10 @@ export function fakes(input: { options?: Record<string, unknown>; works?: WorkSn
       currentId: async () => LEDGER_ID,
       get: async (workId: string) => records.get(workId),
       list: async (filter: { readonly closed?: boolean } = {}) => [...records.values()].filter((item) => filter.closed || item.state === "open"),
+      eventsSince: async (cursor: number) => {
+        const events = state.events.filter((event) => event.seq > cursor)
+        return { events, cursor: events.at(-1)?.seq ?? cursor, cursorExpired: false }
+      },
       saved,
       update: async (ids: readonly string[], change: (current: ReadonlyMap<string, WorkRecord | undefined>) => Promise<{ write: readonly WorkRecord[]; value: unknown }>) => {
         const result = await change(new Map(ids.map((id) => [id, records.get(id)])))

@@ -404,9 +404,9 @@ export function createBoxdCli(options: BoxdCliOptions): BoxdPort {
       })
     },
 
-    async usage(since, context) {
+    async usage(since, until, context) {
       try {
-        const result = await cli(usageArgs(since), context, TIMEOUTS.cliRead)
+        const result = await cli(usageArgs(since, until), context, TIMEOUTS.cliRead)
         return parseUsage(parseJson(result.stdout, "boxd manage usage"), new Date(now()).toISOString())
       } catch (error) {
         if (error instanceof BoxdError && error.code === "BOXD_FAILED" && USAGE_REFUSED.test(error.what)) {

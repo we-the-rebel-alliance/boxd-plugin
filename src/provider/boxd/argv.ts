@@ -194,10 +194,14 @@ export const copyFromArgs = (region: Region, machine: MachineName, guestPath: st
 
 export const machineLimitArgs = () => ["manage", "machine-limit", "--json"]
 
-/** `since` is boxd's own form: a duration back from now, a UTC date or time, or unix seconds. */
-export function usageArgs(since: string): string[] {
-  if (!/^(?:\d+[hdw]|\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?Z)?|\d{9,11})$/.test(since)) throw invalid(`"${since}" is not a boxd --since value.`)
-  return ["manage", "usage", "--since", since, "--json"]
+/** boxd's own time form: a duration back from now, a UTC date or time, or unix seconds. */
+const USAGE_TIME = /^(?:\d+[hdw]|\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?Z)?|\d{9,11})$/
+
+/** `manage usage`: `since`, and `until` for a closed period such as a past local day. */
+export function usageArgs(since: string, until?: string): string[] {
+  if (!USAGE_TIME.test(since)) throw invalid(`"${since}" is not a boxd --since value.`)
+  if (until !== undefined && !USAGE_TIME.test(until)) throw invalid(`"${until}" is not a boxd --until value.`)
+  return ["manage", "usage", "--since", since, ...(until === undefined ? [] : ["--until", until]), "--json"]
 }
 
 export const snapshotsArgs = () => ["snapshots", "list", "--region", "all", "--json"]
