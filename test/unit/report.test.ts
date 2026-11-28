@@ -107,6 +107,26 @@ describe("the /boxd report", () => {
     expect(model.report).toContain("- Machines: 1,180 of 1,250 in use (40 running, 12 standby, 1,128 hibernated); 31 are this ledger's works")
   })
 
+  test("shows one line per product with awake, asleep and cost per hour", async () => {
+    const model = await readReport(
+      sources({
+        fleet: async () =>
+          fleet({
+            labelGroups: {
+              by: "product",
+              perHour: 0.04,
+              groups: [
+                { label: "alpha", awake: 1, busy: 0, asleep: 1, open: 2, perHour: 0.04, hours: 0.5 },
+                { label: "unlabelled", awake: 0, busy: 0, asleep: 1, open: 1, perHour: 0.0016, hours: 0 },
+              ],
+            },
+          }),
+      }),
+    )
+    expect(model.report).toContain("- Product alpha: 1 awake, 1 asleep, ~€0.04/h (an estimate)")
+    expect(model.report).toContain("- Product unlabelled: 0 awake, 1 asleep, ~€0.00/h (an estimate)")
+  })
+
   test("the Budget line shows each label cap with its use", async () => {
     const model = await readReport(
       sources({

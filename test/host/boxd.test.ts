@@ -237,6 +237,28 @@ describe("the plugin on OpenCode 2.4.1", () => {
     }
   })
 
+  test("boxd_status groups the open works by product", async () => {
+    const host = await startHost()
+    try {
+      const sessionID = await session(host, "build")
+      const ready = await attempt(host, sessionID, "build", "boxd_ensure", "reject", { workId: "labelled", labels: { product: "checkout", role: "lane" } })
+      expect(ready.ok).toBe(true)
+      const answer = await until("status answers a product group", async () => {
+        const status = await attempt(host, sessionID, "build", "boxd_status", "reject", { by: "product" })
+        if (!status.ok) return false
+        const groups = (status.output as { groups?: Array<{ label: string; open: number; awake: number }> }).groups
+        return groups?.some((group) => group.label === "checkout" && group.open === 1 && group.awake === 1) ? status : false
+      })
+      expect(answer.output).toMatchObject({
+        state: "ok",
+        by: "product",
+        groups: [expect.objectContaining({ label: "checkout", open: 1, awake: 1 })],
+      })
+    } finally {
+      await host.close()
+    }
+  })
+
   test("the /boxd command posts the report", async () => {
     const host = await startHost()
     try {

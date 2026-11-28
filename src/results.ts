@@ -6,7 +6,7 @@
 import type { Code, ErrorState, WarningCode } from "./errors.js"
 import type { Phase, SavedState } from "./ledger/types.js"
 import type { RegionChoice } from "./options.js"
-import type { DoneReport, MachineId, MachineName, MachineStatus, Rates, Region, RunOutcome, SecretInfo, Size, WorkLabels } from "./ports.js"
+import type { DoneReport, MachineId, MachineName, MachineStatus, Rates, Region, RunOutcome, SecretInfo, Size, WorkLabelKey, WorkLabels } from "./ports.js"
 
 /** The facts a refusal can carry beside its code (§3, §5). Plain JSON values only. */
 export interface ErrorFacts {
@@ -364,6 +364,30 @@ export interface MachineSummary {
   readonly perRegion: readonly RegionMachines[]
 }
 
+/** One value of a work label, with the open works that carry it. */
+export interface LabelGroup {
+  /** The label's value, or `unlabelled` for works without it. */
+  readonly label: string
+  /** Works in a running phase (`RUNNING_PHASES`). */
+  readonly awake: number
+  readonly busy: number
+  readonly asleep: number
+  readonly open: number
+  /** Their estimated cost per hour, with a shared machine counted once and split across its slots. */
+  readonly perHour: number
+  /** Today's running machine-hours from the ledger's counters, to two decimals. */
+  readonly hours: number
+}
+
+/** The fleet grouped by one work label. The groups' `perHour` adds up to `perHour`. */
+export interface LabelGroups {
+  readonly by: WorkLabelKey
+  /** The labels every counted work had to carry. */
+  readonly where?: WorkLabels
+  readonly perHour: number
+  readonly groups: readonly LabelGroup[]
+}
+
 /** The durable copy on its registry machine: where it is, when it was last complete, and what it holds. */
 export interface RegistryStatus {
   readonly machine: MachineName
@@ -388,6 +412,8 @@ export interface StatusResult {
   readonly regions: ReadonlyArray<{ readonly region: Region; readonly limit: number; readonly inUse: number; readonly free: number; readonly keepFree: number; readonly works: number }>
   /** Works sharing a reason and a code, folded when more than 3. */
   readonly groups: ReadonlyArray<{ readonly why: AttentionReason; readonly error?: Code; readonly count: number; readonly workIds: readonly string[]; readonly next: string }>
+  /** With `by`: the fleet grouped by one work label, from the watcher's snapshot alone. */
+  readonly labelGroups?: LabelGroups
   readonly attention?: readonly AttentionItem[]
   readonly works?: readonly WorkBrief[]
   readonly more: number
