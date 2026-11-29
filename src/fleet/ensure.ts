@@ -35,6 +35,10 @@
  *   `slotsPerMachine` caps its open works. Its works send their slot to `setup` and `serve`, and a work never moves
  *   between its own machine and a shared one.
  */
+import { createHash } from "node:crypto"
+import { copyFile, lstat, mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
 import { BoxdError, boxdError, inField } from "../errors.js"
 import type { RegionChoice } from "../options.js"
 import { assertModel, assertRepo, assertSharedMachine, assertWorkLabels, machineWorkLabels, readWorkLabels, sharedAliasOf, sharedMachineName, workDirectory } from "../names.js"
@@ -43,19 +47,24 @@ import {
   LIST_MAX_ITEMS,
   LIST_WAIT_CREATED_ABOVE,
   REGIONS,
+  REGISTRY_LABELS,
   SIZES,
   TIMEOUTS,
   LEDGER_LABEL,
   SHARED_LABEL,
   WORK_LABEL_PREFIX,
   WORK_LABELS,
+  type BoxdPort,
   type ChangeTarget,
   type DescribeAnswer,
+  type Expected,
   type FetchedMachine,
+  type LedgerFile,
   type Listing,
   type MachineId,
   type MachineInfo,
   type MachineName,
+  type MachineRow,
   type OpContext,
   type Owned,
   type ReadTarget,
@@ -67,6 +76,8 @@ import {
 } from "../ports.js"
 import type { Phase, WorkRecord } from "../ledger/types.js"
 import { LEDGER_FORMAT } from "../ledger/types.js"
+import { digestFile, type Digest } from "../ledger/fsx.js"
+import { REGISTRY_HOME } from "../registry/index.js"
 import type { EnsureResult, ListResult, OrphanResult } from "../results.js"
 import type { FleetServices } from "../services.js"
 import type { CallContext } from "../call.js"
@@ -1418,12 +1429,331 @@ async function adoptOrphans(machines: Machines, input: Record<string, unknown>, 
   ).then((result) => ({ ...result, select: "orphans" as const }))
 }
 
-/** `boxd_ensure`: the single form, the list form, or the orphan select. */
+// ── The registry restore (boxd_ensure select registry, boxd-plugin#131) ────────────────────────────────────────────
+
+const LEDGER_ID = /^[0-9a-f]{10}$/
+const REGISTRY_MANIFEST = "registry.json"
+const REGISTRY_RECORD = /^v1\/works\/([a-z][a-z0-9-]{0,24})\/work\.json$/
+const REGISTRY_KEY = /^v1\/works\/([a-z][a-z0-9-]{0,24})\/(work\.json|patch\.diff|exports\/ses_[A-Za-z0-9_-]{1,80}\.json|untracked)$/
+
+/** One file or `untracked/` set in the registry manifest: the digest the copy must match. */
+interface RegistryStamp extends Digest {
+  readonly folder?: true
+}
+
+/** The manifest `createRegistry` writes at the root of a ledger's registry copy. */
+interface RegistryManifest {
+  readonly format: 1
+  readonly ledgerId: string
+  readonly at: string
+  readonly works: readonly string[]
+  readonly files: Readonly<Record<string, RegistryStamp>>
+}
+
+interface RegistryCandidate {
+  readonly machine: MachineRow
+  readonly ledgerId: string
+}
+
+async function readRegistryJson(path: string, what: string): Promise<unknown> {
+  try {
+    return JSON.parse(await readFile(path, "utf8"))
+  } catch (error) {
+    throw boxdError("REGISTRY_INVALID", `The registry copy's ${what} is not valid JSON (${error instanceof Error ? error.message.split("\n")[0] : String(error)}); nothing was written.`)
+  }
+}
+
+/** The manifest, checked before any file is written: format, ledger id, and every key a ledger file or `untracked/` set. */
+function parseRegistryManifest(raw: unknown): RegistryManifest {
+  const invalid = (message: string) => boxdError("REGISTRY_INVALID", message)
+  if (!isObject(raw) || raw.format !== 1 || typeof raw.ledgerId !== "string" || !LEDGER_ID.test(raw.ledgerId) || !isObject(raw.files)) {
+    throw invalid("The registry copy's registry.json is not a format 1 manifest with a ledger id and files; nothing was written.")
+  }
+  const files: Record<string, RegistryStamp> = {}
+  for (const [key, value] of Object.entries(raw.files)) {
+    if (
+      !isObject(value) ||
+      typeof value.bytes !== "number" ||
+      !Number.isSafeInteger(value.bytes) ||
+      value.bytes < 0 ||
+      typeof value.sha256 !== "string" ||
+      !/^[0-9a-f]{64}$/.test(value.sha256)
+    ) {
+      throw invalid(`The registry copy's manifest entry ${key} has no valid size and digest; nothing was written.`)
+    }
+    if (key === "ledger-id") {
+      if (value.folder === true) throw invalid("The registry copy's ledger-id is marked as a folder; nothing was written.")
+    } else {
+      const match = REGISTRY_KEY.exec(key)
+      if (!match) throw invalid(`The registry copy holds ${key}, which is not a ledger file; nothing was written.`)
+      const folder = match[2] === "untracked"
+      if ((value.folder === true) !== folder) throw invalid(`The registry copy's ${key} is ${folder ? "not" : "wrongly"} marked as a folder; nothing was written.`)
+    }
+    files[key] = { bytes: value.bytes, sha256: value.sha256, ...(value.folder === true ? { folder: true } : {}) }
+  }
+  if (!files["ledger-id"]) throw invalid("The registry copy has no ledger-id; nothing was written.")
+  const works = Array.isArray(raw.works) ? raw.works.filter((id): id is string => typeof id === "string" && WORK_ID.test(id)) : []
+  return { format: 1, ledgerId: raw.ledgerId, at: typeof raw.at === "string" ? raw.at : "", works, files }
+}
+
+/** Every machine that carries a registry role and a ledger id, in listing order. */
+function registryCandidates(machines: readonly MachineRow[]): RegistryCandidate[] {
+  return machines.flatMap((machine) => {
+    const ledgerId = machine.labels.ledger
+    if (machine.labels.role !== REGISTRY_LABELS.role || typeof ledgerId !== "string" || !LEDGER_ID.test(ledgerId)) return []
+    return [{ machine, ledgerId }]
+  })
+}
+
+const registryList = (items: readonly RegistryCandidate[]) => items.map((item) => `${item.machine.name} (${item.machine.region}, ledger ${item.ledgerId})`).join("; ")
+
+/** The one registry to restore from, or a refusal that lists every registry so a person can name one. */
+function chooseRegistry(candidates: readonly RegistryCandidate[], wanted: string | undefined): RegistryCandidate {
+  const matching = wanted === undefined ? candidates : candidates.filter((item) => item.ledgerId === wanted)
+  if (matching.length === 1) return matching[0] as RegistryCandidate
+  const registries = matching.length > 0 ? matching : candidates
+  if (matching.length > 1) {
+    throw boxdError("REGISTRY_AMBIGUOUS", `More than one registry machine holds a copy${wanted ? ` of ledger ${wanted}` : ""}: ${registryList(matching)}. Nothing was changed.`, {
+      field: "ledger",
+      registries: registries.map((item) => ({ machine: item.machine.name, region: item.machine.region, ledger: item.ledgerId })),
+    })
+  }
+  if (candidates.length === 0) {
+    throw boxdError("REGISTRY_MISSING", "No machine in the organisation carries the registry label, so there is no ledger copy to restore.", { registries: [] })
+  }
+  throw boxdError("REGISTRY_MISSING", `No registry machine holds ledger ${wanted}. The organisation's registries are: ${registryList(candidates)}. Nothing was changed.`, {
+    field: "ledger",
+    registries: registries.map((item) => ({ machine: item.machine.name, region: item.machine.region, ledger: item.ledgerId })),
+  })
+}
+
+/** The chosen machine, read fresh: its labels must still say this ledger's registry, and it must be private and not isolated. */
+async function registryMachine(machines: Machines, candidate: RegistryCandidate, op: OpContext): Promise<FetchedMachine> {
+  const info = await machines.services.boxd.get(candidate.machine.region, candidate.machine.name, op)
+  if (info.labels.role !== REGISTRY_LABELS.role || info.labels.ledger !== candidate.ledgerId || info.labels.owner !== REGISTRY_LABELS.owner) {
+    throw boxdError("REGISTRY_INVALID", `${info.name} in ${info.region} is not the registry for ledger ${candidate.ledgerId}: its labels are not owner=boxd, role=registry and ledger=${candidate.ledgerId}; nothing was written.`)
+  }
+  if (info.sharing === "shared" || info.isolated) {
+    throw boxdError("REGISTRY_INVALID", `${info.name} in ${info.region} is ${info.sharing === "shared" ? "shared with the organisation" : "isolated"}, so its ledger copy is not private to this operator; nothing was written.`)
+  }
+  return info
+}
+
+/** The digest of an `untracked/` set, exactly as `createRegistry` stamps it: each file's digest and relative path, sorted. */
+async function registryFolderDigest(root: string): Promise<Digest> {
+  const hash = createHash("sha256")
+  let bytes = 0
+  const walk = async (dir: string, prefix: string): Promise<void> => {
+    for (const name of (await readdir(dir)).sort()) {
+      const path = join(dir, name)
+      const rel = prefix ? `${prefix}/${name}` : name
+      const info = await lstat(path)
+      if (info.isDirectory()) await walk(path, rel)
+      else if (info.isFile()) {
+        const digest = await digestFile(path)
+        bytes += digest.bytes
+        hash.update(`${rel}\0${digest.sha256}\n`)
+      } else throw boxdError("REGISTRY_INVALID", `The registry copy's untracked set holds ${rel}, which is not a plain file; nothing was written.`)
+    }
+  }
+  await walk(root, "")
+  return { bytes, sha256: hash.digest("hex") }
+}
+
+/** Copies one verified `untracked/` set into a staged folder, with each file's digest for the ledger's own check. */
+async function copyRegistryFolder(source: string, dest: string): Promise<Record<string, Expected>> {
+  const expected: Record<string, Expected> = {}
+  const walk = async (dir: string, prefix: string): Promise<void> => {
+    for (const name of (await readdir(dir)).sort()) {
+      const path = join(dir, name)
+      const rel = prefix ? `${prefix}/${name}` : name
+      const info = await lstat(path)
+      if (info.isDirectory()) await walk(path, rel)
+      else if (info.isFile()) {
+        const digest = await digestFile(path)
+        expected[rel] = { bytes: digest.bytes, sha256: digest.sha256 }
+        await mkdir(dirname(join(dest, rel)), { recursive: true })
+        await copyFile(path, join(dest, rel))
+      } else throw boxdError("REGISTRY_INVALID", `The registry copy's untracked set holds ${rel}, which is not a plain file; nothing was written.`)
+    }
+  }
+  await walk(source, "")
+  return expected
+}
+
+/**
+ * Copies the copy down to a temp folder and checks every file's digest against the manifest before the ledger is
+ * touched. A dry run reads only the manifest, the ledger id and the records, which is enough to list what it would
+ * restore and adopt.
+ */
+async function downloadRegistry(
+  boxd: BoxdPort,
+  target: ChangeTarget,
+  ledgerId: string,
+  dir: string,
+  op: OpContext,
+  recordsOnly: boolean,
+): Promise<{ readonly manifest: RegistryManifest; readonly records: WorkRecord[] }> {
+  const root = `${REGISTRY_HOME}/${ledgerId}`
+  const manifestPath = join(dir, REGISTRY_MANIFEST)
+  try {
+    await boxd.copyFrom(target, `${root}/${REGISTRY_MANIFEST}`, manifestPath, op)
+  } catch (error) {
+    if (error instanceof BoxdError && error.code === "BOXD_FAILED") {
+      throw boxdError("REGISTRY_INVALID", `The registry machine ${target.name} has no complete ledger copy (${error.what}); nothing was written.`)
+    }
+    throw error
+  }
+  const manifest = parseRegistryManifest(await readRegistryJson(manifestPath, REGISTRY_MANIFEST))
+  if (manifest.ledgerId !== ledgerId) {
+    throw boxdError("REGISTRY_INVALID", `The registry copy names ledger ${manifest.ledgerId}, not ${ledgerId}; nothing was written.`)
+  }
+  const wanted = (key: string) => !recordsOnly || key === "ledger-id" || REGISTRY_RECORD.test(key)
+  for (const [key, stamp] of Object.entries(manifest.files)) {
+    if (!wanted(key)) continue
+    const local = join(dir, "files", key)
+    await mkdir(dirname(local), { recursive: true })
+    if (stamp.folder) await boxd.copyTreeFrom(target, `${root}/${key}`, local, op)
+    else await boxd.copyFrom(target, `${root}/${key}`, local, op)
+    const actual = stamp.folder ? await registryFolderDigest(local) : await digestFile(local)
+    if (actual.bytes !== stamp.bytes || actual.sha256 !== stamp.sha256) {
+      throw boxdError("REGISTRY_INVALID", `The registry copy's ${key} does not match its digest (expected ${stamp.sha256}, read ${actual.sha256}); nothing was written.`)
+    }
+  }
+  const idText = (await readFile(join(dir, "files", "ledger-id"), "utf8")).trim()
+  if (idText !== manifest.ledgerId) {
+    throw boxdError("REGISTRY_INVALID", `The registry copy's ledger-id holds ${idText}, not ${manifest.ledgerId}; nothing was written.`)
+  }
+  const records: WorkRecord[] = []
+  for (const key of Object.keys(manifest.files)) {
+    const match = REGISTRY_RECORD.exec(key)
+    if (!match) continue
+    const raw = await readRegistryJson(join(dir, "files", key), key)
+    if (!isObject(raw) || raw.format !== LEDGER_FORMAT || raw.workId !== match[1]) {
+      throw boxdError("REGISTRY_INVALID", `The registry copy's ${key} is not a format ${LEDGER_FORMAT} record for ${match[1]}; nothing was written.`)
+    }
+    records.push(raw as unknown as WorkRecord)
+  }
+  // An export, patch or untracked set with no record would create a work folder the ledger cannot list.
+  const ids = new Set(records.map((record) => record.workId))
+  for (const key of Object.keys(manifest.files)) {
+    const match = REGISTRY_KEY.exec(key)
+    if (match && match[2] !== "work.json" && !ids.has(match[1] as string)) {
+      throw boxdError("REGISTRY_INVALID", `The registry copy holds ${key} for work ${match[1]}, which has no record; nothing was written.`)
+    }
+  }
+  return { manifest, records }
+}
+
+/** Writes verified records, exports, patches and untracked sets through the ledger's own copy-on-write writes. */
+async function writeRegistryCopy(ledger: FleetServices["ledger"], manifest: RegistryManifest, records: readonly WorkRecord[], dir: string, op: OpContext): Promise<void> {
+  await ledger.adoptId(manifest.ledgerId, op)
+  for (const record of records) await ledger.importRecord(record, op)
+  for (const [key, stamp] of Object.entries(manifest.files)) {
+    const match = REGISTRY_KEY.exec(key)
+    if (!match || match[2] === "work.json") continue
+    const workId = match[1] as string
+    const relative = match[2] as string
+    const source = join(dir, "files", key)
+    if (relative === "untracked") {
+      const staged = await ledger.stageFolder(workId, "untracked", op)
+      try {
+        const expected = await copyRegistryFolder(source, staged.path)
+        await ledger.commitFolder(staged, expected, op)
+      } catch (error) {
+        await ledger.discard(staged)
+        throw error
+      }
+    } else {
+      const staged = await ledger.stageFile(workId, relative as LedgerFile, op)
+      try {
+        await copyFile(source, staged.path)
+        await ledger.commitFile(staged, { bytes: stamp.bytes, sha256: stamp.sha256 }, op)
+      } catch (error) {
+        await ledger.discard(staged)
+        throw error
+      }
+    }
+  }
+}
+
+/** One restored work, or the dry run's promise of it. */
+function restoredResult(record: WorkRecord, dryRun: boolean): OrphanResult {
+  const region = record.region ?? REGIONS[0]
+  return {
+    state: dryRun ? "skipped" : "restored",
+    workId: record.workId,
+    machine: record.machine,
+    region,
+    machineId: record.machineId,
+    why: dryRun ? "a record in the registry copy; the call restores it" : record.state === "closed" ? "restored from the registry copy; it is closed" : "restored from the registry copy",
+    next: dryRun ? 'boxd_ensure({ select: "registry" }) restores it' : `boxd_job({ workId: ${JSON.stringify(record.workId)} }) reads it`,
+  }
+}
+
+/** `boxd_ensure({ select: "registry" })`: restore an empty ledger from its registry machine, then adopt its later works. */
+async function restoreRegistry(machines: Machines, input: Record<string, unknown>, call: CallContext): Promise<ListResult<OrphanResult>> {
+  const op = opOf(call, "boxd_ensure")
+  const { boxd, ledger, options } = machines.services
+  if (input.ledger !== undefined && (typeof input.ledger !== "string" || !LEDGER_ID.test(input.ledger))) {
+    throw invalid("ledger", 'ledger must be a ledger id: ten lowercase hex digits, such as "0123456789".')
+  }
+  const existing = await ledger.list({ closed: true }, op)
+  if (existing.length > 0) {
+    throw boxdError("REGISTRY_NOT_EMPTY", `This ledger already has ${existing.length === 1 ? "1 record" : `${existing.length} records`}, so a restore would replace them; nothing was changed.`)
+  }
+  const listing = await boxd.list({ maxAgeMs: 0 }, op)
+  const chosen = chooseRegistry(registryCandidates(listing.machines), typeof input.ledger === "string" ? input.ledger : undefined)
+  const info = await registryMachine(machines, chosen, op)
+  const dir = await mkdtemp(join(tmpdir(), "boxd-registry-"))
+  try {
+    const dryRun = input.dryRun === true
+    const { manifest, records } = await machines.services.runner.withMachineLock({ id: info.id }, op, async () => {
+      const owned = await boxd.checkOwned(info.region, info.name as MachineName, info.id, op)
+      if (sleeping(owned.status)) await boxd.wake(owned.target, op)
+      return downloadRegistry(boxd, owned.target, chosen.ledgerId, dir, op, dryRun)
+    })
+    const restored = [...records].sort((left, right) => left.workId.localeCompare(right.workId))
+    if (dryRun) {
+      const orphans = classifyMachines(listing.machines, records, manifest.ledgerId, options.keep).filter((item) => item.machineClass === "orphan")
+      const results: OrphanResult[] = [
+        ...restored.map((record) => restoredResult(record, true)),
+        ...orphans.map((item) =>
+          skippedOrphan(
+            item,
+            item.actionable && item.workId ? "an actionable orphan; the restore adopts it after the records" : classReason(item),
+            item.actionable ? undefined : "label it, or add a selector to keep",
+          ),
+        ),
+      ]
+      const counts: Record<string, number> = {}
+      for (const result of results) counts[result.state] = (counts[result.state] ?? 0) + 1
+      return { state: "done", counts, results, select: "registry", dryRun: true }
+    }
+    await writeRegistryCopy(ledger, manifest, records, dir, op)
+    const adoption = await adoptOrphans(machines, input, call)
+    const results: ListResult<OrphanResult>["results"] = [...restored.map((record) => restoredResult(record, false)), ...adoption.results]
+    const counts: Record<string, number> = { ...adoption.counts }
+    counts.restored = (counts.restored ?? 0) + restored.length
+    return {
+      state: adoption.state === "done" ? "done" : adoption.state === "cancelled" ? "cancelled" : "partial",
+      counts,
+      results,
+      select: "registry",
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}
+
+/** `boxd_ensure`: the single form, the list form, the orphan select, or the registry restore. */
 export async function runEnsure(machines: Machines, input: Record<string, unknown>, call: CallContext, finishRename: (record: WorkRecord, op: OpContext) => Promise<WorkRecord>): Promise<EnsureResult | ListResult<EnsureResult | OrphanResult>> {
   const services = machines.services
   const settings = listSettings(machines)
   if (input.select !== undefined) {
-    if (input.select !== "orphans") throw invalid("select", 'select must be "orphans".')
+    if (input.select === "registry") return restoreRegistry(machines, input, call)
+    if (input.select !== "orphans") throw invalid("select", 'select must be "orphans" or "registry".')
+    if (input.ledger !== undefined) throw invalid("ledger", 'ledger is taken only with select: "registry".')
     return adoptOrphans(machines, input, call)
   }
   if (input.works === undefined) {

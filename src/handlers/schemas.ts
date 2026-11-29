@@ -157,8 +157,12 @@ const ENSURE_ITEM = {
 }
 
 export const ENSURE_INPUT = listable(ENSURE_ITEM, ["workId"], "an object like the single form", {
-  select: choice(["orphans"], 'Adopt every actionable orphan that boxd_status lists, instead of naming works: it reads each guest\'s describe and work.* labels, records the work it finds and sets this ledger\'s labels, without setup, clone, upgrade or resize. Pass either select, works or workId.'),
-  dryRun: boolean("With select: list the orphans that match, and change nothing."),
+  select: choice(
+    ["orphans", "registry"],
+    'Act on a selector instead of naming works. "orphans" adopts every actionable orphan that boxd_status lists: it reads each guest\'s describe and work.* labels, records the work it finds and sets this ledger\'s labels, without setup, clone, upgrade or resize. "registry" restores an empty ledger from its registry machine: it wakes the registry, copies every record, export, patch and untracked set down, checks each digest, takes the copy\'s ledger id, then adopts the works made after the last copy. A ledger with records is refused. Pass either select, works or workId.',
+  ),
+  ledger: { type: "string", pattern: "^[0-9a-f]{10}$", description: 'With select: "registry": the ledger id whose copy to restore, when more than one registry machine is in the organisation.' },
+  dryRun: boolean("With select: list what it would restore or adopt, and write nothing to the ledger."),
 })
 
 export const SUBMIT_INPUT = listable(

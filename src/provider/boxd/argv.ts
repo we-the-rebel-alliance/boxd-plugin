@@ -192,6 +192,16 @@ export const copyFromArgs = (region: Region, machine: MachineName, guestPath: st
   region,
 ]
 
+export const copyTreeFromArgs = (region: Region, machine: MachineName, guestPath: string, localPath: string) => [
+  "machine",
+  "cp",
+  "-r",
+  `${machineArg(machine)}:${guestPathArg(guestPath)}`,
+  localPath,
+  "--region",
+  region,
+]
+
 export const machineLimitArgs = () => ["manage", "machine-limit", "--json"]
 
 /** boxd's own time form: a duration back from now, a UTC date or time, or unix seconds. */

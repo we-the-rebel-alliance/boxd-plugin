@@ -462,6 +462,8 @@ export interface BoxdPort {
   copyStdinTo(target: ChangeTarget, guestPath: string, data: string, context: OpContext): Promise<void>
   /** `machine cp` from the guest straight to a laptop file, so the bytes never pass through the server. */
   copyFrom(target: ReadTarget | ChangeTarget, guestPath: string, localPath: string, context: OpContext): Promise<void>
+  /** `machine cp -r` from the guest: one folder, for restoring a registry's `untracked/` set. */
+  copyTreeFrom(target: ReadTarget | ChangeTarget, guestPath: string, localPath: string, context: OpContext): Promise<void>
   machineLimit(context: OpContext): Promise<MachineLimit>
   /** `manage usage` for a period: `until` closes it, or the read runs to now. */
   usage(since: string, until: string | undefined, context: OpContext): Promise<Usage>
@@ -893,8 +895,12 @@ export interface LedgerPort {
   id(context: OpContext): Promise<string>
   /** This ledger's id when it already has one, without making one: undefined on a ledger that never registered a work. */
   currentId(context: OpContext): Promise<string | undefined>
+  /** Takes another ledger's id on an empty ledger, as a registry restore does; the file is replaced whole. */
+  adoptId(id: string, context: OpContext): Promise<void>
   /** One record, or undefined for an id the ledger has never seen (open or closed). */
   get(workId: string, context: OpContext): Promise<WorkRecord | undefined>
+  /** Writes a record restored from a registry copy, under its lock and copy-on-write, after checking its format and id. */
+  importRecord(record: WorkRecord, context: OpContext): Promise<void>
   /**
    * The phase the index holds for each work, with its state, region and `saved`: what the ledger already knows (the
    * `to` of each work's last appended event), with no guest or CLI call and no replay of `events.jsonl`. The watcher

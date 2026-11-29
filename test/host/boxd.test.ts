@@ -468,6 +468,123 @@ describe("the plugin on OpenCode 2.4.1", () => {
     }
   })
 
+  test("restores a rebuilt ledger from its registry machine, with every work and its saved exports", async () => {
+    const host = await startHost()
+    try {
+      const sessionID = await session(host, "build")
+      const closedId = "closed-work"
+      const asleepId = "asleep-work"
+      const laterId = "later-work"
+
+      // One work is harvested and closed; its machine is gone, but the registry copy keeps its record and exports.
+      expect((await attempt(host, sessionID, "build", "boxd_ensure", "reject", { workId: closedId })).ok).toBe(true)
+      const sent = await attempt(host, sessionID, "build", "boxd_submit", "reject", { workId: closedId, text: "Finish the task." })
+      host.guest.complete((sent.output as { sessionId: string }).sessionId)
+      expect((await attempt(host, sessionID, "build", "boxd_harvest", "reject", { workId: closedId })).ok).toBe(true)
+      // The fake guest's setup leaves a work folder without git; give it a clean repository so drop can account for it.
+      const closedMachine = host.boxd.machines().find((machine) => machine.name === `oc-${closedId}`)!
+      const closedGuest = join(host.boxd.fake.disk(closedMachine), "home", "boxd", "work", closedId)
+      mkdirSync(closedGuest, { recursive: true })
+      Bun.spawnSync(["git", "-C", closedGuest, "init", "--quiet"])
+      writeFileSync(join(closedGuest, "README.md"), `# ${closedId}\n`)
+      Bun.spawnSync(["git", "-C", closedGuest, "add", "."])
+      Bun.spawnSync(["git", "-C", closedGuest, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "init"])
+      Bun.spawnSync(["git", "-C", closedGuest, "update-ref", "refs/remotes/origin/main", "HEAD"])
+      const dropped = await attempt(host, sessionID, "build", "boxd_drop", "reject", { workId: closedId })
+      expect(dropped.ok, String(dropped.error)).toBe(true)
+      // One is asleep.
+      expect((await attempt(host, sessionID, "build", "boxd_ensure", "reject", { workId: asleepId })).ok).toBe(true)
+      expect((await attempt(host, sessionID, "build", "boxd_sleep", "reject", { workId: asleepId })).ok).toBe(true)
+
+      const ledgerRoot = host.ledger
+      const ledgerId = readFileSync(join(ledgerRoot, "ledger-id"), "utf8").trim()
+      const registry = await until(
+        "the registry machine is made",
+        async () => host.boxd.machines().find((machine) => machine.labels.role === "registry" && machine.labels.ledger === ledgerId),
+        90_000,
+      )
+      const remoteLedger = join(host.boxd.fake.disk(registry), "home/boxd/.boxd-plugin/registry", ledgerId)
+      const localClosed = join(ledgerRoot, "v1", "works", closedId)
+      const localAsleep = join(ledgerRoot, "v1", "works", asleepId)
+      await until(
+        "the registry copy holds the closed and asleep works",
+        async () => {
+          try {
+            return (
+              readFileSync(join(remoteLedger, "v1", "works", closedId, "work.json")).equals(readFileSync(join(localClosed, "work.json"))) &&
+              readFileSync(join(remoteLedger, "v1", "works", asleepId, "work.json")).equals(readFileSync(join(localAsleep, "work.json")))
+            )
+          } catch {
+            return false
+          }
+        },
+        90_000,
+      )
+      const exportsBefore = readdirSync(join(localClosed, "exports")).filter((name) => name.endsWith(".json"))
+      expect(exportsBefore.length).toBeGreaterThan(0)
+      const exportBytes = exportsBefore.map((name) => readFileSync(join(localClosed, "exports", name)))
+      const remoteExports = exportsBefore.map((name) => readFileSync(join(remoteLedger, "v1", "works", closedId, "exports", name)))
+
+      // One is made after the last copy, so the registry does not hold it: the restore adopts it as an orphan.
+      const later = host.boxd.seed(`oc-${laterId}`, { region: "fra", status: "running", labels: { owner: "boxd", role: "session", work: laterId } })
+      const asleepMachine = host.boxd.machines().find((machine) => machine.name === `oc-${asleepId}`)!
+      cpSync(join(host.boxd.fake.disk(asleepMachine), "home", "boxd", ".boxd-plugin"), join(host.boxd.fake.disk(later), "home", "boxd", ".boxd-plugin"), { recursive: true })
+      const laterDirectory = join(host.boxd.fake.disk(later), "home", "boxd", "work", laterId)
+      mkdirSync(laterDirectory, { recursive: true })
+      Bun.spawnSync(["git", "-C", laterDirectory, "init", "--quiet"])
+      writeFileSync(join(laterDirectory, "README.md"), `# ${laterId}\n`)
+      Bun.spawnSync(["git", "-C", laterDirectory, "add", "."])
+      Bun.spawnSync(["git", "-C", laterDirectory, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "init"])
+      host.guest.sessions.set(`ses_${laterId.replace(/-/g, "_")}`, { id: `ses_${laterId.replace(/-/g, "_")}`, busy: false, directory: `/home/boxd/work/${laterId}`, messages: [], inbox: [], updated: Date.now() })
+      expect(existsSync(join(remoteLedger, "v1", "works", laterId))).toBe(false)
+
+      // A rebuilt operator has no ledger folder at all.
+      rmSync(ledgerRoot, { recursive: true, force: true })
+      expect(existsSync(join(ledgerRoot, "ledger-id"))).toBe(false)
+
+      // The dry run lists the records and the later orphan, and writes nothing.
+      const dry = await attempt(host, sessionID, "build", "boxd_ensure", "reject", { select: "registry", dryRun: true })
+      expect(dry.ok, String(dry.error)).toBe(true)
+      expect(dry.output).toMatchObject({ select: "registry", dryRun: true })
+      const dryIds = (dry.output as { results: Array<{ workId?: string }> }).results.flatMap((item) => (item.workId ? [item.workId] : []))
+      expect(dryIds).toEqual(expect.arrayContaining([closedId, asleepId, laterId]))
+      expect(existsSync(join(ledgerRoot, "ledger-id"))).toBe(false)
+
+      // The restore writes the records and files back, then adopts the later work.
+      const restored = await attempt(host, sessionID, "build", "boxd_ensure", "reject", { select: "registry" })
+      expect(restored.ok).toBe(true)
+      expect(restored.output).toMatchObject({ select: "registry", state: "done" })
+      const results = (restored.output as { results: Array<{ state: string; workId?: string }> }).results
+      expect(results.filter((item) => item.state === "restored").map((item) => item.workId).sort()).toEqual([asleepId, closedId])
+      expect(results.filter((item) => item.state === "adopted").map((item) => item.workId)).toEqual([laterId])
+      expect(readdirSync(join(localClosed, "exports")).filter((name) => name.endsWith(".json"))).toEqual(exportsBefore)
+      for (const [index, name] of exportsBefore.entries()) {
+        expect(readFileSync(join(localClosed, "exports", name))).toEqual(remoteExports[index])
+        expect(readFileSync(join(localClosed, "exports", name))).toEqual(exportBytes[index])
+      }
+
+      // The works list shows all three, with the closed work's saved state.
+      const jobs = await attempt(host, sessionID, "build", "boxd_job", "reject", { works: [closedId, asleepId, laterId] })
+      expect(jobs.ok, String(jobs.error)).toBe(true)
+      const listed = (jobs.output as { results: Array<{ workId: string; state: string; saved?: string }> }).results
+      expect(listed.map((work) => work.workId).sort()).toEqual([asleepId, closedId, laterId])
+      expect(listed.find((work) => work.workId === closedId)).toMatchObject({ state: "closed", saved: "fresh" })
+
+      // Every remaining machine is a work or the registry, and no orphan is left.
+      await host.client.sessions.command({ sessionID, name: "boxd", text: "" })
+      const report = await until("/boxd names the restored machine classes", async () => {
+        const inbox = await host.client.session.inbox.list({ sessionID })
+        const synthetic = inbox.findLast((item) => item.type === "synthetic")
+        const text = synthetic?.type === "synthetic" ? synthetic.payload.text : ""
+        return text.includes("- Machine classes: 2 works, 1 registry") ? text : undefined
+      })
+      expect(report).toContain("- Machine classes: 2 works, 1 registry, 0 works in another ledger, 0 kept machines, 0 golden builders, 0 orphans")
+      expect(report).toContain("- Orphans: none")
+    } finally {
+      await host.close()
+    }
+  }, 180_000)
+
   test("boxd_ensure at the organisation cap is refused before a machine is made", async () => {
     const host = await startHost({ options: { budget: { orgMachines: 1, action: "refuse" } } })
     try {

@@ -256,9 +256,12 @@ export interface CleanupAction {
 /** Whether automation runs here (§C.3): by default at `all`, by the person's `automation: "on"`, or not, and why. */
 export type AutomationState = "on" | "on (consent)" | "off" | "off (access)" | "not-owner"
 
-/** One orphan as `boxd_ensure({ select: "orphans" })` answers it: adopted with a record, or skipped with why. */
+/**
+ * One orphan as `boxd_ensure({ select: "orphans" })` answers it: adopted with a record, or skipped with why. A
+ * `boxd_ensure({ select: "registry" })` also answers each restored work as `restored`.
+ */
 export interface OrphanResult {
-  readonly state: "adopted" | "skipped"
+  readonly state: "adopted" | "skipped" | "restored"
   readonly machine: string
   readonly region: Region
   readonly machineId: MachineId | null
@@ -583,7 +586,7 @@ export interface ListResult<T extends { readonly state: string }> {
   readonly counts: Readonly<Record<string, number>>
   readonly results: ReadonlyArray<T | Refusal | SelectMatch>
   /** For a selector call (§C.4): the selector, and whether it only matched. Every matched work has its own result. */
-  readonly select?: CleanupAction["select"] | "orphans"
+  readonly select?: CleanupAction["select"] | "orphans" | "registry"
   readonly dryRun?: boolean
 }
 
@@ -591,7 +594,7 @@ export interface ListResult<T extends { readonly state: string }> {
 export interface ToolResults {
   readonly boxd_job: JobResult
   readonly boxd_read: ReadResult
-  /** A single or list ensure answers works; `select: "orphans"` answers orphans. */
+  /** A single or list ensure answers works; `select: "orphans"` answers orphans, and `select: "registry"` restored works. */
   readonly boxd_ensure: EnsureResult | OrphanResult
   readonly boxd_submit: SubmitResult
   readonly boxd_harvest: HarvestResult
