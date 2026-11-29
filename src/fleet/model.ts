@@ -71,6 +71,13 @@ export function rowOf(record: WorkRecord, listing: Listing | undefined): Machine
 export function recordPhase(record: WorkRecord): Phase {
   // A slot work sleeps alone: its shared machine keeps running for the other slots, so its own record says asleep.
   if (record.slot === true && record.slept !== undefined) return "asleep"
+  // An adopted orphan has no prompt of its own here: its describe said whether the root session was busy or waiting.
+  // Busy or waiting is read once (so a later read can say it is idle); an idle session is idle, and no session is ready.
+  if (record.adopted && record.lastSubmit === undefined) {
+    if (record.adopted.busy === true || record.adopted.needsInput !== undefined) return "busy"
+    if (record.run) return "idle"
+    return record.session?.rootId ? "idle" : "ready"
+  }
   if (!record.lastSubmit) return "ready"
   const ran = time(record.run?.at)
   return Number.isNaN(ran) || ran < time(record.lastSubmit.at) ? "busy" : "idle"

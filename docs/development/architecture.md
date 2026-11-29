@@ -67,7 +67,13 @@ labels. Any other orphan is listed with the next step "label it, or add a select
 from the machine's own folder, repository and root session, and sets this ledger's labels. It changes nothing on the
 machine's tree, OpenCode or sessions: no setup, clone, upgrade or resize. A busy orphan, or one waiting on a person, is
 adopted and left running. A hibernated orphan is woken for the read and left running. An orphan whose `describe` fails is
-skipped with its error, and no record is written from a guess.
+skipped with its error, and no record is written from a guess. The record keeps what `describe` said of the root session,
+so an adopted orphan is selected only when it is idle or absent and waits on no person.
+
+The rule for removing an adopted orphan is two calls, in order: `boxd_harvest({ select: "adopted-idle" })` saves every
+adopted orphan that is idle or absent and waits on no person, then `boxd_drop({ select: "adopted-idle" })` removes each
+that passes drop's whole guard. A busy or waiting adopted orphan is never selected. One that fails the guard stays with
+its refusal and next step in the drop answer, and the fleet status lists it in `attention`.
 
 ## What is cached
 

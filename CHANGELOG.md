@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `boxd_harvest` and `boxd_drop` take `select: "adopted-idle"`: an adopted orphan whose sessions are idle or absent and
+  that waits on no person is saved, then removed through drop's whole guard. Run harvest first. A busy or waiting
+  adopted orphan is never selected; one that fails the guard stays with its refusal, and the fleet status lists it in
+  attention.
 - `boxd_ensure({ select: "registry" })` restores an empty ledger from its registry machine: it copies every record,
   export, patch and `untracked/` set down, checks each digest, takes the copy's ledger id, and then adopts the works
   made after the last copy. `dryRun` lists what it would restore and adopt, and a ledger with records is refused.

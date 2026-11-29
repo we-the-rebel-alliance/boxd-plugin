@@ -2,6 +2,7 @@
 // contract's status and probe answers validate, the access rules are generated for each level, a read runs at every
 // level, a change asks at ask-changes and is denied at read-only, and the one RPC id carries every method.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
+import { Database } from "bun:sqlite"
 import { createHash } from "node:crypto"
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -335,6 +336,107 @@ describe("the plugin on OpenCode 2.4.1", () => {
       expect((again.output as { results: Array<{ state: string }> }).results.filter((item) => item.state === "adopted")).toEqual([])
       expect(host.boxd.calls().some((call) => call.startsWith("machine label"))).toBe(false)
       expect(host.boxd.fake.spawns().filter((spawn) => spawn.startedAt >= againStarted && spawn.action)).toEqual([])
+    } finally {
+      await host.close()
+    }
+  })
+
+  test("boxd_harvest and boxd_drop with select adopted-idle save and remove only the idle adopted orphans", async () => {
+    const host = await startHost()
+    try {
+      const sessionID = await session(host, "build")
+      const seed = await attempt(host, sessionID, "build", "boxd_ensure", "reject", { workId: "seed" })
+      expect(seed.ok).toBe(true)
+      const seedMachine = host.boxd.machines().find((machine) => machine.name === "oc-seed")!
+      const helper = join(host.boxd.fake.disk(seedMachine), "home/boxd/.boxd-plugin")
+      const git = (directory: string, ...args: string[]) =>
+        Bun.spawnSync(["git", "-C", directory, "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args])
+      const orphan = (workId: string, busy: boolean, unpushed = false) => {
+        const machine = host.boxd.seed(`oc-${workId}`, { region: "fra", status: "running", labels: { owner: "boxd", role: "session", work: workId } })
+        cpSync(helper, join(host.boxd.fake.disk(machine), "home/boxd/.boxd-plugin"), { recursive: true })
+        const directory = join(host.boxd.fake.disk(machine), "home/boxd/work", workId)
+        mkdirSync(directory, { recursive: true })
+        git(directory, "init", "--quiet")
+        writeFileSync(join(directory, "README.md"), `# ${workId}\n`)
+        git(directory, "add", ".")
+        git(directory, "commit", "--quiet", "-m", "init")
+        const remote = join(host.boxd.fake.disk(machine), "home/boxd", `${workId}-origin.git`)
+        Bun.spawnSync(["git", "init", "--bare", "--quiet", remote])
+        git(directory, "remote", "add", "origin", remote)
+        git(directory, "push", "--quiet", "-u", "origin", "HEAD")
+        if (unpushed) {
+          writeFileSync(join(directory, "unpushed.txt"), "not on a remote\n")
+          git(directory, "add", ".")
+          git(directory, "commit", "--quiet", "-m", "unpushed")
+        }
+        const session = `ses_${workId.replace(/-/g, "_")}`
+        host.guest.sessions.set(session, { id: session, busy, directory: `/home/boxd/work/${workId}`, messages: [], inbox: [], updated: Date.now() })
+        const store = join(host.boxd.fake.disk(machine), "home/boxd/.local/share/opencode")
+        mkdirSync(store, { recursive: true })
+        const db = new Database(join(store, "opencode.db"))
+        db.run("create table session_v2 (id text, parent_id text, directory text, time_busy integer, time_idle integer)")
+        db.run("insert into session_v2 values (?, ?, ?, ?, ?)", [session, null, `/home/boxd/work/${workId}`, busy ? 2 : null, busy ? null : 2])
+        db.close()
+        return machine
+      }
+      orphan("adopted-idle-pushed", false)
+      orphan("adopted-idle-unpushed", false, true)
+      orphan("adopted-busy", true)
+
+      const adopted = await attempt(host, sessionID, "build", "boxd_ensure", "reject", { select: "orphans" })
+      expect(adopted.ok).toBe(true)
+      const adoptedIds = (adopted.output as { results: Array<{ state: string; workId?: string }> }).results.filter((item) => item.state === "adopted").map((item) => item.workId)
+      expect(adoptedIds.sort()).toEqual(["adopted-busy", "adopted-idle-pushed", "adopted-idle-unpushed"])
+      const recordOf = (workId: string) => JSON.parse(readFileSync(join(host.ledger, "v1", "works", workId, "work.json"), "utf8")) as { state: string; saved?: unknown; adopted?: { from: string; busy?: boolean } }
+      expect(recordOf("adopted-idle-pushed").adopted).toMatchObject({ from: "orphan" })
+      expect(recordOf("adopted-idle-pushed").adopted?.busy).toBeUndefined()
+      expect(recordOf("adopted-busy").adopted).toMatchObject({ from: "orphan", busy: true })
+
+      host.boxd.fake.update((state) => { state.log = [] })
+      const harvested = await attempt(host, sessionID, "build", "boxd_harvest", "reject", { select: "adopted-idle" })
+      expect(harvested.ok).toBe(true)
+      expect((harvested.output as { select?: string }).select).toBe("adopted-idle")
+      const savedIds = (harvested.output as { results: Array<{ state: string; workId?: string }> }).results.filter((item) => item.state === "saved").map((item) => item.workId)
+      expect(savedIds.sort()).toEqual(["adopted-idle-pushed", "adopted-idle-unpushed"])
+      expect(recordOf("adopted-idle-unpushed").saved).toBeDefined()
+      expect(recordOf("adopted-busy").saved).toBeUndefined()
+
+      const dropped = await attempt(host, sessionID, "build", "boxd_drop", "reject", { select: "adopted-idle" })
+      expect(dropped.ok).toBe(true)
+      const droppedByWork = new Map(
+        (dropped.output as { results: Array<{ state: string; workId?: string; error?: string; next?: string }> }).results.map((item) => [item.workId, item]),
+      )
+      expect(droppedByWork.get("adopted-idle-pushed")).toMatchObject({ state: "dropped" })
+      expect(droppedByWork.get("adopted-idle-unpushed")).toMatchObject({ state: "refused", error: "UNPUSHED" })
+      expect(droppedByWork.get("adopted-idle-unpushed")?.next).toContain("git push")
+      expect(droppedByWork.has("adopted-busy")).toBe(false)
+
+      const machines = new Map(host.boxd.machines().map((machine) => [machine.name, machine]))
+      expect(machines.get("oc-adopted-idle-pushed")?.status).toBe("destroyed")
+      expect(machines.get("oc-adopted-idle-unpushed")?.status).toBe("running")
+      expect(machines.get("oc-adopted-busy")?.status).toBe("running")
+      expect(recordOf("adopted-idle-pushed").state).toBe("closed")
+      expect(recordOf("adopted-idle-unpushed").state).toBe("open")
+      expect(recordOf("adopted-busy").state).toBe("open")
+      // The busy orphan was never selected: no harvest or drop action reached it, and its session kept its transcript.
+      // A background read of its phase is not a selection.
+      const busyActions = host.boxd.fake
+        .spawns()
+        .filter((spawn) => spawn.argv.join(" ").includes("oc-adopted-busy") && spawn.action !== undefined)
+        .map((spawn) => spawn.action)
+      expect(busyActions).not.toContain("export")
+      expect(busyActions).not.toContain("git")
+      expect(host.boxd.calls().some((call) => call.startsWith("machine remove") && call.includes("oc-adopted-busy"))).toBe(false)
+      expect(host.guest.sessions.get("ses_adopted_busy")?.messages).toEqual([])
+
+      await host.client.sessions.command({ sessionID, name: "boxd", text: "" })
+      const report = await until("/boxd posts the adopted orphan in attention", async () => {
+        const inbox = await host.client.session.inbox.list({ sessionID })
+        const synthetic = inbox.findLast((item) => item.type === "synthetic" && item.payload.text.includes("- Attention:") && item.payload.text.includes("adopted-idle-unpushed"))
+        return synthetic?.type === "synthetic" ? synthetic.payload.text : undefined
+      })
+      expect(report).toContain("adopted-idle-unpushed adopted")
+      expect(report).not.toContain("adopted-busy adopted")
     } finally {
       await host.close()
     }

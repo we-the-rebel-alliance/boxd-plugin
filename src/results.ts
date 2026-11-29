@@ -80,6 +80,7 @@ export type AttentionReason =
   | "done-unsaved"
   | "stuck"
   | "orphan"
+  | "adopted"
   | "version"
   | "idle-running"
   | "needs-input"
@@ -95,6 +96,7 @@ export const ATTENTION_ORDER: readonly AttentionReason[] = [
   "done-unsaved",
   "stuck",
   "orphan",
+  "adopted",
   "version",
   "idle-running",
   "needs-input",
@@ -596,7 +598,7 @@ export interface ListResult<T extends { readonly state: string }> {
   readonly counts: Readonly<Record<string, number>>
   readonly results: ReadonlyArray<T | Refusal | SelectMatch>
   /** For a selector call (§C.4): the selector, and whether it only matched. Every matched work has its own result. */
-  readonly select?: CleanupAction["select"] | "orphans" | "registry"
+  readonly select?: CleanupAction["select"] | "orphans" | "registry" | "adopted-idle"
   readonly dryRun?: boolean
 }
 

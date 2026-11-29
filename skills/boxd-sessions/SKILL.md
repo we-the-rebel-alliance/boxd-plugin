@@ -93,7 +93,11 @@ are orphans: the fleet status lists each with its reason and whether the plugin 
 actionable. `tools.boxd.ensure({ select: "orphans" })` adopts every actionable orphan: it reads the guest's `describe`,
 writes a record from the machine's folder, repository and root session, and sets this ledger's labels. It runs no setup,
 clone, upgrade or resize. A busy orphan, or one waiting on a person, is adopted and left running; a hibernated orphan is
-woken for the read and left running. An orphan whose `describe` fails is skipped with its error. The `keep` option takes
+woken for the read and left running. An orphan whose `describe` fails is skipped with its error. An adopted orphan is
+then removed by rule: `tools.boxd.harvest({ select: "adopted-idle" })` saves every adopted orphan whose sessions are
+idle or absent and that waits on no person, then `tools.boxd.drop({ select: "adopted-idle" })` removes each that
+passes drop's whole guard. A busy or waiting adopted orphan is never selected. One that fails the guard stays, with its
+refusal and the next step in the drop answer, and the fleet status lists it in attention. The `keep` option takes
 label selectors (`key=value`, or a bare key) for machines owned elsewhere, so they are never listed as orphans of this
 ledger.
 

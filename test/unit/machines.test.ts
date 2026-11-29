@@ -439,9 +439,11 @@ describe("boxd_ensure select orphans", () => {
       guestDirectory: "/home/boxd/work/busy",
       repo: { url: "https://github.com/o/busy" },
       session: { rootId: "ses_busy" },
-      adopted: { from: "orphan" },
+      adopted: { from: "orphan", busy: true },
     })
-    expect(records[1]).toMatchObject({ machineId: idle.id, guestDirectory: "/home/boxd/work/idle", session: { rootId: "ses_idle" } })
+    expect(records[1]).toMatchObject({ machineId: idle.id, guestDirectory: "/home/boxd/work/idle", session: { rootId: "ses_idle" }, adopted: { from: "orphan" } })
+    expect(records[1]!.adopted?.busy).toBeUndefined()
+    expect(records[1]!.adopted?.needsInput).toBeUndefined()
     const labels = new Map(k.counter.fake.read().machines.map((machine) => [machine.id, machine.labels]))
     for (const [machine, workId] of [[busy, "busy"], [idle, "idle"]] as const) {
       expect(labels.get(machine.id)).toMatchObject({ owner: "boxd", role: "session", work: workId, ledger })
@@ -462,6 +464,18 @@ describe("boxd_ensure select orphans", () => {
     expect(again.results.filter((item) => item.state === "adopted")).toEqual([])
     expect(k.calls().some((call) => call.startsWith("machine label"))).toBe(false)
     expect(k.counter.fake.spawns().filter((spawn) => spawn.startedAt >= againStarted && spawn.action)).toEqual([])
+  })
+
+  test("adoption keeps what describe said of a root session waiting on a person", async () => {
+    const k = await kit()
+    await seeded(k, "waiting", { owner: "boxd", role: "session", work: "waiting" }, { session: { busy: false, needsInput: true } })
+    const result = (await k.runs.boxd_ensure({ select: "orphans" }, k.call())) as ListResult<OrphanResult>
+    expect(result.results[0]).toMatchObject({ state: "adopted", workId: "waiting", why: "waiting on a person; adopted and left running" })
+    expect(await k.record("waiting")).toMatchObject({
+      session: { rootId: "ses_waiting" },
+      adopted: { from: "orphan", needsInput: "permission" },
+    })
+    expect((await k.record("waiting"))!.adopted?.busy).toBeUndefined()
   })
 
   test("an adopted orphan's work.* labels are read back into its record", async () => {

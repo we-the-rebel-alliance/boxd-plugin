@@ -1304,7 +1304,12 @@ function adoptedRecord(
     ...(labels ? { labels } : {}),
     createdAt: at,
     touchedAt: at,
-    adopted: { at, from: "orphan" },
+    adopted: {
+      at,
+      from: "orphan",
+      ...(session?.busy ? { busy: true as const } : {}),
+      ...(session?.needsInput ? { needsInput: session.needsInput } : {}),
+    },
   }
 }
 

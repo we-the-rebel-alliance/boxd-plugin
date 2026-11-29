@@ -196,7 +196,10 @@ export const HARVEST_INPUT = listable(
   },
   ["workId"],
   "an object like the single form",
-  selector(["unsaved-finished"], '"unsaved-finished" is every finished work, running or asleep, that is not saved'),
+  selector(
+    ["unsaved-finished", "adopted-idle"],
+    '"unsaved-finished" is every finished work, running or asleep, that is not saved; "adopted-idle" is every orphan this ledger adopted whose sessions are idle or absent and that waits on no person',
+  ),
   true,
 )
 
@@ -248,6 +251,9 @@ export const DROP_INPUT = listable(
   { ...WORK_ITEM, confirmGone: boolean("Close a work with no recorded machine id as gone.") },
   ["workId"],
   "an object like the single form",
-  selector(["saved-finished"], '"saved-finished" is every work, running or asleep, that is saved and whose last run completed; each still passes the whole guard'),
+  selector(
+    ["saved-finished", "adopted-idle"],
+    '"saved-finished" is every work, running or asleep, that is saved and whose last run completed; "adopted-idle" is every orphan this ledger adopted whose sessions are idle or absent and that waits on no person; each still passes the whole guard',
+  ),
   true,
 )

@@ -246,6 +246,11 @@ export function attentionOf(row: Row, facts: { readonly now: number; readonly ho
   if (facts.orphaned(id) && (phase === "idle" || phase === "ready")) {
     reasons.push({ why: "orphan", next: `${one("boxd_harvest", id)}, then ${one("boxd_sleep", id)}: its coordinator session is gone` })
   }
+  // An orphan this ledger adopted is removed by rule once it is idle; a busy or waiting one is left running.
+  const adoptedWaiting = observed ? observed.needsInput : record.adopted?.needsInput
+  if (record.adopted?.from === "orphan" && (phase === "idle" || phase === "ready" || phase === "asleep") && !adoptedWaiting) {
+    reasons.push({ why: "adopted", next: `${one("boxd_harvest", id)}, then ${one("boxd_drop", id)}: an adopted orphan stays until drop's guard passes` })
+  }
   if (observed?.guestVersion && facts.hostVersion && observed.guestVersion !== facts.hostVersion && unsaved && phase !== "busy") {
     reasons.push({ why: "version", error: "GUEST_VERSION", next: `${one("boxd_ensure", id)} upgrades it in place, then ${one("boxd_harvest", id)}` })
   }
@@ -278,6 +283,8 @@ function groupNext(why: AttentionReason, error: Code | undefined, ids: readonly 
     case "orphan":
     case "lease-expiring":
       return `boxd_harvest({ works: [${named}] })`
+    case "adopted":
+      return 'boxd_harvest({ select: "adopted-idle" }), then boxd_drop({ select: "adopted-idle" })'
     case "asleep-unsaved":
     case "gone-unsaved":
       return `boxd_resume({ works: [${named}] }), then boxd_harvest({ works: [the same ids] })`

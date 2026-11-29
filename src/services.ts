@@ -106,8 +106,8 @@ export type ToolRuns = { readonly [K in ToolId]: Run<ToolResults[K]> }
 /** The selectors of §C.4, per method. */
 export interface SelectorValues {
   readonly boxd_sleep: "idle" | "finished"
-  readonly boxd_harvest: "unsaved-finished"
-  readonly boxd_drop: "saved-finished"
+  readonly boxd_harvest: "unsaved-finished" | "adopted-idle"
+  readonly boxd_drop: "saved-finished" | "adopted-idle"
 }
 export type Selector = SelectorValues[keyof SelectorValues]
 
