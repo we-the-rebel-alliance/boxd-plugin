@@ -1084,6 +1084,32 @@ describe("selectors and dryRun (§C.4)", () => {
     expect(await selectors.boxd_drop("adopted-idle", call())).toEqual(expected)
   })
 
+  test("adopted-idle leaves out a session the watcher read idle while it waits on a person", async () => {
+    const adopted = { at: new Date().toISOString(), from: "orphan" as const }
+    const machine = await openWork("adopted-watched-waiting")
+    const current = (await record("adopted-watched-waiting"))!
+    await ledger.update(
+      ["adopted-watched-waiting"],
+      async () => ({ write: [{ ...current, session: { rootId: sid("adopted-watched-waiting") }, adopted }], value: undefined }),
+      op(),
+    )
+    // The watcher's last look: the session is idle, and a person must answer its permission before it continues.
+    snapshot = [
+      {
+        workId: "adopted-watched-waiting",
+        region: "fra",
+        machineId: machine.id as MachineId,
+        size: "2x8",
+        phase: "idle",
+        outcome: "completed",
+        saved: "none",
+        needsInput: "permission",
+      },
+    ]
+    expect(await selectors.boxd_harvest("adopted-idle", call())).toEqual([])
+    expect(await selectors.boxd_drop("adopted-idle", call())).toEqual([])
+  })
+
   test("a select run without the ids the registry matched and asserted throws, and resolves nothing again (L-3)", async () => {
     await savedWork("unasserted")
     counter.reset()
