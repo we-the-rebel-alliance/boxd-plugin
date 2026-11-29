@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { automation, LEASE_RENEW_MS, startAutomation, type Automation } from "../../src/automation.js"
-import type { WorkSnapshot } from "../../src/ports.js"
+import type { MachineId, MachineName, WorkSnapshot } from "../../src/ports.js"
 import { fakes, LEDGER_ID, minutesAgo, record, T0, work, type Fakes } from "../support/cost-fakes.js"
 
 let open: Array<{ f: Fakes; loops: Automation[] }> = []
@@ -44,6 +44,16 @@ describe("a finished work is harvested, then slept, after autoSleepMinutes", () 
     // per machine) and one skips a sleeping machine.
     expect(f.calls.filter((call) => call.startsWith("phase"))).toEqual([])
     expect(f.calls.filter((call) => call === "list")).toEqual(["list", "list"])
+  })
+
+  test("a slot work checks its shared machine, so it is harvested and slept and never skipped as a sleeping machine", async () => {
+    const shared = { machine: "oc-shared-team" as MachineName, machineId: "vm_team" as MachineId }
+    const { f, loop } = setup({
+      works: [work("a", shared), work("b", shared)],
+      records: [record("a", { slot: true, ...shared }), record("b", { slot: true, ...shared })],
+    })
+    await loop().tick()
+    expect(acted(f).sort()).toEqual(["harvest a", "harvest b", "sleep a", "sleep b"])
   })
 
   test("each work is harvested and slept on its own, never a batch waiting on every harvest", async () => {

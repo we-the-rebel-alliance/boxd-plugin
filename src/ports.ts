@@ -703,6 +703,11 @@ export interface ReleaseAnswer {
   readonly removed: readonly string[]
 }
 
+/** `stop`: the slot's server was stopped, and its slot and work folders stay. */
+export interface StopAnswer {
+  readonly slot: string
+}
+
 export interface GuestPort {
   // Reads: the read rule, the helper already on the machine, no upload, no ledger write.
   /** With `directory`, also the detached clone's progress for that work folder, so a wait needs no second `setup`. */
@@ -736,6 +741,8 @@ export interface GuestPort {
   git(target: ChangeTarget, input: { readonly directory: string; readonly slot?: string; readonly rootId?: string }, context: OpContext): Promise<GitAnswer>
   /** Stops one slot's server and removes its slot folder and work folder, touching nothing else on the machine. */
   release(target: ChangeTarget, input: { readonly slot: string }, context: OpContext): Promise<ReleaseAnswer>
+  /** Stops one slot's server and keeps its slot folder and work folder: the work is asleep, not dropped. */
+  stop(target: ChangeTarget, input: { readonly slot: string }, context: OpContext): Promise<StopAnswer>
   /** The golden build's last step on the builder (design §2.3). */
   scrub(target: ChangeTarget, context: OpContext): Promise<ScrubAnswer>
 }
@@ -795,6 +802,8 @@ export interface WorkEvent {
 export interface WorkSnapshot {
   readonly workId: string
   readonly region: Region | null
+  /** The machine this work names: its own `oc-<id>`, or the shared machine a slot lives on. */
+  readonly machine?: MachineName
   readonly machineId: MachineId | null
   readonly size: Size
   /** What the work is, for the fleet to answer by: product, role, feature and task. */

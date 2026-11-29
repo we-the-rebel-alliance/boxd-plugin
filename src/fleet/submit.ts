@@ -15,7 +15,7 @@ import { BoxdError, boxdError } from "../errors.js"
 import type { MovedFile, WorkRecord } from "../ledger/types.js"
 import { assertModel } from "../names.js"
 import { assertTotal, assertWorkPath, laptopFile, rootsOf } from "../paths.js"
-import { POLL_INTERVAL_MS, TIMEOUTS, type ChangeTarget, type Delivery, type MachineStatus, type OpContext } from "../ports.js"
+import { POLL_INTERVAL_MS, TIMEOUTS, type Delivery, type MachineStatus, type OpContext } from "../ports.js"
 import type { SubmitResult } from "../results.js"
 import type { CallContext } from "../call.js"
 import {
@@ -31,7 +31,9 @@ import {
   optionalString,
   pause,
   slotOf,
+  startSlot,
   untilRunning,
+  untilServing,
   withTarget,
   type WorkContext,
   type Services,
@@ -44,8 +46,6 @@ const STAGING = "/home/boxd/.boxd-plugin/staging"
 const stagingOf = (record: WorkRecord) => (record.slot === true ? `/home/boxd/.boxd-plugin/slots/${record.workId}/staging` : STAGING)
 /** The most `parentID` steps the root walk takes (design §3.5). */
 const ROOT_WALK = 16
-/** How often a woken machine's guest is read while its OpenCode starts: the second `untilRunning` polls at. */
-const WAKE_POLL_MS = 1_000
 
 export interface SubmitItem {
   readonly workId: string
@@ -131,8 +131,10 @@ export async function submitWork(services: Services, item: SubmitItem, context: 
           await services.boxd.wake(target, op)
           await untilRunning(services, target, op)
         }
-        // A woken machine shows running before its guest's OpenCode answers; the prompt waits for it in this call.
-        if (woke) await untilServing(services, record, target, op, deadline)
+        // A slot whose work slept has no server after a wake: setup starts that slot alone. A woken machine of its own
+        // shows running before its guest's OpenCode answers; the prompt waits for it in this call.
+        await startSlot(services, record, target, op)
+        if (woke && record.slot !== true) await untilServing(services, record, target, op, deadline)
         const staged = []
         const staging = stagingOf(record)
         for (const [index, file] of files.entries()) {
@@ -163,9 +165,9 @@ export async function submitWork(services: Services, item: SubmitItem, context: 
       const moved: MovedFile[] = files.map((file) => ({ path: file.to, bytes: file.bytes, sha256: file.sha256, at }))
       const session = { ...record.session, rootId: answer.sessionId, ...(notify.value ? { notify: notify.value } : {}) }
       if (notify.clear) delete (session as { notify?: string }).notify
-      // A new prompt is a new task: the previous done report no longer describes the work.
+      // A new prompt is a new task: the previous done report no longer describes the work, and the work is awake.
       const next: WorkRecord = {
-        ...omit(record, "done"),
+        ...omit(record, "done", "slept"),
         machineId: machine.machineId,
         session,
         lastSubmit,
@@ -217,51 +219,6 @@ async function waitUntilUp(services: Services, record: WorkRecord, region: NonNu
       continue
     }
     await pause(Math.min(POLL_INTERVAL_MS, Math.max(0, deadline - Date.now())), op.signal)
-  }
-}
-
-/**
- * After a wake, boxd lists the machine running before its VM agent and guest OpenCode answer: a prompt sent then
- * answers `GUEST_SERVER_DOWN` or `AGENT_UNREACHABLE`, a state a coordinator cannot use while the work is up. Reads one
- * `serve` a second, through the read rule, until the server is up or the submit's deadline passes. A read the read rule
- * did not make is not an answer, so the next tick reads again; a guest that never comes up names why.
- */
-async function untilServing(services: Services, record: WorkRecord, target: ChangeTarget, op: OpContext, deadline: number): Promise<void> {
-  let last: "starting" | "down" = "starting"
-  for (;;) {
-    try {
-      const { listing, row } = await listed(services, target.region, target.name, op)
-      if (row?.status === "running") {
-        const served = await services.guest.serve({ region: target.region, name: target.name, listing, machineId: target.machineId }, { directory: record.guestDirectory, ...slotOf(record) }, op)
-        if (served.server === "up") return
-        last = served.server === "down" ? "down" : "starting"
-      }
-    } catch (error) {
-      if (!(error instanceof BoxdError)) throw error
-      if (error.code === "GUEST_SERVER_DOWN") last = "down"
-      // The change path owns the helper: a read never uploads, and the prompt's own change installs one or refuses it.
-      else if (error.code === "GUEST_FAILED") return
-      else if (
-        !(
-          error.code === "AGENT_UNREACHABLE" ||
-          error.code === "TIMEOUT" ||
-          error.code === "MACHINE_ASLEEP" ||
-          error.details.kind === "not-readable" ||
-          error.details.kind === "listing-stale" ||
-          error.details.kind === "listing-failed" ||
-          error.details.rule === "listing-age"
-        )
-      ) {
-        throw error
-      }
-    }
-    checkStop(op.signal, true)
-    if (Date.now() >= deadline) {
-      throw last === "down"
-        ? boxdError("GUEST_SERVER_DOWN", `${target.name} was woken, and nothing listens on its OpenCode port after ${TIMEOUTS.submitStarting / 1000} s.`)
-        : boxdError("MACHINE_STARTING", `${target.name} was woken, and its guest did not answer after ${TIMEOUTS.submitStarting / 1000} s.`)
-    }
-    await pause(WAKE_POLL_MS, op.signal)
   }
 }
 

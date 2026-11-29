@@ -23,6 +23,7 @@ import {
   type OpContext,
   type Owned,
   type Region,
+  type SetupInput,
 } from "../ports.js"
 import type { FleetServices } from "../services.js"
 import type { CallContext } from "../call.js"
@@ -59,6 +60,19 @@ export function assertWorkIdInput(value: unknown, field = "workId"): string {
 
 /** The guest helper's slot input for a work: its id on a shared machine, and nothing on a machine of its own. */
 export const slotOf = (record: WorkRecord): { readonly slot?: string } => (record.slot === true ? { slot: record.workId } : {})
+
+/** The `setup` input for a work, to its own machine or to its slot: one shape for ensure, submit and drop. */
+export function setupInputOf(record: WorkRecord, hostVersion: string | null): SetupInput {
+  return {
+    directory: record.guestDirectory,
+    ...slotOf(record),
+    ...(record.repo ? { repo: record.repo } : {}),
+    ...(record.git ? { git: record.git } : {}),
+    env: record.env ?? [],
+    secrets: record.secrets ?? [],
+    opencode: hostVersion ?? "",
+  }
+}
 
 /** The open record for a work id, or `NOT_OURS`: the ledger has no open work by that id. */
 export function openRecord(record: WorkRecord | undefined, workId: string): WorkRecord {
@@ -134,6 +148,61 @@ export async function listed(services: Services, region: Region, name: string, o
     row = listing.machines.find((machine) => machine.name === name && machine.region === region)
   }
   return { listing, row }
+}
+
+/**
+ * Starts a slot's server after its work slept, and waits for it. A slot asleep alone leaves the machine running for the
+ * others, so an exec does not bring its server back; setup does, for this slot only. The caller holds the machine lock.
+ */
+export async function startSlot(services: Services, record: WorkRecord, target: ChangeTarget, op: OpContext): Promise<void> {
+  if (record.slot !== true || record.slept === undefined) return
+  const setup = await services.guest.setup(target, setupInputOf(record, services.hostVersion), op)
+  if (setup.server === "up") return
+  await untilServing(services, record, target, op, Date.now() + TIMEOUTS.submitStarting)
+}
+
+/**
+ * After a wake or a slot's own start, boxd lists the machine running before its guest OpenCode answers: reads one
+ * `serve` a second, through the read rule, until the server is up or the deadline passes. A read the read rule did not
+ * make is not an answer, so the next tick reads again; a guest that never comes up names why.
+ */
+export async function untilServing(services: Services, record: WorkRecord, target: ChangeTarget, op: OpContext, deadline: number): Promise<void> {
+  let last: "starting" | "down" = "starting"
+  for (;;) {
+    try {
+      const { listing, row } = await listed(services, target.region, target.name, op)
+      if (row?.status === "running") {
+        const served = await services.guest.serve({ region: target.region, name: target.name, listing, machineId: target.machineId }, { directory: record.guestDirectory, ...slotOf(record) }, op)
+        if (served.server === "up") return
+        last = served.server === "down" ? "down" : "starting"
+      }
+    } catch (error) {
+      if (!(error instanceof BoxdError)) throw error
+      if (error.code === "GUEST_SERVER_DOWN") last = "down"
+      // The change path owns the helper: a read never uploads, and the prompt's own change installs one or refuses it.
+      else if (error.code === "GUEST_FAILED") return
+      else if (
+        !(
+          error.code === "AGENT_UNREACHABLE" ||
+          error.code === "TIMEOUT" ||
+          error.code === "MACHINE_ASLEEP" ||
+          error.details.kind === "not-readable" ||
+          error.details.kind === "listing-stale" ||
+          error.details.kind === "listing-failed" ||
+          error.details.rule === "listing-age"
+        )
+      ) {
+        throw error
+      }
+    }
+    checkStop(op.signal, true)
+    if (Date.now() >= deadline) {
+      throw last === "down"
+        ? boxdError("GUEST_SERVER_DOWN", `${target.name} was woken, and nothing listens on its OpenCode port after ${TIMEOUTS.submitStarting / 1000} s.`)
+        : boxdError("MACHINE_STARTING", `${target.name} was woken, and its guest did not answer after ${TIMEOUTS.submitStarting / 1000} s.`)
+    }
+    await pause(1_000, op.signal)
+  }
 }
 
 /** A warning added once, by code. */

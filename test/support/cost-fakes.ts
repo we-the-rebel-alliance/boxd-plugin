@@ -8,7 +8,7 @@ import { createCost } from "../../src/cost/index.js"
 import { boxdError } from "../../src/errors.js"
 import type { Phase, SavedState, WorkRecord } from "../../src/ledger/types.js"
 import { parseOptions } from "../../src/options.js"
-import type { FleetWatch, Listing, MachineId, MachineRow, PhaseAnswer, Region, Usage, WorkEvent, WorkSnapshot } from "../../src/ports.js"
+import type { FleetWatch, Listing, MachineId, MachineName, MachineRow, PhaseAnswer, Region, Usage, WorkEvent, WorkSnapshot } from "../../src/ports.js"
 import type { ListResult } from "../../src/results.js"
 import type { ActionContext, CostServices, FleetActions, SelectorValues } from "../../src/services.js"
 
@@ -23,6 +23,7 @@ export function work(workId: string, over: Partial<WorkSnapshot> = {}): WorkSnap
   return {
     workId,
     region: "fra",
+    machine: `oc-${workId}` as MachineName,
     machineId: `vm_${workId}` as MachineId,
     size: "4x16",
     phase: "idle",
@@ -199,16 +200,19 @@ export function fakes(input: { options?: Record<string, unknown>; works?: WorkSn
   const listing = (): Listing => ({
     takenAt: state.clock.now.getTime(),
     fresh: true,
-    machines: watch.works.map((item) => ({
-      name: `oc-${item.workId}`,
-      region: (item.region ?? "fra") as Region,
-      id: null,
-      status: state.statuses.get(`oc-${item.workId}`) ?? (item.phase === "asleep" ? "hibernated" : "running"),
-      size: item.size,
-      labels: state.labels.get(`oc-${item.workId}`) ?? { ledger: LEDGER_ID },
-      sharing: "private",
-      isolated: null,
-    })),
+    machines: watch.works.map((item) => {
+      const name = records.get(item.workId)?.machine ?? item.machine ?? `oc-${item.workId}`
+      return {
+        name,
+        region: (item.region ?? "fra") as Region,
+        id: null,
+        status: state.statuses.get(name) ?? (item.phase === "asleep" ? "hibernated" : "running"),
+        size: item.size,
+        labels: state.labels.get(name) ?? { ledger: LEDGER_ID },
+        sharing: "private",
+        isolated: null,
+      }
+    }),
   })
   const phase = (workId: string): PhaseAnswer & { throws?: boolean } => ({ phase: "idle", outcome: "completed", waiting: { steer: 0, queue: 0 }, guestVersion: "2.4.4", ...state.phases.get(workId) })
   const workOf = (name: string) => name.replace(/^oc-/, "")

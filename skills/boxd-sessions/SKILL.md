@@ -64,8 +64,10 @@ build, a long run, or anything that needs the machine's whole CPU or memory. The
 machine creates it at that work's region and size; later works join it, and a differing size or region is refused. The
 option `slotsPerMachine` caps the open works on it. Packing works onto one shared machine replaces running subagents
 inside one work for separate small tasks: each packed work has its own id, phase, notices, transcript and harvest, so
-the fleet and the ledger see it. A slot work's `drop` and `sleep` are refused, because either would act on every work
-beside it.
+the fleet and the ledger see it. `drop` takes only that work's slot off the machine, and removes the machine when it was
+the last work on it; `sleep` stops only that slot's server, and hibernates the machine once every work on it is asleep.
+`resume` wakes one slot, or rebuilds the shared machine and restores the work into its slot; `reassign` and a resize are
+refused.
 
 ## Rebuild an operator
 

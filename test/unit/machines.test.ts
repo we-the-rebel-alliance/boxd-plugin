@@ -1749,6 +1749,9 @@ describe("boxd_ensure: a slot on a shared machine", () => {
     await k.runs.boxd_ensure({ workId: "docs", machine: "common", region: "fra", size: "2x8" }, k.call())
     k.reset()
 
+    // A slot work never resizes its shared machine, not even through its own ensure.
+    const own = await errorOf(k.runs.boxd_ensure({ workId: "docs", size: "4x16" }, k.call()))
+    expect(own).toMatchObject({ code: "NAME_INVALID", details: { field: "size" } })
     const sized = await errorOf(k.runs.boxd_ensure({ workId: "review", machine: "common", size: "4x16" }, k.call()))
     expect(sized).toMatchObject({ code: "NAME_INVALID", details: { field: "size" } })
     const moved = await errorOf(k.runs.boxd_ensure({ workId: "review", machine: "common", region: "nyc" }, k.call()))
@@ -1785,19 +1788,59 @@ describe("boxd_ensure: a slot on a shared machine", () => {
     expect(other).toMatchObject({ code: "NAME_INVALID", details: { field: "machine" } })
   })
 
-  test("resume refuses to rebuild a slot work onto a machine of its own, until #99", async () => {
+  test("resume rebuilds a slot work into its shared machine, never as a machine of its own", async () => {
     const k = await kit()
     await k.golden("fra")
     const made = (await k.runs.boxd_ensure({ workId: "docs", machine: "common", region: "fra" }, k.call())) as EnsureResult
+    await k.runs.boxd_ensure({ workId: "review", machine: "common" }, k.call())
     k.counter.fake.update((state) => {
       state.machines.find((machine) => machine.name === "oc-shared-common")!.status = "destroyed"
     })
+    // A listing taken now, as boxd would have after the destroy: the cached one still shows the machine running.
+    await k.runtime.boxd.list({ maxAgeMs: 0 }, { call: { callId: "destroyed", source: "boxd_resume" } })
     k.reset()
-    const refused = await errorOf(k.runs.boxd_resume({ workId: "docs" }, k.call()))
-    expect(refused).toMatchObject({ code: "SLOT_UNSUPPORTED" })
-    expect(refused.what).toContain("#99")
+    const setups: Array<string | undefined> = []
+    const setup = k.services.guest.setup
+    k.services.guest.setup = async (target, input, context) => {
+      setups.push(input.slot)
+      return setup(target, input, context)
+    }
+    let resumed: unknown
+    try {
+      resumed = await k.runs.boxd_resume({ workId: "docs" }, k.call())
+    } finally {
+      k.services.guest.setup = setup
+    }
+    expect(resumed).toMatchObject({ state: "ready", machine: "oc-shared-common", region: "fra", rebuilt: true })
+    expect(setups).toEqual(["docs"])
+    const created = k.calls().filter((entry) => entry.startsWith("machine new"))
+    expect(created).toHaveLength(1)
+    expect(created[0]).toContain("oc-shared-common")
+    expect(created[0]).toContain("--label shared=common")
+    expect(k.calls().some((entry) => entry.includes("oc-docs"))).toBe(false)
+    const rebuilt = k.counter.fake.read().machines.find((machine) => machine.name === "oc-shared-common" && machine.status !== "destroyed")!
+    expect(rebuilt.labels).toMatchObject({ owner: "boxd", shared: "common" })
+    expect(await k.record("docs")).toMatchObject({ slot: true, machine: "oc-shared-common", machineId: rebuilt.id })
+    expect(rebuilt.id).not.toBe(made.machineId)
+
+    // The other slot work joins the machine this resume rebuilt, by its shared labels rather than its old id.
+    k.reset()
+    const joined = await k.runs.boxd_resume({ workId: "review" }, k.call())
+    expect(joined).toMatchObject({ state: "ready", machine: "oc-shared-common", rebuilt: false })
     expect(k.calls().some((entry) => entry.startsWith("machine new"))).toBe(false)
-    expect(k.counter.fake.read().machines.filter((machine) => machine.name === "oc-docs")).toEqual([])
-    expect(await k.record("docs")).toMatchObject({ slot: true, machine: "oc-shared-common", machineId: made.machineId })
+    expect(await k.record("review")).toMatchObject({ slot: true, machine: "oc-shared-common", machineId: rebuilt.id })
+  })
+
+  test("reassign refuses a slot work before any machine change", async () => {
+    const k = await kit()
+    await k.golden("fra")
+    await k.runs.boxd_ensure({ workId: "docs", machine: "common", region: "fra" }, k.call())
+    k.reset()
+    const refused = await errorOf(k.runs.boxd_reassign({ from: "docs", to: "next" }, k.call()))
+    expect(refused).toMatchObject({ code: "SLOT_UNSUPPORTED" })
+    expect(refused.what).toContain("oc-shared-common")
+    expect(k.calls().filter((entry) => /^machine (rename|label|remove|wake|new)/.test(entry))).toEqual([])
+    expect(await k.record("docs")).toMatchObject({ state: "open", slot: true })
+    expect(await k.record("next")).toBeUndefined()
   })
 })

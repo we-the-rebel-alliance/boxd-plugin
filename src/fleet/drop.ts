@@ -8,7 +8,7 @@
  * untracked or ignored path harvested at the digest the guest still has, tracked changes stored as the same patch, and
  * the guest's own session marks (last message id and message count per session, and no new session under the root)
  * equal to what the harvest stored (M3, L-d). Then `machine remove <id>`, after `oc-<id>` was resolved to the recorded
- * id (H2).
+ * id (H2). A slot work releases only its slot, and its shared machine is removed only when no other open work names it.
  *
  * A work whose machine is gone closes without destroying anything, but only on two checks made in this call: a fresh
  * all-region listing with no `oc-<id>`, and a not-found `machine get <id>` in every region. A failed or unclear answer
@@ -19,10 +19,10 @@ import { join } from "node:path"
 import { BoxdError, boxdError } from "../errors.js"
 import type { WorkRecord } from "../ledger/types.js"
 import { digestFile } from "../paths.js"
-import { REGIONS, type ChangeTarget, type GitAnswer, type MachineId, type MachineName, type OpContext } from "../ports.js"
+import { REGIONS, type ChangeTarget, type GitAnswer, type MachineId, type MachineName, type OpContext, type Owned, type Region } from "../ports.js"
 import type { DropResult } from "../results.js"
 import { revokeWorkSecrets } from "./secrets.js"
-import { assertWorkIdInput, nowIso, openRecord, optionalBoolean, type WorkContext, type Services } from "./sessions-common.js"
+import { assertWorkIdInput, nowIso, openRecord, optionalBoolean, slotOf, startSlot, type WorkContext, type Services } from "./sessions-common.js"
 
 /** The most paths a refusal names for a program (`paths`); `count` has them all. */
 const LISTED_PATHS = 20
@@ -43,13 +43,12 @@ export async function dropWork(services: Services, item: DropItem, context: Work
   // Nothing automatic ever drops (design §C.3): a defence beside package E's own rule, not a refusal a person sees.
   if (context.by === "automation") throw new Error("boxd_drop is never run by automation.")
   const { op } = context
+  /** A slot work's shared machine, for the last-work check after the record closes. */
+  let shared: { readonly region: Region; readonly machine: MachineName; readonly machineId: MachineId } | undefined
   const closed = await services.ledger.update(
     [item.workId],
     async (current) => {
       const record = openRecord(current.get(item.workId), item.workId)
-      if (record.slot === true) {
-        throw boxdError("SLOT_UNSUPPORTED", `Dropping ${record.machine} would destroy every other work on the shared machine. Acting on one slot is not available until boxd-plugin#99 lands.`)
-      }
       let machineId = record.machineId
       let gone = record.region === null
       if (!gone && machineId === null) {
@@ -70,8 +69,18 @@ export async function dropWork(services: Services, item: DropItem, context: Work
             if (error instanceof BoxdError && error.code === "BOXD_FAILED" && (error.details.kind === "missing" || error.details.kind === "elsewhere")) return true
             throw error
           }
+          // A refused drop changes nothing, not even a slept slot's server: the saved check comes before the start.
+          assertSaved(services, record)
+          // A slot whose work slept has no server: start its slot alone for the session marks the guard compares.
+          await startSlot(services, record, target, op)
           await guard(services, record, target, op)
           await revokeWorkSecrets(services, record, op)
+          if (record.slot === true) {
+            // The other works keep their slots: only this work's slot folder and work folder go.
+            await services.guest.release(target, { slot: record.workId }, op)
+            shared = { region, machine: record.machine, machineId: machineId! }
+            return false
+          }
           await services.boxd.remove(target, op)
           return false
         })
@@ -93,6 +102,7 @@ export async function dropWork(services: Services, item: DropItem, context: Work
     },
     op,
   )
+  if (shared) await removeSharedIfLast(services, shared, item.workId, op)
   const from = services.watch.snapshot().works.find((work) => work.workId === item.workId)?.phase ?? null
   await services.ledger.appendEvent({ at: nowIso(services), workId: item.workId, from, to: "closed" }, op).catch((error) => {
     services.report("events", `The closed event for ${item.workId} was not recorded: ${error instanceof Error ? error.message : String(error)}`)
@@ -101,16 +111,51 @@ export async function dropWork(services: Services, item: DropItem, context: Work
 }
 
 /**
+ * After a slot work closes, removes its shared machine when no other open work names it. The decision is made under the
+ * machine's lock, so a work joining or dropping at the same time is ordered against this one. A machine others still
+ * name is left running; a removal that failed is reported and leaves the work closed.
+ */
+async function removeSharedIfLast(
+  services: Services,
+  target: { readonly region: Region; readonly machine: MachineName; readonly machineId: MachineId },
+  workId: string,
+  op: OpContext,
+): Promise<void> {
+  try {
+    await services.runner.withMachineLock({ id: target.machineId }, op, async () => {
+      const others = (await services.ledger.list({}, op)).filter(
+        (other) => other.state === "open" && other.workId !== workId && other.machine === target.machine && other.region === target.region,
+      )
+      if (others.length > 0) return
+      let owned: Owned
+      try {
+        owned = await services.boxd.checkOwned(target.region, target.machine, target.machineId, op)
+      } catch (error) {
+        if (error instanceof BoxdError && error.code === "BOXD_FAILED" && (error.details.kind === "missing" || error.details.kind === "elsewhere")) return
+        throw error
+      }
+      await services.boxd.remove(owned.target, op)
+    })
+  } catch (error) {
+    services.report("drop", `The shared machine ${target.machine} was left running after its last work closed: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+/**
  * The guard against this laptop and against the guest itself, in the one `git` exec, under the machine's lock: a
  * prompt admitted meanwhile holds the same lock, so it either lands before this read or finds the machine removed.
  */
-async function guard(services: Services, record: WorkRecord, target: ChangeTarget, op: OpContext): Promise<void> {
+function assertSaved(services: Services, record: WorkRecord): void {
   const saved = services.ledger.saved(record)
   if (saved !== "fresh") {
     throw boxdError("NOT_SAVED", saved === "none" ? "This laptop has no harvest of the work." : "The last harvest is older than the last prompt, or was partial.")
   }
+}
+
+async function guard(services: Services, record: WorkRecord, target: ChangeTarget, op: OpContext): Promise<void> {
+  assertSaved(services, record)
   const rootId = record.session?.rootId
-  const git = await services.guest.git(target, { directory: record.guestDirectory, ...(rootId ? { rootId } : {}) }, op)
+  const git = await services.guest.git(target, { directory: record.guestDirectory, ...slotOf(record), ...(rootId ? { rootId } : {}) }, op)
   if (rootId) sessionsMatch(record, git)
   if (!git.known) throw boxdError("GIT_UNKNOWN", "The guest folder is not a git repository, so its files cannot be accounted for.")
   // #39: a commit on a local branch that no remote ref has exists only on this machine, and a harvest stores no commits.

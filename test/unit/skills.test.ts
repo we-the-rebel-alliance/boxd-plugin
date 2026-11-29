@@ -116,8 +116,13 @@ describe("the boxd-sessions skill", () => {
     for (const doc of [capabilities, configuration]) {
       expect(doc).toContain("slotsPerMachine")
       expect(doc).toContain("shared machine")
-      expect(doc).toContain("act on every work beside it")
+      expect(doc).toContain("removes only")
+      expect(doc).toContain("every open work on it is asleep")
+      expect(doc).toContain("reassign")
+      expect(doc).toContain("resize")
     }
+    expect(text).toContain("removes the machine when it was")
+    expect(text).toContain("hibernates the machine once every work on it is asleep")
     expect(capabilities).toContain("split across its open slot works")
     expect(capabilities).toContain("a harvest saves only that work's sessions, git and files")
   })
