@@ -4,11 +4,49 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { manifest } from "../../src/manifest.js"
+import { ENSURE_INPUT } from "../../src/handlers/schemas.js"
 import { readSkills } from "../../src/skills.js"
 
 const ROOT = join(import.meta.dir, "..", "..")
 const methods = new Set(Object.keys(manifest.methods))
 const roots: string[] = []
+
+/** The parts of the ensure input schema this test reads, enough to check the skill's dry-run call. */
+type CallSchema = {
+  readonly type?: string
+  readonly enum?: readonly unknown[]
+  readonly pattern?: string
+  readonly properties?: Record<string, CallSchema>
+  readonly required?: readonly string[]
+  readonly additionalProperties?: boolean
+  readonly anyOf?: readonly CallSchema[]
+}
+
+function accepts(schema: CallSchema, value: unknown): boolean {
+  if (schema.anyOf && !schema.anyOf.some((option) => accepts(option, value))) return false
+  if (schema.type === "object") {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return false
+    const record = value as Record<string, unknown>
+    for (const key of schema.required ?? []) if (!(key in record)) return false
+    for (const [key, item] of Object.entries(record)) {
+      const property = schema.properties?.[key]
+      if (property === undefined) {
+        if (schema.additionalProperties === false) return false
+        continue
+      }
+      if (!accepts(property, item)) return false
+    }
+    return true
+  }
+  if (schema.type === "string") {
+    if (typeof value !== "string") return false
+    if (schema.enum && !schema.enum.includes(value)) return false
+    if (schema.pattern && !new RegExp(schema.pattern).test(value)) return false
+  }
+  if (schema.type === "boolean" && typeof value !== "boolean") return false
+  if (schema.type === "array" && !Array.isArray(value)) return false
+  return true
+}
 
 function fixture(files: Record<string, string>): string {
   const root = mkdtempSync(join(tmpdir(), "boxd-skill-"))
@@ -91,12 +129,35 @@ describe("the boxd-sessions skill", () => {
     expect(architecture).toContain("backups.period")
     expect(architecture).toContain("24h")
     expect(architecture).toContain("`/boxd` and `status` show the machine")
+    expect(architecture).toContain('boxd_ensure({ select: "registry" })')
     const security = read("docs/security.md")
     expect(security).toContain("The registry machine")
     expect(security).toContain("patches, untracked files and `ledger-id`")
     expect(security).toContain("every record, export, patch and untracked file")
     expect(security).toContain("transcripts")
     expect(security).toContain("private to the operator")
+  })
+
+  test("teaches the operator rebuild with a call the ensure schema accepts", () => {
+    const text = readSkills()[0]!.content
+    for (const phrase of [
+      "boxd auth login",
+      "Install the plugin",
+      'tools.boxd.ensure({ select: "registry", dryRun: true })',
+      'tools.boxd.ensure({ select: "registry" })',
+      'ledger: "<the ledger id>"',
+      "untracked sets",
+      "`/boxd`",
+    ]) {
+      expect(text).toContain(phrase)
+    }
+    const capabilities = readFileSync(join(ROOT, "docs", "capabilities.md"), "utf8")
+    expect(capabilities).toContain("the refusal lists them")
+    expect(capabilities).toContain("a copy that fails a digest writes nothing")
+    const schema = ENSURE_INPUT as unknown as CallSchema
+    expect(accepts(schema, { select: "registry", dryRun: true })).toBe(true)
+    expect(accepts(schema, { select: "registry", dryRun: "yes" })).toBe(false)
+    expect(accepts(schema, { select: "registry", dryRun: true, unknown: 1 })).toBe(false)
   })
 
   test("states the account, the access levels and the error form", () => {

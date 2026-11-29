@@ -70,10 +70,17 @@ beside it.
 ## Rebuild an operator
 
 The ledger keeps a durable copy on its registry machine, `oc-reg-<ledgerId>`. A rebuilt operator with an empty ledger
-restores it with `tools.boxd.ensure({ select: "registry", dryRun: true })`: the answer lists the works it would restore
-from the registry and the newer works it would adopt. Run the same call without `dryRun` to write them. If the
-organisation has more than one registry, pass `ledger: "<the ledger id>"` to choose. A ledger with records is refused:
-the restore only writes on an empty ledger. Every file is checked against the copy's digest before anything is written.
+recovers it in this order:
+
+1. Sign in with `boxd auth login`.
+2. Install the plugin from a release tag, as the README says, and load this skill.
+3. Run `tools.boxd.ensure({ select: "registry", dryRun: true })`: the answer lists the works it would restore from the
+   registry and the newer works it would adopt. If the organisation has more than one registry, pass
+   `ledger: "<the ledger id>"`; an ambiguous choice is refused with the list.
+4. Run `tools.boxd.ensure({ select: "registry" })` without `dryRun`. It copies the records, exports, patches and
+   untracked sets down, checks every file against the copy's digest, takes the copy's ledger id, and adopts the works
+   made after the last copy. A ledger with records is refused: the restore only writes on an empty ledger.
+5. Run `/boxd` and read the works list: every work the old operator had is there.
 
 ## Orphans
 
