@@ -44,7 +44,7 @@ and reload. These are the changes an operator must know before that:
   gone, as `boxd_drop` and `boxd_sleep` already did.
 
 Moving from a build before the 0.0.0 rebuild, such as `github:joe-broadhead/opencode-boxd#v0.1.2`, is a new install
-with its own ledger: see [docs/upgrading.md](docs/upgrading.md).
+with its own ledger: see [docs/guides/upgrading.md](docs/guides/upgrading.md).
 
 ### Changes
 

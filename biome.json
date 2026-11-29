@@ -4,7 +4,7 @@
     "enabled": false
   },
   "files": {
-    "includes": ["**", "!!**/node_modules", "!!**/dist", "!!**/release", "!!**/package-lock.json", "!!**/*.tgz"]
+    "includes": ["**", "!!**/node_modules", "!!**/dist", "!!**/release", "!!**/site", "!!**/.venv", "!!**/package-lock.json", "!!**/*.tgz"]
   },
   "formatter": {
     "enabled": false

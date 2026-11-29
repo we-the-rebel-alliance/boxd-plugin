@@ -1,50 +1,86 @@
 # boxd for OpenCode
 
-Runs OpenCode sessions on private [boxd](https://boxd.sh) machines, one work per machine, and brings each transcript,
-its files and its git back here. A work is one task with one id, one machine (`oc-<workId>`) and one root session plus
-the child sessions its subagents start; the machine is a cache with more CPU, and this machine is the source of truth.
+[![CI](https://github.com/we-the-rebel-alliance/boxd-plugin/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/we-the-rebel-alliance/boxd-plugin/actions/workflows/ci.yml)
+[![Docs](https://img.shields.io/badge/docs-mkdocs%20material-blue.svg?logo=materialformkdocs&logoColor=white)](https://we-the-rebel-alliance.github.io/boxd-plugin/)
+[![Release](https://img.shields.io/github/v/release/we-the-rebel-alliance/boxd-plugin?include_prereleases&logo=github)](https://github.com/we-the-rebel-alliance/boxd-plugin/releases)
+[![Licence: MIT](https://img.shields.io/badge/Licence-MIT-yellow.svg)](LICENSE)
 
-## Requirements
+Runs OpenCode sessions on private [boxd](https://boxd.sh) machines, one work per machine, and brings each transcript, its
+files and its git back here. A work is one task with one id, one machine (`oc-<workId>`) and one root session plus the
+child sessions its subagents start. This machine is the source of truth; the work's machine is a cache with more CPU.
 
-- OpenCode `>=2.4.1 <2.5.0`, tested on 2.4.1.
-- The boxd CLI, signed in, on the `PATH` of the machine running OpenCode.
-- A model key the guests can reach: a sealed, host-bound `boxd env` secret, or `opencode auth login` on one machine.
-- Linux or macOS where OpenCode runs.
+## What it does
 
-## Install
+- Runs many OpenCode sessions in parallel, each on its own private boxd machine or in a slot on a shared one.
+- Starts a work from its repository's warm image, so the checkout, the toolchain and the dependencies are already there.
+- Submits prompts and steers a running session, then reads its phase, last message, cost and done report.
+- Groups the fleet by product, role, feature or task, with awake, asleep and cost per hour for each value.
+- Harvests a work's transcript, files and git back into this machine's OpenCode.
+- Sleeps, resumes and drops works; `drop` refuses a machine whose commits are not on a remote.
 
-Install from a release tag:
+## Highlights
+
+- **One work, one identity.** Each work has its own id, machine or slot, folders, OpenCode server, logs and session tree.
+- **This machine is the truth.** The transcript, files and git return here, and a rebuilt work is restored from the ledger.
+- **Warm images.** `ensure` starts from the repository's warm image when one exists, and builds a missing golden image itself.
+- **Slots.** Small works share one machine, each with its own session, notices and harvest, and its cost is counted once.
+- **A local ledger.** Works, events and cost are recorded here, with a durable copy on a registry machine.
+- **Events, not polling.** Every change carries one `change:` label, so an automation reacts without reading status.
+- **A guarded drop.** Nothing automatic ever drops a work, and `drop` refuses commits that are not on a remote.
+- **No plugin-held account.** The signed-in `boxd` CLI on this machine does the work; the plugin holds no credential.
+
+## 30-second start
+
+OpenCode `>=2.4.1 <2.5.0`, the boxd CLI signed in on the `PATH`, and a model key the works can reach.
 
 ```sh
+boxd auth login
 opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.1.0
+opencode reload
 ```
 
-The tag is `v0.1.0`. A Git install does not update by itself: remove the exact tag you installed and add the new one.
+Run `/boxd` in a session: it reports the host, the fleet and one next step. [Quick start](docs/getting-started/quickstart.md)
+makes the first work.
 
-Then run `opencode reload`, or restart OpenCode, and run `/boxd`.
+## Documentation
 
-## Sign in
+The site is at **https://we-the-rebel-alliance.github.io/boxd-plugin/**.
 
-There is no sign-in in the plugin: it holds no account or credential. Sign in with the boxd CLI; the plugin runs your
-own signed-in `boxd` CLI and never reads your boxd account or credentials. `probe` reports the local machine identity,
-and `/boxd` says whether the CLI answered.
+| Section | Pages |
+|---|---|
+| Getting started | [Installation](docs/getting-started/installation.md), [Quick start](docs/getting-started/quickstart.md) |
+| Guides | [Automations](docs/automations.md), [Upgrading](docs/guides/upgrading.md), [Switchover](docs/guides/switchover.md) |
+| Reference | [Capabilities](docs/capabilities.md), [Configuration](docs/configuration.md), [Accounts](docs/accounts.md) |
+| Development | [Architecture](docs/development/architecture.md), [Testing](docs/development/testing.md), [CI](docs/development/ci.md), [Release](docs/development/release.md) |
 
-## Access
+## Development
 
-`access` is `all` (the default), `ask-changes` or `read-only`. Reads always run; `all` runs every change, `ask-changes`
-asks first, and `read-only` turns changes off. `exec` asks even at `all`, because it runs arbitrary argv on the guest.
-The plugin's methods, their classes and their operations are in the capabilities table below and in
-[docs/capabilities.md](docs/capabilities.md).
+Node 24 and Bun, and Python 3 for the docs site.
 
-## Options
+```sh
+npm ci --ignore-scripts
+npm run check
+```
 
-Set options under the plugin entry in `opencode.json`: `access` (`all`, `ask-changes` or `read-only`), `regions` (where a
-new machine and a new golden image may be placed), `region`, `size`, `keep` (label selectors for machines owned
-elsewhere, such as leads and runners), `automation` (the plugin's own harvest and hibernation of finished works),
-`autoSleepMinutes`, `budget`, `git` and `allowUntestedHost`. Every option and its default is in
-[docs/configuration.md](docs/configuration.md).
+`npm run check` runs what CI runs: lint, typecheck, the bundle, the unit, conformance, host and pack tests, actionlint
+and `plugin-kit check`. The docs site builds with `python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt`
+and `.venv/bin/mkdocs build --strict`. [CONTRIBUTING.md](CONTRIBUTING.md) has the layout and the rules.
+
+## Release
+
+A release is prepared in one pull request, `chore(release): prepare vX.Y.Z`, with the version and the changelog section.
+Once it is merged and CI passed, the owner runs `npx plugin-kit release <version>` and pushes the tag. The Release
+workflow checks the tag, runs the gate and publishes a GitHub release with the packed tarball, the conformance report and
+`SHA256SUMS`. A host installs it as `github:we-the-rebel-alliance/boxd-plugin#v<version>`. The steps are in
+[Release](docs/development/release.md).
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
 
 ## Capabilities
+
+The plugin's contract surface, generated from `package.json`.
 
 <!-- generated:capabilities -->
 ### Methods
@@ -84,8 +120,7 @@ None.
 
 ## Errors
 
-Every failure reads `CODE: What happened. Next step: What to do.` The plugin uses the contract's codes; the table below
-is the contract's whole set.
+The contract's codes, generated from the contract.
 
 <!-- generated:errors -->
 | Code | Meaning |
@@ -112,29 +147,3 @@ is the contract's whole set.
 | `OPTIONS_INVALID` | the plugin's options do not match their schema |
 | `UNAVAILABLE` | the provider could not be reached |
 <!-- /generated:errors -->
-
-## Troubleshooting
-
-| What you see | What to do |
-|---|---|
-| `NEEDS_SIGN_IN` | Run `boxd auth login` in a terminal, then check that the `boxd` CLI is on OpenCode's `PATH`. |
-| `HOST_UNTESTED` | Use OpenCode 2.4.1, or set `allowUntestedHost: true` if you accept an untested release. |
-| `PERMISSION_DENIED` | The access level or a session rule refused the call; change `access`, or ask the person to allow it. |
-| `UNAVAILABLE` | The machine, the CLI or the guest could not answer; read the sentence and its next step, then retry. A drop refused for unpushed commits says to push first. |
-| `INPUT_INVALID` | The input or the work id is not what the method describes; read the field the message names. |
-| `BUDGET_EXCEEDED` | Today's machine cost or machine-hours reached `budget.daily` or `budget.machineHours` with `action: "refuse"`, a `budget.machines` or `budget.orgMachines` cap was reached, or a shared machine reached `slotsPerMachine`; sleep or drop unused works, use another machine name, or raise the cap. |
-
-Run `/boxd` for the fleet, the cost and the one next step, and `boxd_status` from an agent session for the contract
-status.
-
-## Docs
-
-- [Capabilities](docs/capabilities.md): every method, source, action and bus event, with notes.
-- [Configuration](docs/configuration.md): every option and examples.
-- [Upgrading](docs/upgrading.md): moving a host to this release, from 0.0.0 or from a build before the rebuild.
-- [Accounts](docs/accounts.md): no plugin-held accounts, and the local identity probe reports.
-- [Automations](docs/automations.md): the timer and event recipes for the works source.
-- [Architecture](docs/architecture.md): layers, the provider client, caches and host APIs.
-- [Security](docs/security.md): what leaves the machine, redaction and the drop guard.
-- [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract): the manifest, accounts, methods and access
-  the plugin implements.

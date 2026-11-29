@@ -5,8 +5,8 @@
 Change the plugin entry's tag from `v0.0.0` to `v0.1.0`, then run `opencode reload` or restart OpenCode. No option is
 renamed or removed, and the ledger at `~/.local/share/boxd-plugin/v1` is read as it is: there is no migration. Running
 works keep running and stay in the ledger. Read the `Upgrading` heading of the 0.1.0 section in
-[CHANGELOG.md](../CHANGELOG.md) first: a work's machine must now hold only placeholder identities, and a work's
-OpenCode server gets only the variables it declares.
+[CHANGELOG.md](https://github.com/we-the-rebel-alliance/boxd-plugin/blob/master/CHANGELOG.md) first: a work's machine
+must now hold only placeholder identities, and a work's OpenCode server gets only the variables it declares.
 
 ## From a build before the 0.0.0 rebuild
 
@@ -68,7 +68,7 @@ None of these options is renamed or removed. Every one keeps its name, its value
 
 The old build's `costContext` and `idleCheck` options are gone: an entry that still sets either stops the plugin with
 `OPTIONS_INVALID`, so remove them if they are there. Every other 0.1.0 option is new and optional; see
-[configuration.md](configuration.md). `keep`, `regions`, `slotsPerMachine`, `workSecrets`, `warm` and `budget` are the
+[configuration.md](../configuration.md). `keep`, `regions`, `slotsPerMachine`, `workSecrets`, `warm` and `budget` are the
 ones a host that spins up many works usually sets.
 
 ### 5. The ledger is not migrated
@@ -114,4 +114,4 @@ with daily disk backups, and keeps a copy of the ledger there. Leave it in place
 Run `/boxd`. It should show the plugin on OpenCode 2.4.1, no option problems, and the orphans you chose to keep or
 remove. Then start one work with `boxd_ensure` and confirm it reaches `ready`. A work whose machine holds a real
 GitHub, model or cloud credential, such as the github.com login boxd's git integration gives a private machine, is
-refused with `ACTS_AS_OPERATOR`; see [security.md](security.md) for how to give it a placeholder identity instead.
+refused with `ACTS_AS_OPERATOR`; see [security.md](../security.md) for how to give it a placeholder identity instead.

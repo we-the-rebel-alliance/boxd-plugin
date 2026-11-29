@@ -129,7 +129,7 @@ describe("the boxd-sessions skill", () => {
 
   test("teaches the registry copy, its report and what the machine holds", () => {
     const read = (path: string) => readFileSync(join(ROOT, path), "utf8")
-    const architecture = read("docs/architecture.md")
+    const architecture = read("docs/development/architecture.md")
     expect(architecture).toContain("oc-reg-<ledgerId>")
     expect(architecture).toContain("backups.period")
     expect(architecture).toContain("24h")

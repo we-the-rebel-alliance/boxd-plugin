@@ -1,6 +1,6 @@
-# Switchover from the pre-rebuild build
+# Switchover from the earlier plugin
 
-This runbook moves a host that runs the build from before the rebuild
+This runbook moves a host that runs the earlier plugin
 (`github:joe-broadhead/opencode-boxd#v0.1.2`, ledger `~/.local/share/opencode-boxd/v1`) to this plugin, with no
 downtime. It is written for a host with hundreds of open works and automations that make works through `tools.boxd.*`
 in Code Mode. Each step has a check and a rollback. Do the steps in order and do not start a step until the check
@@ -10,16 +10,15 @@ The rule throughout: no running work loses its session, and the host never stops
 
 ## How the move works
 
-- **The old works move in place.** Since the release that carries #149, `boxd_ensure({ select: "orphans" })` takes
-  over a machine the old build started. It copies the old OpenCode server's sign-in to this plugin's helper, so it
-  speaks to the same running server and the same root session. It then fences the old build off: a stub answers every
-  call from the old build with `WORK_MOVED`, and the old helper is kept as `~/.opencode-boxd/guest.py.moved`. Last, it
-  writes this ledger's labels and record. It never starts, stops or prompts the session. A busy work is adopted and left
-  running.
-- **Two OpenCode services run side by side during the move.** Service A is the one you run today, with the old build.
-  Service B runs this plugin, with its own XDG folders and its own port. Each service loads only its own plugin entry
-  and runs only its own automations, so an automation reaches the plugin of the service that holds it. Both are the same
-  OpenCode 2.4.1 binary.
+- **The old works move in place.** `boxd_ensure({ select: "orphans" })` takes over a machine the earlier plugin
+  started. It copies the old OpenCode server's sign-in to this plugin's helper, so it speaks to the same running server
+  and the same root session. It then fences the earlier plugin off: a stub answers every call from it with
+  `WORK_MOVED`, and the old helper is kept as `~/.opencode-boxd/guest.py.moved`. Last, it writes this ledger's labels
+  and record. It never starts, stops or prompts the session. A busy work is adopted and left running.
+- **Two OpenCode services run side by side during the move.** Service A is the one you run today, with the earlier
+  plugin. Service B runs this plugin, with its own XDG folders and its own port. Each service loads only its own plugin
+  entry and runs only its own automations, so an automation reaches the plugin of the service that holds it. Both are
+  the same OpenCode 2.4.1 binary.
 - **Both services share this plugin's ledger at the end.** This plugin keeps its ledger at
   `~/.local/share/boxd-plugin/v1` under the user's home, whatever the XDG folders say. Its cross-process locks and its
   automation owner lock let two services on one host share it. So once A's plugin entry is switched to this plugin in
@@ -38,8 +37,8 @@ The rule throughout: no running work loses its session, and the host never stops
 | Placeholders only | `boxd env list` | `GH_TOKEN` and each model key are secrets bound to their hosts |
 | The release | `git ls-remote https://github.com/we-the-rebel-alliance/boxd-plugin refs/tags/v0.1.1` | one line |
 
-If the release is not cut yet: merge #149, then a maintainer runs `npx plugin-kit release 0.1.1`, and CI publishes
-the tag. The steps below name `v0.1.1`. Use the newest 0.1.x tag that carries #149.
+If the release that carries the in-place takeover is not cut yet, stop here and use it when it is. The steps below
+name `v0.1.1`. Use the newest 0.1.x tag that carries the takeover.
 
 Write down, from service A: its plugin entry and options, every automation that calls `tools.boxd.*` (with its
 trigger and code), and the count of open works in `/boxd`.
@@ -228,12 +227,12 @@ any lane today. A work makes signed commits through GitHub's API instead (for ex
 
 ## What was proved
 
-On throwaway machines, with OpenCode 2.4.1 and the guest helper from #149:
+On throwaway machines, with OpenCode 2.4.1 and the current guest helper:
 
 - A machine set up and prompted by the old build's own helper (`d7e0a96`) was taken over with `legacy` `adopt`,
   `describe` and `legacy` `fence`. The old helper's next call answered `WORK_MOVED`, and a prompt through the new helper
   continued the old root session: the model repeated a codeword given in the old build's turn.
 - `setup` with `env: ["GH_TOKEN", "OPENCODE_API_KEY"]` passed `ACTS_AS_OPERATOR` and restarted the server with only
   those variables and the basics. The same session then made a signed commit through GitHub's API, opened draft pull
-  request #150 as the app, closed it, deleted its branch and still knew the codeword.
+  request as the app, closed it, deleted its branch and still knew the codeword.
 - Two OpenCode 2.4.1 services ran on one host with separate XDG folders and ports.

@@ -29,6 +29,8 @@ local machine identity.
 | `npm ci` | installs dev tooling only; there are no runtime dependencies |
 | `npm run check` | everything CI runs: lint, typecheck, bundle, unit, conformance, host, pack, actionlint, `plugin-kit check` (T0/T1, docs, forbidden) |
 | `npm run bundle` | builds `dist/index.js` from `src/index.ts`; `dist/` is committed |
+| `python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt` | installs the docs site's pinned dependencies |
+| `.venv/bin/mkdocs build --strict` | builds the docs site as the `docs` job does |
 | `npx plugin-kit docs` | regenerates the generated doc sections from the manifest |
 | `npx plugin-kit conformance` | the whole conformance report, without the kit's repository checks |
 | `npx plugin-kit release <version>` | cuts a release; CI publishes it |
@@ -50,6 +52,8 @@ src/cost/           rates, today's usage and the cleanup suggestions
 guest/guest.py      the helper uploaded to a work's machine
 skills/boxd-sessions/  the one skill
 test/unit, test/host, test/pack, test/support   the tests
+docs/               the MkDocs site; capabilities.md, configuration.md, accounts.md and automations.md carry
+                    generated sections
 fixtures/conformance.json   what the plugin's own handlers answered
 ```
 

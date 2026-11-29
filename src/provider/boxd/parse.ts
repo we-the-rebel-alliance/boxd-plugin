@@ -1,7 +1,7 @@
 /**
  * The laptop CLI's `--json` answers, read into the port's shapes. Each reader keeps to the keys it needs and refuses
  * an answer it cannot trust with `BOXD_FAILED`, rather than guessing: a listing row without a region, a `get` or a
- * create without an id. `docs/architecture.md` records the shapes the live check measured.
+ * create without an id. `docs/development/architecture.md` records the shapes the live check measured.
  */
 import { boxdError } from "../../errors.js"
 import {

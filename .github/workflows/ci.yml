@@ -1,11 +1,12 @@
 name: CI
 
-# One job, named ci: the org ruleset requires a check with that name. It runs the whole gate, so the required check
-# covers typecheck, bundle drift, tests, the pack check, conformance, docs drift and the forbidden scan.
+# One gate, named ci: the org ruleset requires a check with that name. The docs job builds the MkDocs site, and the ci
+# job needs it, so the required check fails when the site does not build. The ci job runs the whole code gate, so the
+# required check covers typecheck, bundle drift, tests, the pack check, conformance, docs drift and the forbidden scan.
 #
 # It runs locally too: npm ci --ignore-scripts && npm run check
 #
-# Public repository: the job runs on the org's `boxd-public` runner, named directly. A pull request from a fork waits
+# Public repository: the jobs run on the org's `boxd-public` runner, named directly. A pull request from a fork waits
 # for approval before it runs.
 
 on:
@@ -22,8 +23,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  docs:
+    name: docs
+    runs-on: boxd-public
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install docs dependencies
+        run: python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt
+      - name: Build the docs site
+        run: .venv/bin/mkdocs build --strict
+
   ci:
     name: ci
+    needs: docs
     runs-on: boxd-public
     timeout-minutes: 30
     steps:
@@ -57,7 +72,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/bin"
           mv actionlint "$RUNNER_TEMP/bin/actionlint"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/bin/actionlint" -color .github/workflows/ci.yml .github/workflows/release.yml
+          "$RUNNER_TEMP/bin/actionlint" -color .github/workflows/ci.yml .github/workflows/docs.yml .github/workflows/release.yml
       - name: The stock OpenCode the pack test installs from
         run: |
           platform="$(node -p 'process.platform')-$(node -p 'process.arch')"
