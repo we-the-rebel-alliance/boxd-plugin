@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test"
 import { classify, failure } from "../../src/provider/boxd/errors-table.js"
 
-/** The CLI's words, as boxd 0.2.29, 0.3.3 and 0.3.5 printed them (docs/architecture.md), and clap's. */
+/** The CLI's words, as boxd 0.2.29, 0.3.3 and 0.3.5 printed them (docs/development/architecture.md), and clap's. */
 const FIXTURES = {
   missing03: 'error: no machine "oc-review-api" in fra\n',
   missing02: "error: VM 'oc-review-api' not found\n",

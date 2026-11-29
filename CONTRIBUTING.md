@@ -6,6 +6,11 @@ Read [AGENTS.md](AGENTS.md) for the layout and the rules.
 ```sh
 npm ci --ignore-scripts
 npm run check        # typecheck, bundle, unit, conformance, host, pack, actionlint, plugin-kit check
+
+# The docs site.
+python3 -m venv .venv
+.venv/bin/pip install -r docs/requirements.txt
+.venv/bin/mkdocs build --strict
 ```
 
 You need Node 24 and Bun, which the tests use.

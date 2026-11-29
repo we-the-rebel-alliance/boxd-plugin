@@ -1,0 +1,138 @@
+// The repository reads to the organisation's repository style: the README's sections in order, the MkDocs site whose
+// nav resolves, the docs dependencies pinned, the docs job that CI needs and the Pages workflow, every relative link
+// resolving, and none of the standard's legacy words in prose. A published package named as its identifier in code
+// formatting is allowed, so prose() removes inline code before the legacy words are matched.
+import { describe, expect, test } from "bun:test"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
+import { dirname, join, relative, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+import { parse } from "yaml"
+
+const ROOT = fileURLToPath(new URL("../..", import.meta.url))
+const DOCS = join(ROOT, "docs")
+
+const read = (path: string) => readFileSync(join(ROOT, path), "utf8")
+const exists = (path: string) => existsSync(join(ROOT, path))
+
+function pagesIn(directory: string): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(directory, entry.name)
+    if (entry.isDirectory()) return pagesIn(path)
+    return entry.name.endsWith(".md") ? [path] : []
+  })
+}
+
+/** The text outside fenced code blocks, HTML comments and inline code. */
+function prose(text: string): string {
+  return text.replace(/(```|~~~).*?\1/gs, "").replace(/<!--.*?-->/gs, "").replace(/`[^`\n]*`/g, "")
+}
+
+const SECTIONS = ["What it does", "Highlights", "30-second start", "Documentation", "Development", "Release", "Licence"]
+
+// The standard's legacy words that this repository may name. The old app names are left to the organisation's own
+// `scripts/repository-check`, because a plugin is host-neutral and the kit refuses an app name in its code.
+const LEGACY: [RegExp, string][] = [
+  [/(?<!@)\bjoe-broadhead\/(?:opencode-[a-z0-9-]+|messaging|heyjelly-deploy|[a-z0-9-]+-plugin)\b/, "an old repository path"],
+  [/(?<![\w/@])opencode-mem(?:ory)?\b/, "opencode-mem"],
+  [/@joe-broadhead\/[a-z0-9-]+/, "a package name outside code"],
+  [/\bParley\b/, "Parley"],
+  [/\bMneme\b/, "Mneme"],
+  [/\b(?:split from|formerly|moved from|renamed from)\b/i, "history"],
+  [/#\d+\b/, "an issue or pull-request number"],
+  [/\bD\d{3,4}\b/, "a decision number"],
+  [/\bADR\b/, "an architecture decision record"],
+]
+
+const METADATA = ["README.md", "mkdocs.yml", "AGENTS.md", "CONTRIBUTING.md", "SECURITY.md", "package.json"]
+
+describe("repository style", () => {
+  test("the README has the standard's sections, in order", () => {
+    const heads = [...prose(read("README.md")).matchAll(/^##\s+(.+)$/gm)].map((match) => match[1].trim())
+    const positions = SECTIONS.map((section) => heads.findIndex((head) => head.toLowerCase().startsWith(section.toLowerCase())))
+    expect(positions.filter((position) => position < 0)).toEqual([])
+    expect([...positions].sort((a, b) => a - b)).toEqual(positions)
+    expect(prose(read("README.md")).match(/^#\s+./m)).not.toBeNull()
+  })
+
+  test("no legacy word appears in the metadata files or in docs/", () => {
+    const texts = METADATA.filter(exists).map((path) => [path, read(path)] as const)
+    const docs = pagesIn(DOCS)
+      .map((path) => [relative(ROOT, path), readFileSync(path, "utf8")] as const)
+      .filter(([path]) => !/(^|\/)(?:decisions|adr|adrs)\//.test(path))
+    const found: string[] = []
+    for (const [path, text] of [...texts, ...docs]) {
+      const body = prose(text)
+      for (const [pattern, what] of LEGACY) {
+        const match = body.match(pattern)
+        if (match) found.push(`${path}: ${what} (${match[0]})`)
+      }
+    }
+    expect(found).toEqual([])
+  })
+
+  test("the MkDocs site has the Material theme, a pinned requirements file and a nav that resolves", () => {
+    expect(exists("mkdocs.yml")).toBe(true)
+    expect(exists("docs/index.md")).toBe(true)
+    expect(exists("docs/requirements.txt")).toBe(true)
+    expect(read("mkdocs.yml")).toContain("name: material")
+    const requirements = read("docs/requirements.txt")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0 && !line.startsWith("#"))
+    expect(requirements.length).toBeGreaterThan(0)
+    for (const requirement of requirements) expect(requirement).toContain("==")
+
+    const nav = read("mkdocs.yml").slice(read("mkdocs.yml").indexOf("\nnav:"))
+    const targets = [...nav.matchAll(/^\s+-\s+[^:\n]+:\s+(\S+\.md)\s*$/gm)].map((match) => match[1])
+    expect(targets.length).toBeGreaterThan(0)
+    for (const target of targets) expect({ target, exists: exists(join("docs", target)) }).toEqual({ target, exists: true })
+  })
+
+  test("CI builds the docs and the code in their own jobs, and ci fails closed", () => {
+    const workflow = parse(read(".github/workflows/ci.yml"))
+    expect(workflow.jobs.docs["runs-on"]).toBe("boxd-public")
+    expect(JSON.stringify(workflow.jobs.docs.steps)).toContain("mkdocs build --strict")
+    expect(workflow.jobs.check["runs-on"]).toBe("boxd-public")
+    expect(JSON.stringify(workflow.jobs.check.steps)).toContain("npm run check")
+
+    const aggregate = workflow.jobs.ci
+    const needs = Array.isArray(aggregate.needs) ? aggregate.needs : [aggregate.needs]
+    expect([...needs].sort()).toEqual(["check", "docs"])
+    // Without this condition a failed needed job skips ci, and a skipped required check passes.
+    expect(aggregate.if).toBe("always()")
+    const steps = JSON.stringify(aggregate.steps)
+    expect(steps).toContain("needs.docs.result")
+    expect(steps).toContain("needs.check.result")
+    expect(steps).toContain("exit 1")
+  })
+
+  test("a second workflow publishes the site to GitHub Pages on a push to master", () => {
+    const workflow = parse(read(".github/workflows/docs.yml"))
+    expect(workflow.jobs.build["runs-on"]).toBe("boxd-public")
+    expect(JSON.stringify(workflow.jobs.build.steps)).toContain("mkdocs build --strict")
+    expect(JSON.stringify(workflow.jobs.build.steps)).toContain("upload-pages-artifact")
+    const needs = Array.isArray(workflow.jobs.deploy.needs) ? workflow.jobs.deploy.needs : [workflow.jobs.deploy.needs]
+    expect(needs).toContain("build")
+    // A manual run from another branch builds the site; it must not publish it.
+    expect(workflow.jobs.deploy.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/master'")
+    const triggers = workflow.on as { push?: { branches?: string[] } } | undefined
+    expect(triggers?.push?.branches).toContain("master")
+  })
+
+  test("every relative link in the README and in docs/ resolves", () => {
+    const broken: string[] = []
+    for (const path of ["README.md", ...pagesIn(DOCS).map((page) => relative(ROOT, page))]) {
+      const text = prose(read(path))
+      for (const match of text.matchAll(/\]\(([^)\s]+)\)/g)) {
+        const target = match[1]
+        if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith("#")) continue
+        const file = target.split("#", 1)[0].split("?", 1)[0]
+        if (!file) continue
+        const resolved = resolve(ROOT, dirname(path), file)
+        if (!existsSync(resolved)) broken.push(`${path}: ${target}`)
+        if (path.startsWith("docs/") && (relative(DOCS, resolved).startsWith("..") || relative(DOCS, resolved) === "")) broken.push(`${path}: ${target} leaves docs/`)
+      }
+    }
+    expect(broken).toEqual([])
+  })
+})

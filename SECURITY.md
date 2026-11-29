@@ -7,4 +7,4 @@ Include what you found, the version, and the smallest reproduction. The plugin h
 signed-in `boxd` CLI and reads the ledger under `~/.local/share/boxd-plugin`. A report that a guest can reach this
 machine's files, that a secret reaches status or a log, or that `drop` can destroy unsaved work is a security report.
 
-Supported versions: the latest `0.0.x` release.
+Supported versions: the latest release.

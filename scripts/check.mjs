@@ -25,7 +25,7 @@ const stages = {
       console.log("[check] actionlint: not installed; skipped (install it to lint the workflows)")
       return 0
     }
-    return run("actionlint", [".github/workflows/ci.yml", ".github/workflows/release.yml"])
+    return run("actionlint", [".github/workflows/ci.yml", ".github/workflows/docs.yml", ".github/workflows/release.yml"])
   },
   // Last, so a red gate still runs every other stage and the report shows what passed.
   kit: () => run("plugin-kit", ["check"]),

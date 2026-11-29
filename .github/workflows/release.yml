@@ -53,7 +53,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/bin"
           mv actionlint "$RUNNER_TEMP/bin/actionlint"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/bin/actionlint" -color .github/workflows/ci.yml .github/workflows/release.yml
+          "$RUNNER_TEMP/bin/actionlint" -color .github/workflows/ci.yml .github/workflows/docs.yml .github/workflows/release.yml
       - name: The stock OpenCode the tests run against
         run: |
           platform="$(node -p 'process.platform')-$(node -p 'process.arch')"
