@@ -88,12 +88,22 @@ describe("repository style", () => {
     for (const target of targets) expect({ target, exists: exists(join("docs", target)) }).toEqual({ target, exists: true })
   })
 
-  test("CI runs the docs job on boxd-public and the ci check needs it", () => {
+  test("CI builds the docs and the code in their own jobs, and ci fails closed", () => {
     const workflow = parse(read(".github/workflows/ci.yml"))
     expect(workflow.jobs.docs["runs-on"]).toBe("boxd-public")
     expect(JSON.stringify(workflow.jobs.docs.steps)).toContain("mkdocs build --strict")
-    const needs = Array.isArray(workflow.jobs.ci.needs) ? workflow.jobs.ci.needs : [workflow.jobs.ci.needs]
-    expect(needs).toContain("docs")
+    expect(workflow.jobs.check["runs-on"]).toBe("boxd-public")
+    expect(JSON.stringify(workflow.jobs.check.steps)).toContain("npm run check")
+
+    const aggregate = workflow.jobs.ci
+    const needs = Array.isArray(aggregate.needs) ? aggregate.needs : [aggregate.needs]
+    expect([...needs].sort()).toEqual(["check", "docs"])
+    // Without this condition a failed needed job skips ci, and a skipped required check passes.
+    expect(aggregate.if).toBe("always()")
+    const steps = JSON.stringify(aggregate.steps)
+    expect(steps).toContain("needs.docs.result")
+    expect(steps).toContain("needs.check.result")
+    expect(steps).toContain("exit 1")
   })
 
   test("a second workflow publishes the site to GitHub Pages on a push to master", () => {
@@ -103,6 +113,8 @@ describe("repository style", () => {
     expect(JSON.stringify(workflow.jobs.build.steps)).toContain("upload-pages-artifact")
     const needs = Array.isArray(workflow.jobs.deploy.needs) ? workflow.jobs.deploy.needs : [workflow.jobs.deploy.needs]
     expect(needs).toContain("build")
+    // A manual run from another branch builds the site; it must not publish it.
+    expect(workflow.jobs.deploy.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/master'")
     const triggers = workflow.on as { push?: { branches?: string[] } } | undefined
     expect(triggers?.push?.branches).toContain("master")
   })

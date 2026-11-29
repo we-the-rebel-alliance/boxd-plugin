@@ -1,8 +1,11 @@
 name: CI
 
-# One gate, named ci: the org ruleset requires a check with that name. The docs job builds the MkDocs site, and the ci
-# job needs it, so the required check fails when the site does not build. The ci job runs the whole code gate, so the
-# required check covers typecheck, bundle drift, tests, the pack check, conformance, docs drift and the forbidden scan.
+# The org ruleset requires a check named ci, and ci fails closed. The docs job builds the MkDocs site and the check
+# job runs the code gate; ci needs both, runs with if: always(), and fails unless each one succeeded. A failed or
+# skipped job therefore fails the required check, instead of skipping it green.
+#
+# The check job runs the whole code gate, so the required check covers typecheck, bundle drift, tests, the pack check,
+# conformance, docs drift and the forbidden scan.
 #
 # It runs locally too: npm ci --ignore-scripts && npm run check
 #
@@ -36,9 +39,8 @@ jobs:
       - name: Build the docs site
         run: .venv/bin/mkdocs build --strict
 
-  ci:
-    name: ci
-    needs: docs
+  check:
+    name: check
     runs-on: boxd-public
     timeout-minutes: 30
     steps:
@@ -90,3 +92,23 @@ jobs:
             "$OPENCODE_BIN_2_4_1" plugin add "github:we-the-rebel-alliance/boxd-plugin#$HEAD_SHA"
           find "$H/k/opencode/npm" -path '*/node_modules/@we-the-rebel-alliance/boxd-plugin/dist/index.js' -print -quit | grep -q .
       - run: npm run check
+
+  ci:
+    name: ci
+    # Fail closed: a skipped job is not a pass for a required check, so the aggregate always runs and compares the
+    # result of each job it needs.
+    if: always()
+    needs: [docs, check]
+    runs-on: boxd-public
+    timeout-minutes: 5
+    steps:
+      - name: Both jobs passed
+        env:
+          DOCS_RESULT: ${{ needs.docs.result }}
+          CHECK_RESULT: ${{ needs.check.result }}
+        run: |
+          set -euo pipefail
+          if [ "$DOCS_RESULT" != "success" ] || [ "$CHECK_RESULT" != "success" ]; then
+            echo "docs is $DOCS_RESULT and check is $CHECK_RESULT; both must succeed"
+            exit 1
+          fi

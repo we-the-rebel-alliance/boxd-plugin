@@ -41,6 +41,8 @@ jobs:
 
   deploy:
     name: deploy
+    # Only a push to the default branch publishes. A manual run from another branch builds the site without deploying.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     needs: build
     runs-on: boxd-public
     timeout-minutes: 15
