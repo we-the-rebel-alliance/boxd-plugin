@@ -82,7 +82,7 @@ export const CONTRACT_CODE: Readonly<Record<Code, ErrorCode>> = {
   // Cost and cleanup.
   BUDGET_REACHED: "BUDGET_EXCEEDED",
   SLOTS_FULL: "BUDGET_EXCEEDED",
-  SLOT_UNSUPPORTED: "UNAVAILABLE",
+  SLOT_UNSUPPORTED: "INPUT_INVALID",
 }
 
 /** The contract code for a boxd code, or `UNAVAILABLE` for one the table above does not hold. */

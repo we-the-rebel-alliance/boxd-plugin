@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { dirname, join } from "node:path"
 import { BoxdError, boxdError, CODES } from "../../src/errors.js"
 import { createProvider, type PluginProvider } from "../../src/provider/index.js"
+import { machineRuns } from "../../src/fleet/machines.js"
 import { fleetStatus, statusInput } from "../../src/fleet/status.js"
 import { sessionRuns } from "../../src/fleet/sessions.js"
 import { viewRuns } from "../../src/fleet/view.js"
@@ -569,17 +570,52 @@ describe("boxd_drop", () => {
     expect(machineState(machine).status).toBe("running")
   })
 
-  test("refuses a slot work before touching the shared machine, until #99", async () => {
-    const shared = counter.fake.machine({ name: "oc-shared-docs", region: "fra", labels: { owner: "boxd", role: "session", shared: "docs" } })
-    await openWork("slot-drop", { slot: true, machine: "oc-shared-docs", machineId: shared.id as MachineId })
-    const context = call()
-    const refused = await errorOf(runs.boxd_drop({ workId: "slot-drop" }, context))
-    expect(refused).toMatchObject({ code: "SLOT_UNSUPPORTED" })
-    expect(refused.what).toContain("#99")
-    expect(refused.next).toContain("whole shared machine")
-    expect((await record("slot-drop"))!.state).toBe("open")
-    expect(machineState(shared).status).toBe("running")
-    expect(noHelp(countOf(context.id))).toEqual({})
+  test("a slot work drops only its slot: the shared machine and the other work stay; the last one removes the machine", async () => {
+    const { machine, other } = await sharedPair()
+    try {
+      await sharedWork(machine, "a", "idle")
+      await sharedWork(machine, "b", "idle")
+      guest.complete(sid("a"))
+      other.complete(sid("b"))
+      expect(await runs.boxd_harvest({ workId: "a" }, call())).toMatchObject({ state: "saved" })
+      expect(await runs.boxd_harvest({ workId: "b" }, call())).toMatchObject({ state: "saved" })
+      const slots = (slot: string) => join(counter.fake.disk(machine), "home/boxd/.boxd-plugin/slots", slot)
+      expect(existsSync(slots("a"))).toBe(true)
+      expect(existsSync(slots("b"))).toBe(true)
+
+      expect(await runs.boxd_drop({ workId: "a" }, call())).toMatchObject({ state: "dropped", machine: "oc-shared-team" })
+      expect((await record("a"))!.state).toBe("closed")
+      expect((await record("b"))!.state).toBe("open")
+      expect(machineState(machine).status).toBe("running")
+      expect(existsSync(slots("a"))).toBe(false)
+      expect(existsSync(treeOf(machine, "a"))).toBe(false)
+      expect(existsSync(slots("b"))).toBe(true)
+      expect(existsSync(treeOf(machine, "b"))).toBe(true)
+      expect(counter.fake.calls().some((line: string) => line.startsWith(`machine remove ${machine.id} `))).toBe(false)
+
+      expect(await runs.boxd_drop({ workId: "b" }, call())).toMatchObject({ state: "dropped" })
+      expect((await record("b"))!.state).toBe("closed")
+      expect(machineState(machine).status).toBe("destroyed")
+    } finally {
+      await other.close()
+    }
+  })
+
+  test("a slot work that was never harvested is refused before its slot or the shared machine is touched", async () => {
+    const { machine, other } = await sharedPair()
+    try {
+      await sharedWork(machine, "a", "idle")
+      await sharedWork(machine, "b", "idle")
+      const context = call()
+      expect((await errorOf(runs.boxd_drop({ workId: "a" }, context))).code).toBe("NOT_SAVED")
+      expect((await record("a"))!.state).toBe("open")
+      expect(machineState(machine).status).toBe("running")
+      for (const slot of ["a", "b"]) expect(existsSync(join(counter.fake.disk(machine), "home/boxd/.boxd-plugin/slots", slot))).toBe(true)
+      // The by-id check runs before the guard; no guest change and no removal follows the refusal.
+      expect(noHelp(countOf(context.id))).toEqual({ "machine get": 1 })
+    } finally {
+      await other.close()
+    }
   })
 
   test("refuses UNPUSHED while a local branch holds a commit no remote ref has (#39), with the commits and the push step", async () => {
@@ -724,16 +760,66 @@ describe("boxd_sleep", () => {
     expect(await runs.boxd_sleep({ workId: "nap" }, call())).toMatchObject({ state: "asleep" })
   })
 
-  test("refuses a slot work before hibernating the shared machine, until #99", async () => {
-    const shared = counter.fake.machine({ name: "oc-shared-docs", region: "fra", labels: { owner: "boxd", role: "session", shared: "docs" } })
-    await openWork("slot-sleep", { slot: true, machine: "oc-shared-docs", machineId: shared.id as MachineId })
-    const context = call()
-    const refused = await errorOf(runs.boxd_sleep({ workId: "slot-sleep" }, context))
-    expect(refused).toMatchObject({ code: "SLOT_UNSUPPORTED" })
-    expect(refused.what).toContain("#99")
-    expect(refused.next).toContain("whole shared machine")
-    expect(machineState(shared).status).toBe("running")
-    expect(noHelp(countOf(context.id))).toEqual({})
+  test("sleeping one slot stops only its server and keeps the machine running; sleeping every slot hibernates it", async () => {
+    const { machine, other } = await sharedPair()
+    try {
+      await sharedWork(machine, "a", "idle")
+      await sharedWork(machine, "b", "idle")
+      const slots = (slot: string) => join(counter.fake.disk(machine), "home/boxd/.boxd-plugin/slots", slot)
+      // A pid no process holds: stop removes the file without signalling anything.
+      for (const slot of ["a", "b"]) writeFileSync(join(slots(slot), "server.pid"), "999999\n")
+
+      expect(await runs.boxd_sleep({ workId: "a" }, call())).toMatchObject({ state: "asleep", machine: "oc-shared-team" })
+      expect((await record("a"))!.slept?.by).toBe("boxd_sleep")
+      expect((await record("b"))!.slept).toBeUndefined()
+      expect(machineState(machine).status).toBe("running")
+      expect(existsSync(join(slots("a"), "server.pid"))).toBe(false)
+      expect(existsSync(join(slots("a")))).toBe(true)
+      expect(existsSync(treeOf(machine, "a"))).toBe(true)
+      expect(existsSync(join(slots("b"), "server.pid"))).toBe(true)
+      expect(existsSync(treeOf(machine, "b"))).toBe(true)
+      // The shared machine runs for b, but a is asleep by its own record: status never reads its stopped server.
+      const fleet = await fleetStatus(services, statusInput({ view: "all", limit: 10 }), { tag: { callId: "slot-sleep-status", source: "boxd_status" }, guestReads: true })
+      expect(fleet.works?.map((work) => [work.workId, work.phase])).toEqual([
+        ["a", "asleep"],
+        ["b", "idle"],
+      ])
+
+      expect(await runs.boxd_sleep({ workId: "b" }, call())).toMatchObject({ state: "asleep" })
+      expect(machineState(machine).status).toBe("hibernated")
+      expect((await record("b"))!.slept?.by).toBe("boxd_sleep")
+    } finally {
+      await other.close()
+    }
+  })
+
+  test("a wake starts only the slot it names, and the other work stays asleep on the running machine", async () => {
+    const { machine, other } = await sharedPair()
+    try {
+      await sharedWork(machine, "a", "idle")
+      await sharedWork(machine, "b", "idle")
+      await runs.boxd_sleep({ workId: "a" }, call())
+      await runs.boxd_sleep({ workId: "b" }, call())
+      expect(machineState(machine).status).toBe("hibernated")
+
+      const setups: Array<string | undefined> = []
+      const setup = services.guest.setup
+      services.guest.setup = async (target, input, context) => {
+        setups.push(input.slot)
+        return setup(target, input, context)
+      }
+      try {
+        expect(await machineRuns(services).boxd_resume({ workId: "a" }, call())).toMatchObject({ state: "ready", machine: "oc-shared-team", rebuilt: false })
+      } finally {
+        services.guest.setup = setup
+      }
+      expect(setups).toEqual(["a"])
+      expect(machineState(machine).status).toBe("running")
+      expect((await record("a"))!.slept).toBeUndefined()
+      expect((await record("b"))!.slept?.by).toBe("boxd_sleep")
+    } finally {
+      await other.close()
+    }
   })
 
   test("every change targets the recorded id through the by-id check: a re-pointed name that carries the plugin's labels is NOT_OURS for each tool", async () => {

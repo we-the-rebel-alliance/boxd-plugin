@@ -193,7 +193,8 @@ export function automation(services: CostServices, seam: AutomationSeam = {}): A
     const done = (ok: boolean) => attempts.set(workId, { key: attemptKey(work), at: now(), ok })
     // A machine already asleep is left alone: a harvest would wake it.
     const listing = await boxd.list({ maxAgeMs: 2_000 }, op(tag()))
-    const name = `oc-${workId}` as MachineName
+    // A slot work names its shared machine; only a work with no snapshot machine falls back to its own oc-<id>.
+    const name = work.machine ?? (`oc-${workId}` as MachineName)
     const row = listing.machines.find((machine) => machine.name === name && machine.region === work.region)
     if (!row || row.status !== "running") {
       log.push({ workId, why, step: "skip", result: "asleep" })

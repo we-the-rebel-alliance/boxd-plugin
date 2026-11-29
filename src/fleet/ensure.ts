@@ -85,7 +85,7 @@ import { imageName, STILL_BUILDING, type Golden } from "./golden.js"
 import { runList, runOne, type ItemContext } from "./list.js"
 import { classReason, classifyMachines, type Classified } from "./orphans.js"
 import { mintWorkSecrets } from "./secrets.js"
-import { pause } from "./sessions-common.js"
+import { omit, pause, setupInputOf } from "./sessions-common.js"
 import { inUseOf, limitAtCreate, pickRegion, regionsText, type InFlight, type InUse } from "./regions.js"
 import { warmImageName } from "./warm.js"
 
@@ -439,21 +439,7 @@ export async function sessionState(machines: Machines, record: WorkRecord, targe
 /** One `setup` exec under the machine lock, behind the VM agent rule. */
 export async function runSetup(machines: Machines, target: ChangeTarget, record: WorkRecord, input: { readonly workId: string; readonly repair: boolean }, op: OpContext) {
   const { guest, hostVersion } = machines.services
-  return guestStep(machines, target, input, op, () =>
-    guest.setup(
-      target,
-      {
-        directory: record.guestDirectory,
-        ...(record.slot === true ? { slot: record.workId } : {}),
-        ...(record.repo ? { repo: record.repo } : {}),
-        ...(record.git ? { git: record.git } : {}),
-        env: record.env ?? [],
-        secrets: record.secrets ?? [],
-        opencode: hostVersion ?? "",
-      },
-      op,
-    ),
-  )
+  return guestStep(machines, target, input, op, () => guest.setup(target, setupInputOf(record, hostVersion), op))
 }
 
 /**
@@ -1188,6 +1174,11 @@ export async function ensureOne(machines: Machines, item: EnsureItem, context: I
         state = setup.value.server === "up" && setup.value.workspace === "ready" ? "ready" : "starting"
       }
       if (noTime) state = "starting"
+    }
+
+    // An ensure is a wake: once its slot's server is started, the work is no longer asleep.
+    if (item.wait !== "none" && current.slot === true && current.slept !== undefined) {
+      current = await patch(machines, item.workId, op, (now) => omit(now ?? current, "slept"))
     }
 
     // The warm image and the seconds from the work's first ensure (its record's creation) to its first ready. The time

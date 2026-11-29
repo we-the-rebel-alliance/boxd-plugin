@@ -605,6 +605,7 @@ export function createWatch(core: CoreServices, options: WatchOptions = {}): Wat
         works.push({
           workId: record.workId,
           region: record.region,
+          machine: record.machine,
           machineId: record.machineId,
           size: record.size,
           ...(record.labels && Object.keys(record.labels).length > 0 ? { labels: record.labels } : {}),

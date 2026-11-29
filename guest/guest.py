@@ -7,7 +7,7 @@ One JSON object on stdin, one JSON line on stdout: {"ok": true, "protocol": 1, .
 library only.
 
 Read actions (serve, phase, read, health, describe, slots) never start, write or upload anything. Change actions
-(setup, prompt, interrupt, upgrade, export, import, git, warm, scrub, release) first check that this file is the copy
+(setup, prompt, interrupt, upgrade, export, import, git, warm, scrub, release, stop) first check that this file is the copy
 the laptop expects (its sha256): an older copy answers HELPER_OUTDATED and does nothing, and the laptop uploads the new
 one. An upload runs once with --install, which moves it to the stable path before it acts. Every action takes an
 optional `slot` (a work id) and keeps that work's state in its own folder; without one it uses the machine's one home.
@@ -1863,6 +1863,15 @@ def action_release(request):
     emit({"slot": place.slot, "removed": removed})
 
 
+def action_stop(request):
+    """Stops one slot's server and keeps its slot folder and work folder: the work is asleep, not dropped."""
+    if request.get("slot") is None:
+        fail("NAME_INVALID", "stop needs a slot")
+    place = Place(slot_id(request.get("slot")))
+    place.stop_server()
+    emit({"slot": place.slot})
+
+
 # ── Dispatch ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
 READS = {"serve": action_serve, "phase": action_phase, "read": action_read, "health": action_health, "describe": action_describe, "slots": action_slots}
@@ -1877,6 +1886,7 @@ CHANGES = {
     "warm": action_warm,
     "scrub": action_scrub,
     "release": action_release,
+    "stop": action_stop,
 }
 
 

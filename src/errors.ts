@@ -263,8 +263,8 @@ export const CODES = {
   },
   SLOT_UNSUPPORTED: {
     state: "refused",
-    message: "This work holds a slot on a shared machine, and acting on one slot alone is not available until boxd-plugin#99 lands.",
-    next: "Keep the work for now, or act on the whole shared machine with the boxd CLI (boxd machine remove or hibernate <name>); boxd-plugin#99 will make drop and sleep act on one slot.",
+    message: "This work holds a slot on a shared machine, which every work on it shares; it cannot be reassigned or resized on its own.",
+    next: "Keep the work on its shared machine and omit size and machine from boxd_ensure; boxd_drop removes only this work's slot, or boxd_sleep stops only its slot's server.",
   },
 
   // Setup.

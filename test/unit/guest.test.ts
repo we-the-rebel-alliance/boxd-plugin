@@ -808,6 +808,21 @@ describe("slots", () => {
     }
   })
 
+  test("stop stops one slot's server and keeps its slot and work folders; the other slot's server stays", async () => {
+    for (const slot of ["one", "two"]) {
+      mkdirSync(onDisk(`/home/boxd/.boxd-plugin/slots/${slot}`), { recursive: true })
+      mkdirSync(onDisk(`/home/boxd/work/${slot}`), { recursive: true })
+      // A pid no process holds: stop removes the file without signalling anything.
+      writeFileSync(onDisk(`/home/boxd/.boxd-plugin/slots/${slot}/server.pid`), "999999\n")
+    }
+    expect(await change((target) => runtime.guest.stop(target, { slot: "one" }, context()))).toEqual({ slot: "one" })
+    expect(existsSync(onDisk("/home/boxd/.boxd-plugin/slots/one/server.pid"))).toBe(false)
+    expect(existsSync(onDisk("/home/boxd/.boxd-plugin/slots/one"))).toBe(true)
+    expect(existsSync(onDisk("/home/boxd/work/one"))).toBe(true)
+    expect(existsSync(onDisk("/home/boxd/.boxd-plugin/slots/two/server.pid"))).toBe(true)
+    expect(existsSync(onDisk("/home/boxd/work/two"))).toBe(true)
+  })
+
   // The report is read through its own slot's Place: if phase's or export's done_report is given Place(None), the
   // slot's server is not reached and this test fails at the done it expects for slot one.
   test("a done report stays in its own slot: one slot declares done, the other answers none", async () => {

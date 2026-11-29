@@ -14,7 +14,8 @@
  *   the current golden image for the work's size (built when it is missing), with the creation flags of §C.2. A work
  *   whose machine landed in a region is rebuilt there even when that region is outside the option `regions`, and its
  *   golden image is built there when it is missing: that is recovery, not new placement. A claim that never landed, and
- *   a work with no region, are new placement, and only allowed regions take them.
+ *   a work with no region, are new placement, and only allowed regions take them. A slot work rebuilds its shared
+ *   machine, never a machine of its own, and is restored into its slot.
  * - **Import:** a work with saved sessions whose guest has no session (a rebuilt machine, or `SESSION_MISSING`) gets
  *   each stored export copied up with `machine cp` and imported by the helper, parents first, as one tree. The guest's
  *   OpenCode is upgraded to this laptop's first, because a transcript moves only between matching versions.
@@ -23,6 +24,7 @@ import { join } from "node:path"
 import { BoxdError, boxdError } from "../errors.js"
 import { GUEST_HELPER_PATH, LIST_MAX_ITEMS, REGIONS, TIMEOUTS, type ChangeTarget, type Listing, type MachineInfo, type OpContext, type Owned, type Region } from "../ports.js"
 import type { WorkRecord } from "../ledger/types.js"
+import { sharedAliasOf } from "../names.js"
 import type { ListResult, ResumeResult } from "../results.js"
 import type { CallContext } from "../call.js"
 import {
@@ -50,6 +52,7 @@ import { imageName, STILL_BUILDING } from "./golden.js"
 import { listCall, runList, runOne, type ItemContext } from "./list.js"
 import { inUseOf, pickRegion, regionsText } from "./regions.js"
 import { rotateWorkSecrets } from "./secrets.js"
+import { slotOf } from "./sessions-common.js"
 import { isWarmImage } from "./warm.js"
 
 const WORK_ID = /^[a-z][a-z0-9-]{0,24}$/
@@ -101,7 +104,7 @@ async function importSaved(machines: Machines, record: WorkRecord, target: Chang
       await boxd.copyTo(target, join(folder, "exports", `${session.id}.json`), guestPath, op)
       files.push(guestPath)
     }
-    return (await guest.import(target, { directory: record.guestDirectory, files }, op)).rootId
+    return (await guest.import(target, { directory: record.guestDirectory, ...slotOf(record), files }, op)).rootId
   })
 }
 
@@ -149,8 +152,11 @@ async function rebuild(
   context: ItemContext,
   op: OpContext,
 ): Promise<{ readonly target: ChangeTarget; readonly record: WorkRecord; readonly landed: Landed } | { readonly building: string }> {
-  if (record.slot === true) {
-    throw boxdError("SLOT_UNSUPPORTED", `Rebuilding ${record.machine} would move the work off its shared machine. Acting on one slot is not available until boxd-plugin#99 lands.`)
+  // A slot work is rebuilt into its shared machine, never as a machine of its own: the first slot to resume creates it
+  // and the other slot works join it, exactly as ensure does.
+  const shared = record.slot === true ? sharedAliasOf(record.machine) : undefined
+  if (record.slot === true && shared === undefined) {
+    throw boxdError("NOT_OURS", `${record.machine} is recorded as a shared machine, but its name is not oc-shared-<name>; nothing was rebuilt.`)
   }
   const { boxd, options, hostVersion } = machines.services
   const current = imageName(options.goldenPrefix, hostVersion, record.size)
@@ -215,7 +221,18 @@ async function rebuild(
     }
     landed = await createAt(
       machines,
-      { workId: record.workId, region, image, adopt: false, used, recordedId: record.machineId, ...(record.labels !== undefined ? { labels: record.labels } : {}), ...(reserved ? { reserved } : {}) },
+      {
+        workId: record.workId,
+        region,
+        image,
+        adopt: false,
+        used,
+        // A shared machine may have been rebuilt by another slot work since this record last saw it, so a new id there
+        // is not another work's machine: the shared labels and a free slot decide. A work's own machine is its own id.
+        ...(shared === undefined ? { recordedId: record.machineId } : {}),
+        ...(shared !== undefined ? { shared, size: record.size } : record.labels !== undefined ? { labels: record.labels } : {}),
+        ...(reserved ? { reserved } : {}),
+      },
       context,
       op,
     )
@@ -263,11 +280,15 @@ export async function resumeOne(machines: Machines, workId: string, context: Ite
     let rebuilt = false
     let woke = false
     if (located.kind === "here") {
-      // By its recorded id; a work with no id yet (a create that may have landed) adopts the machine there, by its labels.
+      // A shared machine's id may have changed when another slot work rebuilt it, so a slot resolves the name by its
+      // shared labels; a work's own machine is by its recorded id, and a work with no id yet adopts by its labels.
+      const shared = record.slot === true ? sharedAliasOf(record.machine) : undefined
       const owned =
-        record.machineId !== null
-          ? await boxd.checkOwned(located.region, record.machine, record.machineId, op)
-          : (await adoptAt(machines, { workId, region: located.region, adopt: false }, op))?.owned
+        shared !== undefined
+          ? (await adoptAt(machines, { workId, region: located.region, adopt: false, shared }, op))?.owned
+          : record.machineId !== null
+            ? await boxd.checkOwned(located.region, record.machine, record.machineId, op)
+            : (await adoptAt(machines, { workId, region: located.region, adopt: false }, op))?.owned
       if (!owned) throw boxdError("BOXD_FAILED", `${record.machine} left ${located.region} while it was being resumed.`)
       const here = await wakeHere(machines, record, owned, context, op)
       target = here.target

@@ -69,6 +69,8 @@ export function rowOf(record: WorkRecord, listing: Listing | undefined): Machine
 
 /** What the record alone says about a running machine: never prompted, a prompt after the last run, or idle. */
 export function recordPhase(record: WorkRecord): Phase {
+  // A slot work sleeps alone: its shared machine keeps running for the other slots, so its own record says asleep.
+  if (record.slot === true && record.slept !== undefined) return "asleep"
   if (!record.lastSubmit) return "ready"
   const ran = time(record.run?.at)
   return Number.isNaN(ran) || ran < time(record.lastSubmit.at) ? "busy" : "idle"
@@ -88,6 +90,12 @@ export function promptedSince(record: WorkRecord, observed: Observed | undefined
 export function phaseOf(record: WorkRecord, listing: Listing | undefined, observed: Observed | undefined): Phase {
   if (record.state === "closed") return "closed"
   if (record.region === null) return "gone"
+  // A slot asleep alone is asleep even while its shared machine runs, starts or wakes for another slot; only a
+  // destroyed machine makes the work gone.
+  if (record.slot === true && record.slept !== undefined) {
+    const row = rowOf(record, listing)
+    if (!listing || (row && row.status !== "destroyed")) return "asleep"
+  }
   if (!listing) return observed?.phase ?? recordPhase(record)
   const row = rowOf(record, listing)
   if (!row) return record.pendingCreate ? "creating" : "gone"
@@ -115,6 +123,8 @@ function runningPhase(record: WorkRecord, observed: Observed | undefined): Phase
 /** Whether status or the watcher may read this work's guest now: running, prompted, and not idle by what it knows. */
 export function wantsRead(record: WorkRecord, listing: Listing, observed: Observed | undefined, now: number, maxAgeMs: number): boolean {
   if (record.state !== "open" || !record.session?.rootId || record.region === null) return false
+  // A slot asleep alone has no server on a running shared machine: never read it until a wake clears its sleep.
+  if (record.slot === true && record.slept !== undefined) return false
   if (rowOf(record, listing)?.status !== "running") return false
   if (observed?.readAt !== undefined && now - observed.readAt < maxAgeMs && !promptedSince(record, observed)) return false
   // With nothing observed yet, the record is the cached phase: a prompt after the last run is the only reason to read.

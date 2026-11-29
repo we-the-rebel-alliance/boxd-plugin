@@ -43,6 +43,7 @@ import {
   readServe,
   readSetup,
   readSlots,
+  readStop,
   readUpgrade,
   readWarm,
 } from "./answers.js"
@@ -200,6 +201,7 @@ export function createGuestPort(options: GuestPortOptions): GuestPort {
     import: (target, input, context) => change("import", target, { directory: input.directory, ...slot(input.slot), files: input.files }, context, TIMEOUTS.helperChange, readImport),
     git: (target, input, context) => change("git", target, { directory: input.directory, ...slot(input.slot), ...(input.rootId ? { rootId: input.rootId } : {}) }, context, TIMEOUTS.helperChange, readGit),
     release: (target, input, context) => change("release", target, { slot: input.slot }, context, TIMEOUTS.helperChange, readRelease),
+    stop: (target, input, context) => change("stop", target, { slot: input.slot }, context, TIMEOUTS.helperChange, readStop),
     scrub: (target, context) => change("scrub", target, {}, context, TIMEOUTS.helperChange, readScrub),
   }
 }

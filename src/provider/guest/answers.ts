@@ -24,6 +24,7 @@ import {
   type SessionMarks,
   type SetupAnswer,
   type SlotAnswer,
+  type StopAnswer,
   type WarmAnswer,
 } from "../../ports.js"
 import { excerpt, excerptBlock, shortReason } from "../../redact.js"
@@ -363,6 +364,11 @@ export function readScrub(answer: Json): ScrubAnswer {
 export function readRelease(answer: Json): ReleaseAnswer {
   if (!string(answer.slot) || !/^[a-z][a-z0-9-]{0,24}$/.test(answer.slot) || !Array.isArray(answer.removed) || !answer.removed.every(string)) throw shape("release")
   return { slot: answer.slot, removed: answer.removed }
+}
+
+export function readStop(answer: Json): StopAnswer {
+  if (!string(answer.slot) || !/^[a-z][a-z0-9-]{0,24}$/.test(answer.slot)) throw shape("stop")
+  return { slot: answer.slot }
 }
 
 export function readUpgrade(answer: Json): { readonly opencode: string } {

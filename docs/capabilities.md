@@ -63,9 +63,12 @@ None.
   machine of its own: the first work that names it creates it at that work's region and size, later works join it, and
   the option `slotsPerMachine` caps its open works. Each slot has its own folder, password, OpenCode server, logs and
   declared variables. `submit`, `job`, `read`, `harvest` and the watcher act on that slot alone, so each work keeps its
-  own phase and notices; a harvest saves only that work's sessions, git and files. `drop` and `sleep` of a slot work are
-  refused, because either would act on every work beside it. The cost block counts the shared machine once: its per-hour
-  estimate and boxd's machine cost are split across its open slot works, and the slots add up to the machine.
+  own phase and notices; a harvest saves only that work's sessions, git and files. `drop` removes only that work's slot
+  and releases the shared machine when it was the last open work on it; `sleep` stops only that slot's server and
+  hibernates the machine when every open work on it is asleep. `resume` wakes a slot, or rebuilds the shared machine and
+  restores the work into its slot; `reassign` of a slot work, and any resize, is refused. The cost block counts the
+  shared machine once: its per-hour estimate and boxd's machine cost are split across its open slot works, and the slots
+  add up to the machine.
 - **Machine-seconds and their cost.** Each work's record carries the time its machine existed, ran and was asleep, in
   seconds, counted by the ledger at every phase change from the record's last change: every phase but `gone` and
   `closed` adds to `existedSeconds`, the running phases add to `runningSeconds`, and `asleep` adds to `asleepSeconds`.

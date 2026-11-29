@@ -132,6 +132,9 @@ export async function runReassign(machines: Machines, input: Record<string, unkn
     let source = await ledger.get(from, itemOp)
     if (source?.state === "open") source = await finishRename(machines, source, itemOp)
     if (source?.state !== "open") throw boxdError("NOT_OURS", `No open work has the id "${from}".`)
+    if (source.slot === true) {
+      throw boxdError("SLOT_UNSUPPORTED", `"${from}" holds a slot on the shared machine ${source.machine}, which every work on it shares; a slot work is never reassigned.`)
+    }
     const existing = await ledger.get(to, itemOp)
     if (existing?.state === "open") throw notReassignable(`"${to}" is an open work; reassign to a new id.`)
     if (source.region === null || source.machineId === null) throw notReassignable(`"${from}" has no recorded machine id to move.`)
