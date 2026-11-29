@@ -79,6 +79,11 @@ label.
 runs no setup, clone, upgrade or resize. A busy orphan, or one waiting on a person, is adopted and left running; one
 whose `describe` fails is skipped with its error.
 
+An adopted orphan is removed by rule: `boxd_harvest` with `select: "adopted-idle"` saves every adopted orphan whose
+sessions are idle or absent and that waits on no person, then `boxd_drop` with the same select removes each that passes
+drop's whole guard. A busy or waiting adopted orphan is never selected. One that fails the guard stays, with its refusal
+and the next step in the drop answer, and `/boxd` lists it in attention.
+
 ## Examples
 
 A small project that may place machines only in Frankfurt, at 2 vCPU and 8 GiB:

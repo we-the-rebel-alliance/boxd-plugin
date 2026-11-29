@@ -14,6 +14,7 @@ import type { CallContext } from "../call.js"
 import { checkDrop, dropWork } from "./drop.js"
 import { checkExec, execWork } from "./exec.js"
 import { checkHarvest, harvestWork } from "./harvest.js"
+import { recordPhase } from "./model.js"
 import { checkRead, readWork } from "./read.js"
 import { listCall, runList } from "./list.js"
 import { assertWorkIdInput, listItems, opOf, stopped, type WorkContext, type Services } from "./sessions-common.js"
@@ -174,23 +175,34 @@ async function factsOf(services: Services, op: OpContext): Promise<Facts[]> {
       phase,
       outcome: watched?.outcome ?? record.run?.outcome ?? null,
       saved: services.ledger.saved(record),
-      needsInput: Boolean(watched?.needsInput),
+      // A session the describe found waiting on a person keeps that answer until a later read says otherwise.
+      needsInput: watched ? Boolean(watched.needsInput) : Boolean(record.adopted?.needsInput),
     }
   })
 }
 
 function ledgerPhase(record: WorkRecord): Phase {
+  // An adopted orphan's phase comes from its describe, and from the run a harvest or a prompt records afterwards.
+  if (record.adopted !== undefined) return recordPhase(record)
   if (!record.session?.rootId) return "ready"
   if (record.run && (!record.lastSubmit || record.run.at >= record.lastSubmit.at)) return "idle"
   return "busy"
 }
 
+/** An adopted orphan whose sessions are idle, or with no session, and that waits on no person. */
+const adoptedIdle = (facts: Facts) =>
+  facts.record.adopted?.from === "orphan" &&
+  (facts.phase === "idle" || facts.phase === "ready" || facts.phase === "asleep") &&
+  !facts.needsInput
+
 /** Each selector's row of the table in design §C.4. */
 const MATCHERS: { readonly [K in SelectTool]: (select: SelectorValues[K], facts: Facts) => boolean } = {
   boxd_sleep: (select, facts) =>
     select === "idle" ? facts.row?.status === "running" && (facts.phase === "idle" || facts.phase === "ready") && !facts.needsInput : facts.row?.status === "running" && facts.phase === "idle" && facts.outcome !== null,
-  boxd_harvest: (_select, facts) => (facts.phase === "idle" || facts.phase === "asleep") && facts.outcome !== null && facts.saved !== "fresh",
-  boxd_drop: (_select, facts) => (facts.phase === "idle" || facts.phase === "asleep") && facts.saved === "fresh" && facts.outcome === "completed",
+  boxd_harvest: (select, facts) =>
+    select === "adopted-idle" ? adoptedIdle(facts) : (facts.phase === "idle" || facts.phase === "asleep") && facts.outcome !== null && facts.saved !== "fresh",
+  boxd_drop: (select, facts) =>
+    select === "adopted-idle" ? adoptedIdle(facts) : (facts.phase === "idle" || facts.phase === "asleep") && facts.saved === "fresh" && facts.outcome === "completed",
 }
 
 /** The ids a selector matches in these facts, in work-id order. */

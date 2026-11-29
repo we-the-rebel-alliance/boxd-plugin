@@ -218,7 +218,14 @@ export interface WorkRecord {
   /** Set by `boxd_reassign` before the rename; the next `ensure` for either id finishes it. */
   readonly pendingRename?: { readonly from: string; readonly machineId: MachineId; readonly at: string }
   /** Set when `boxd_ensure({ select: "orphans" })` adopted a machine that no record owned. */
-  readonly adopted?: { readonly at: string; readonly from: "orphan" }
+  readonly adopted?: {
+    readonly at: string
+    readonly from: "orphan"
+    /** The root session ran when it was adopted: it is left running, and no rule selects it until it is idle. */
+    readonly busy?: true
+    /** The root session waited on a person when it was adopted: it is left running, and no rule selects it. */
+    readonly needsInput?: "form" | "permission"
+  }
   readonly reboots?: ReadonlyArray<{ readonly at: string; readonly why: "agent-silent" | "repair" }>
   /** The machine time and its cost the watcher has counted for this work; absent until its first phase change. */
   readonly hours?: MeteredHours

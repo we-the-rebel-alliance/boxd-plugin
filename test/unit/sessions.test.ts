@@ -1054,6 +1054,36 @@ describe("selectors and dryRun (§C.4)", () => {
     expect((await record("done-saved"))!.slept).toBeUndefined()
   })
 
+  test("adopted-idle selects only an adopted orphan that is idle or absent and waits on no person", async () => {
+    const adopted = { at: new Date().toISOString(), from: "orphan" as const }
+    const write = async (workId: string, change: (record: WorkRecord) => WorkRecord) => {
+      const current = (await record(workId))!
+      await ledger.update([workId], async () => ({ write: [change(current)], value: undefined }), op())
+    }
+    await openWork("adopted-asleep")
+    await write("adopted-asleep", (current) => ({ ...current, session: { rootId: sid("adopted-asleep") }, adopted }))
+    const asleep = counter.fake.read().machines.find((machine) => machine.name === "oc-adopted-asleep")!
+    await setMachine(asleep, (item) => { item.status = "hibernated" })
+
+    await openWork("adopted-busy")
+    await write("adopted-busy", (current) => ({ ...current, session: { rootId: sid("adopted-busy") }, adopted: { ...adopted, busy: true } }))
+
+    await openWork("adopted-idle")
+    await write("adopted-idle", (current) => ({ ...current, session: { rootId: sid("adopted-idle") }, adopted }))
+
+    await openWork("adopted-ready")
+    await write("adopted-ready", (current) => ({ ...current, adopted }))
+
+    await openWork("adopted-waiting")
+    await write("adopted-waiting", (current) => ({ ...current, session: { rootId: sid("adopted-waiting") }, adopted: { ...adopted, needsInput: "permission" } }))
+
+    await ranWork("plain-idle")
+
+    const expected = ["adopted-asleep", "adopted-idle", "adopted-ready"]
+    expect(await selectors.boxd_harvest("adopted-idle", call())).toEqual(expected)
+    expect(await selectors.boxd_drop("adopted-idle", call())).toEqual(expected)
+  })
+
   test("a select run without the ids the registry matched and asserted throws, and resolves nothing again (L-3)", async () => {
     await savedWork("unasserted")
     counter.reset()
