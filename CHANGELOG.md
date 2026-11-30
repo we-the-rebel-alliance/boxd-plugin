@@ -9,6 +9,14 @@
 - `boxd_ensure({ select: "registry" })` restores an empty ledger from its registry machine: it copies every record,
   export, patch and `untracked/` set down, checks each digest, takes the copy's ledger id, and then adopts the works
   made after the last copy. `dryRun` lists what it would restore and adopt, and a ledger with records is refused.
+- A slot work's `boxd_drop` removes only its slot, and removes the shared machine only when it was the last open work on
+  it. `boxd_sleep` stops only its slot's server, and hibernates the machine once every open work on it is asleep. A wake
+  starts only the slot of the work it names, and `boxd_resume` rebuilds a slot work into its shared machine when that
+  machine is gone. `boxd_reassign` and a resize of a slot work are refused with `INPUT_INVALID`. This replaces v0.1.0's
+  refusal of a slot work's `boxd_drop` and `boxd_sleep`, and its `SLOT_UNSUPPORTED` answer from `boxd_resume` when the
+  shared machine was gone.
+- The cost block counts a shared machine once and splits its per-hour estimate and boxd's machine cost across its open
+  slot works.
 
 ## 0.1.0 (2026-11-28)
 
