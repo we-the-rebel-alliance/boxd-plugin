@@ -9,6 +9,11 @@
 - `boxd_ensure({ select: "registry" })` restores an empty ledger from its registry machine: it copies every record,
   export, patch and `untracked/` set down, checks each digest, takes the copy's ledger id, and then adopts the works
   made after the last copy. `dryRun` lists what it would restore and adopt, and a ledger with records is refused.
+- `boxd_status` with `include: ["cost"]` takes `day`, a local `YYYY-MM-DD` before today, and answers `cost.reconcile`:
+  each product's estimate for that day from the ledger, boxd's metered cost for the machines its works held, and the
+  difference, plus a line for the machines no work of this ledger held. Without an owner's or admin's sign-in the
+  metered figures are `null` with boxd's reason, and `complete` is false until boxd marks the day complete. A day that
+  is today or later, malformed, or sent without the cost include is refused.
 
 ## 0.1.0 (2026-11-28)
 
