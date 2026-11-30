@@ -106,6 +106,7 @@ nav:
       - Upgrading: guides/upgrading.md
       - Switchover: guides/switchover.md
   - Reference:
+      - Contract: reference/contract.md
       - Capabilities: capabilities.md
       - Configuration: configuration.md
       - Accounts: accounts.md
