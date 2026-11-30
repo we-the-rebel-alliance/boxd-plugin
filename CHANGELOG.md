@@ -17,8 +17,9 @@
 - A slot work acts on its own slot: `boxd_drop` removes only that work's slot, and removes `oc-shared-<name>` only when
   it was the last open work on the machine; `boxd_sleep` stops only that slot's server and hibernates the machine once
   every open work on it is asleep; a wake starts only the slot it names; `boxd_resume` rebuilds a slot work into its
-  shared machine. `boxd_reassign` and a resize of a slot work are refused with `INPUT_INVALID`. This replaces the 0.1.0
-  note that a slot work is not rebuilt, and that `boxd_drop` and `boxd_sleep` are refused.
+  shared machine. `boxd_reassign` and a resize of a slot work are refused with `INPUT_INVALID`. This replaces v0.1.0's
+  refusal of a slot work's `boxd_drop` and `boxd_sleep`, and its `SLOT_UNSUPPORTED` answer from `boxd_resume` when the
+  shared machine was gone.
 - The cost block counts a shared machine once: its per-hour estimate and boxd's machine cost are split across its open
   slot works, so the slots add up to the machine.
 
