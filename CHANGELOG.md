@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `boxd_status` takes `by`, one of `product`, `role`, `feature` or `task`, and an optional `where` (for example
+  `{ role: "lane" }`), and answers `groups`: for each label value, its `awake`, `busy`, `asleep` and `open` works, its
+  estimated cost per hour in `perHour` and today's running machine-hours in `hours`; works without the label are
+  `unlabelled`.
+- The `/boxd` report gains one line per product with its awake and asleep works and their estimated cost per hour.
 - `boxd_harvest` and `boxd_drop` take `select: "adopted-idle"`: an adopted orphan whose sessions are idle or absent and
   that waits on no person is saved, then removed through drop's whole guard. Run harvest first. A busy or waiting
   adopted orphan is never selected; one that fails the guard stays with its refusal, and the fleet status lists it in
