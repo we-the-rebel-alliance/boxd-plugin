@@ -27,7 +27,10 @@ function prose(text: string): string {
   return text.replace(/(```|~~~).*?\1/gs, "").replace(/<!--.*?-->/gs, "").replace(/`[^`\n]*`/g, "")
 }
 
-const SECTIONS = ["What it does", "Highlights", "30-second start", "Documentation", "Development", "Release", "Licence"]
+const SECTIONS = ["What it does", "Contract", "Highlights", "30-second start", "Documentation", "Development", "Release", "Licence"]
+
+// The five lines every README's contract holds, each starting with its bold label.
+const CONTRACT = ["For", "Not for", "Publishes", "Consumes", "Run by"]
 
 // The standard's legacy words that this repository may name. The old app names are left to the organisation's own
 // `scripts/repository-check`, because a plugin is host-neutral and the kit refuses an app name in its code.
@@ -52,6 +55,29 @@ describe("repository style", () => {
     expect(positions.filter((position) => position < 0)).toEqual([])
     expect([...positions].sort((a, b) => a - b)).toEqual(positions)
     expect(prose(read("README.md")).match(/^#\s+./m)).not.toBeNull()
+  })
+
+  test("the README states the contract right after What it does, with its five lines", () => {
+    const text = read("README.md").replace(/(```|~~~).*?\1/gs, "").replace(/<!--.*?-->/gs, "")
+    const start = text.search(/^##\s+Contract\s*$/m)
+    expect(start).toBeGreaterThanOrEqual(0)
+    const after = text.slice(start + text.slice(start).indexOf("\n"))
+    const end = after.search(/^##\s+/m)
+    const body = end < 0 ? after : after.slice(0, end)
+    for (const label of CONTRACT) {
+      const line = body.match(new RegExp(`^\\s*[-*]\\s+\\*\\*${label}:\\*\\*(.*)$`, "m"))
+      expect({ label, found: line !== null }).toEqual({ label, found: true })
+      expect({ label, text: line?.[1].trim() ?? "" }).not.toEqual({ label, text: "" })
+    }
+    const heads = [...prose(read("README.md")).matchAll(/^##\s+(.+)$/gm)].map((match) => match[1].trim())
+    expect(heads.indexOf("Contract")).toBe(heads.indexOf("What it does") + 1)
+  })
+
+  test("the docs site has the contract page under Reference", () => {
+    expect(exists("docs/reference/contract.md")).toBe(true)
+    const nav = read("mkdocs.yml").slice(read("mkdocs.yml").indexOf("\nnav:"))
+    const reference = nav.slice(nav.indexOf("  - Reference:"), nav.indexOf("  - Development:"))
+    expect(reference).toContain("Contract: reference/contract.md")
   })
 
   test("no legacy word appears in the metadata files or in docs/", () => {

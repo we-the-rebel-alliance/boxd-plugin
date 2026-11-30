@@ -19,8 +19,8 @@ runs every stage CI runs, in order, and stops at the first failure. `node script
 The unit tests run with `bun test ./test/unit`, or one file with `bun test ./test/unit/<file>.test.ts`. The host and pack
 tests need a stock OpenCode 2.4.1 binary; CI fetches it into `OPENCODE_BIN_2_4_1`.
 
-The repository's own style is a test too: `test/unit/repository-style.test.ts` reads the README's sections, the MkDocs
-nav, the docs job, the Pages workflow, every relative link and the standard's legacy words.
+The repository's own style is a test too: `test/unit/repository-style.test.ts` reads the README's sections and its
+contract, the MkDocs nav, the docs job, the Pages workflow, every relative link and the standard's legacy words.
 
 ## The docs site
 

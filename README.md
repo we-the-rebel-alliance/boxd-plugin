@@ -18,6 +18,26 @@ child sessions its subagents start. This machine is the source of truth; the wor
 - Harvests a work's transcript, files and git back into this machine's OpenCode.
 - Sleeps, resumes and drops works; `drop` refuses a machine whose commits are not on a remote.
 
+## Contract
+
+- **For:** running OpenCode sessions on private boxd machines, one work per machine, and bringing each work's
+  transcript, files and git back to this machine, for a person or an app host that runs OpenCode.
+- **Not for:** a helper on this machine (OpenCode's subagent tool), a general boxd client outside OpenCode sessions
+  (the signed-in `boxd` CLI), or the plugin contract itself (`plugin-contract`, which sets the standard and the
+  conformance suite). The plugin holds no account, credential or boxd API client of its own.
+- **Publishes:** the GitHub release `vX.Y.Z`, installed from the tag as
+  `github:we-the-rebel-alliance/boxd-plugin#vX.Y.Z`, with the packed tarball
+  `we-the-rebel-alliance-boxd-plugin-X.Y.Z.tgz` (the package `@we-the-rebel-alliance/boxd-plugin`, capability
+  manifest version 1, host range OpenCode `>=2.4.1 <2.5.0`), `conformance.json` (the plugin-contract conformance
+  report) and `SHA256SUMS`; and the docs site. It is not published to npm.
+- **Consumes:** `plugin-contract` 0.0.0, pinned in `package-lock.json` by commit
+  `252e19fb9f7eedf3cdd37bb8ea2859fbaa162cd0` and integrity
+  `sha512-N3HrpIqOTwl30CPG2AvtaYbjZluYqC4JAUH8nAhS2ZigBlsBtFivZEbc3Y5y1JA1y+/+xEMGAiEFGh6bFC+pzQ==`;
+  OpenCode's public plugin API 2.4.1 (`>=2.4.1 <2.5.0`); and the signed-in `boxd` CLI (0.3.8) on the host's `PATH`,
+  which the operator installs. The plugin has no runtime dependency.
+- **Run by:** the OpenCode hosts that install it: the managed host built from `app` and a person's own OpenCode.
+  `deploy` does not run it.
+
 ## Highlights
 
 - **One work, one identity.** Each work has its own id, machine or slot, folders, OpenCode server, logs and session tree.
@@ -50,7 +70,7 @@ The site is at **https://we-the-rebel-alliance.github.io/boxd-plugin/**.
 |---|---|
 | Getting started | [Installation](docs/getting-started/installation.md), [Quick start](docs/getting-started/quickstart.md) |
 | Guides | [Automations](docs/automations.md), [Upgrading](docs/guides/upgrading.md), [Switchover](docs/guides/switchover.md) |
-| Reference | [Capabilities](docs/capabilities.md), [Configuration](docs/configuration.md), [Accounts](docs/accounts.md) |
+| Reference | [Contract](docs/reference/contract.md), [Capabilities](docs/capabilities.md), [Configuration](docs/configuration.md), [Accounts](docs/accounts.md) |
 | Development | [Architecture](docs/development/architecture.md), [Testing](docs/development/testing.md), [CI](docs/development/ci.md), [Release](docs/development/release.md) |
 
 ## Development
