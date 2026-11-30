@@ -2,11 +2,13 @@
 // (the day's cost event, else the counters), the metered figure is boxd's, and a shared machine is split across its
 // slot works so it is counted once. The line with no product holds the rest of boxd's total.
 import { afterEach, describe, expect, test } from "bun:test"
+import type { MethodCall } from "@we-the-rebel-alliance/plugin-contract/register"
 import { dayBounds, reconcileDay } from "../../src/cost/reconcile.js"
 import { PUBLIC_RATES } from "../../src/cost/rates.js"
 import { BoxdError } from "../../src/errors.js"
 import { fleetStatus, statusInput } from "../../src/fleet/status.js"
 import { contractCodeOf } from "../../src/handlers/refusals.js"
+import { statusHandler } from "../../src/handlers/status.js"
 import { localDay } from "../../src/ledger/hours.js"
 import type { MeteredHours } from "../../src/ledger/types.js"
 import type { MachineId, Usage, WorkEvent } from "../../src/ports.js"
@@ -268,6 +270,20 @@ describe("the status read", () => {
       expect(answer.cost.reconcile?.totals).toEqual({ estimate: 0.9024, metered: 2, difference: -1.0976 })
       const bounds = dayBounds(day)
       expect(world.counter.fake.calls()).toContain(`manage usage --since ${bounds.since} --until ${bounds.until} --json`)
+
+      // The status tool takes the same call: include cost with a past day answers cost.reconcile.
+      const handler = statusHandler({
+        hostVersion: "2.4.1",
+        problems: () => [],
+        fleet: (input = {}) => fleetStatus(world.services, statusInput(input, world.clock.now), { tag: { callId: "status-door", source: "boxd_status" }, guestReads: false }),
+        works: () => fleetStatus(world.services, { view: "all", limit: 300, include: [], order: "activity" }, { tag: { callId: "works-door", source: "status-command" }, guestReads: false }),
+      })
+      const door = (await handler.run({ include: ["cost"], day }, { unguardedAgents: async () => ({ ok: true, agents: [] }) } as unknown as MethodCall)) as {
+        readonly state: string
+        readonly asOf: string
+        readonly cost: { readonly reconcile: unknown }
+      }
+      expect(door).toMatchObject({ state: "ok", asOf: answer.asOf, cost: { reconcile: answer.cost.reconcile } })
     } finally {
       await world.dispose()
     }
