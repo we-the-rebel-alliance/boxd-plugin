@@ -84,6 +84,25 @@ describe("the rate limit and the session check", () => {
     await notices.stop()
   })
 
+  test("a notice waits while its session runs, then carries the phase current when it is idle", async () => {
+    let running = true
+    const { notices, posted, clock } = queue(async () => ({
+      id: "ses_c",
+      time: { created: 1, updated: 1, busy: running ? 20 : 10, idle: 10 },
+    }))
+    notices.enqueue(event(5, "a", { to: "asleep", outcome: undefined, asleepBy: "boxd_sleep" }), "ses_c", "none")
+    await notices.flushDue()
+    // A notice read after a long run would call this work asleep while it has been busy since: it waits.
+    expect(posted).toEqual([])
+    // The work starts while the coordinator runs: the held notice keeps the first unseen sequence and the newest phase.
+    notices.enqueue(event(9, "a", { to: "busy", outcome: undefined }), "ses_c", "none")
+    clock.at += 60_000
+    running = false
+    await notices.flushDue()
+    expect(posted.map((post) => post.text)).toEqual(["boxd: 1 work changed — a busy. boxd_status({ since: 4 }) has the details."])
+    await notices.stop()
+  })
+
   test("an error other than not-found keeps the notice and the subscription, and tries again at the next minute", async () => {
     let fail = true
     const { notices, posted, unsubscribed, clock } = queue(async () => {
