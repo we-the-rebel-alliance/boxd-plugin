@@ -416,7 +416,11 @@ export function createWatch(core: CoreServices, options: WatchOptions = {}): Wat
     }
   }
 
-  async function sweep(open: readonly WorkRecord[], op: OpContext): Promise<number> {
+  /**
+   * `listedAt` is when `open` was read from the ledger: a phase the sweep takes from those records is only that new, so a
+   * prompt that lands while the sweep runs is still newer than what the sweep observed, and the next read sees it.
+   */
+  async function sweep(open: readonly WorkRecord[], listedAt: Date, op: OpContext): Promise<number> {
     const started = Date.now()
     sweepSucceeded = false
     let listing: Listing
@@ -465,12 +469,12 @@ export function createWatch(core: CoreServices, options: WatchOptions = {}): Wat
         absent = (previous?.absent ?? 0) + (counted ? 0 : 1)
         // One listing without the machine is not enough: it takes two in a row. Until then the work keeps what was known.
         if (absent < 2) {
-          observed.set(record.workId, { ...(previous ?? base(undefined, recordPhase(record), now())), absent })
+          observed.set(record.workId, { ...(previous ?? base(undefined, recordPhase(record), listedAt)), absent })
           continue
         }
       }
       if (absent === 0) absentListing.delete(record.workId)
-      if (!previous || previous.phase !== phase || previous.absent !== absent) observed.set(record.workId, { ...base(previous, phase, now()), absent })
+      if (!previous || previous.phase !== phase || previous.absent !== absent) observed.set(record.workId, { ...base(previous, phase, readNow.has(record.workId) ? now() : listedAt), absent })
       const last = logged.get(record.workId)
       // A wait that starts or clears is a change of its own, with the phase unchanged.
       if (last?.phase === phase && last.needsInput === waitingOf(phase, observed.get(record.workId))) continue
@@ -526,6 +530,7 @@ export function createWatch(core: CoreServices, options: WatchOptions = {}): Wat
     const run = (async () => {
       const op = context()
       try {
+        const listedAt = now()
         const all = await core.ledger.list({ closed: true }, op)
         const closed = all.filter((record) => record.state === "closed" || record.hours?.phase === "closed")
         const list = all.filter((record) => record.state === "open" && record.hours?.phase !== "closed")
@@ -539,7 +544,7 @@ export function createWatch(core: CoreServices, options: WatchOptions = {}): Wat
         if (!(auto && stopped) && wantsSweep(open)) {
           notices.hold()
           try {
-            events += await sweep(open, op)
+            events += await sweep(open, listedAt, op)
           } finally {
             notices.release()
           }

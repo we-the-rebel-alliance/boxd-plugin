@@ -554,8 +554,14 @@ describe("the plugin on OpenCode 2.4.1", () => {
         return id
       }
       host.guest.complete(sessionOf("docs"))
-      // A job read is a live read of that work, so the list's cached phase for it is idle while the others stay busy.
-      expect((await attempt(host, sessionID, "build", "boxd_job", "reject", { workId: "docs" })).output).toMatchObject({ state: "idle", outcome: "completed", machine: "oc-shared-common" })
+      // A job read is a live read of that work, so the list's cached phase for it is idle while the others stay busy. A
+      // read joins one of the same work already running, such as the watcher's begun before the run finished, so the job
+      // is read until it answers after the finish.
+      const finished = await until("boxd_job reads docs idle", async () => {
+        const output = (await attempt(host, sessionID, "build", "boxd_job", "reject", { workId: "docs" })).output as { state?: string }
+        return output.state === "idle" ? output : false
+      })
+      expect(finished).toMatchObject({ state: "idle", outcome: "completed", machine: "oc-shared-common" })
       const rpc = host.client.rpc as unknown as { call: (request: object) => Promise<{ output: Record<string, unknown> }> }
       const works = async () => {
         const list = (await rpc.call({ rpcID: "boxd", method: "status", input: { sessionID, input: { list: "works" } }, location: host.location })).output

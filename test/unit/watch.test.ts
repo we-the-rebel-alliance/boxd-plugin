@@ -208,6 +208,38 @@ describe("the sweep", () => {
     await again.dispose()
   })
 
+  test("a prompt that lands while a sweep runs is newer than the sweep's ready: the next sweep reads the work busy", async () => {
+    world = await startWorld()
+    const w = world
+    // A busy neighbour makes the tick sweep; the ready work has never been prompted.
+    await w.work("neighbour", { busy: true })
+    const made = await w.work("fresh", { busy: true })
+    await w.record("fresh", () => ({ ...made, lastSubmit: undefined }))
+    const { createWatch } = await import("../../src/watch.js")
+    let armed = true
+    const boxd = Object.create(w.services.boxd) as typeof w.services.boxd
+    // The prompt lands after the tick read the ledger and before the sweep's listing answers.
+    boxd.list = async (...args: Parameters<typeof w.services.boxd.list>) => {
+      if (armed) {
+        armed = false
+        later(w, 1_000)
+        await w.record("fresh", (record) => ({ ...record, lastSubmit: { at: w.clock.now.toISOString(), delivery: "steer" } }))
+        later(w, 1_000)
+      }
+      return w.services.boxd.list(...args)
+    }
+    const watcher = createWatch({ ...w.services, boxd }, { autoStart: false })
+    try {
+      await watcher.tick()
+      expect(armed).toBe(false)
+      later(w, 61_000)
+      await watcher.tick()
+      expect(watcher.watch.snapshot().works.find((work) => work.workId === "fresh")?.phase).toBe("busy")
+    } finally {
+      await watcher.dispose()
+    }
+  })
+
   test("three failed listings in a row stop the watcher, and health says why", async () => {
     world = await startWorld()
     const w = world
