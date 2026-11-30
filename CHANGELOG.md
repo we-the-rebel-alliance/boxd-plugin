@@ -27,6 +27,8 @@
   shared machine was gone.
 - The cost block counts a shared machine once: its per-hour estimate and boxd's machine cost are split across its open
   slot works, so the slots add up to the machine.
+- A work prompted while the watcher swept no longer stays `ready` in `boxd_status` and the works list: the sweep dates
+  what it took from the ledger to when it read the ledger, so the prompt is newer and the next read finds the work busy.
 
 ## 0.1.0 (2026-11-28)
 
