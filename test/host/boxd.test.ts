@@ -260,6 +260,43 @@ describe("the plugin on OpenCode 2.4.1", () => {
     }
   })
 
+  test("boxd_status reconciles a past day through the cost include", async () => {
+    const host = await startHost()
+    try {
+      host.boxd.fake.update((state) => {
+        state.usage = {
+          currency: "EUR",
+          complete: true,
+          total_cost_micro: 1_500_000,
+          rates: { vcpu_hour_micro: 39000, ram_gib_hour_micro: 12000, disk_gib_hour_micro: 80 },
+          machines: [],
+        }
+      })
+      const sessionID = await session(host, "build")
+      const answer = await attempt(host, sessionID, "build", "boxd_status", "reject", { include: ["cost"], day: "2020-01-01" })
+      expect(answer.ok).toBe(true)
+      expect(answer.output).toMatchObject({
+        state: "ok",
+        cost: {
+          reconcile: {
+            day: "2020-01-01",
+            currency: "EUR",
+            complete: true,
+            lines: [{ product: null, works: 0, estimate: 0, metered: 1.5, difference: -1.5 }],
+            totals: { estimate: 0, metered: 1.5, difference: -1.5 },
+          },
+        },
+      })
+
+      // A day without the cost include still reaches the fleet check, and is refused in the contract's input code.
+      const refused = await attempt(host, sessionID, "build", "boxd_status", "reject", { day: "2020-01-01" })
+      expect(refused.ok).toBe(false)
+      expect(refused.error).toContain("INPUT_INVALID")
+    } finally {
+      await host.close()
+    }
+  })
+
   test("the /boxd command posts the report", async () => {
     const host = await startHost()
     try {
