@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `boxd_status` takes `by`, one of `product`, `role`, `feature` or `task`, and an optional `where` (for example
+  `{ role: "lane" }`), and answers `groups`: for each label value, its `awake`, `busy`, `asleep` and `open` works, its
+  estimated cost per hour in `perHour` and today's running machine-hours in `hours`; works without the label are
+  `unlabelled`.
+- The `/boxd` report gains one line per product with its awake and asleep works and their estimated cost per hour.
 - `boxd_harvest` and `boxd_drop` take `select: "adopted-idle"`: an adopted orphan whose sessions are idle or absent and
   that waits on no person is saved, then removed through drop's whole guard. Run harvest first. A busy or waiting
   adopted orphan is never selected; one that fails the guard stays with its refusal, and the fleet status lists it in
@@ -11,9 +16,9 @@
   made after the last copy. `dryRun` lists what it would restore and adopt, and a ledger with records is refused.
 - `boxd_status` with `include: ["cost"]` takes `day`, a local `YYYY-MM-DD` before today, and answers `cost.reconcile`:
   each product's estimate for that day from the ledger, boxd's metered cost for the machines its works held, and the
-  difference, plus a line for the machines no work of this ledger held. A member who is not the boxd organisation's
-  owner sees the estimate with null metered figures and boxd's reason. A day that is today or later, malformed, or sent
-  without the cost include is refused.
+  difference, plus a line for the machines no work of this ledger held. Without an owner's or admin's sign-in the
+  metered figures are `null` with boxd's reason, and `complete` is false until boxd marks the day complete. A day that
+  is today or later, malformed, or sent without the cost include is refused.
 
 ## 0.1.0 (2026-11-28)
 
