@@ -1054,6 +1054,41 @@ describe("selectors and dryRun (§C.4)", () => {
     expect((await record("done-saved"))!.slept).toBeUndefined()
   })
 
+  test("finished and idle never select a work the watcher last saw idle before its newest prompt", async () => {
+    const machine = await ranWork("prompted-again")
+    // The watcher's last look: the work was idle after its first run, two minutes before the new prompt.
+    snapshot = [
+      {
+        workId: "prompted-again",
+        region: "fra",
+        machineId: machine.id as MachineId,
+        size: "2x8",
+        phase: "idle",
+        outcome: "completed",
+        saved: "none",
+        idleSince: new Date(Date.now() - 120_000).toISOString(),
+      },
+    ]
+    await runs.boxd_submit({ workId: "prompted-again", text: "One more thing." }, call())
+    expect(await selectors.boxd_sleep("finished", call())).toEqual([])
+    expect(await selectors.boxd_sleep("idle", call())).toEqual([])
+  })
+
+  test("a prompt recorded with no watcher look is not selected from an index that still says idle", async () => {
+    await ranWork("unwatched")
+    // The last phase event is the previous run's idle; the prompt is recorded after it, before any busy event.
+    await ledger.appendEvent({ at: new Date(Date.now() - 60_000).toISOString(), workId: "unwatched", from: "busy", to: "idle", outcome: "completed" }, op())
+    const current = (await record("unwatched"))!
+    await ledger.update(
+      ["unwatched"],
+      async () => ({ write: [{ ...current, lastSubmit: { at: new Date(Date.now() - 30_000).toISOString(), delivery: "steer" } }], value: undefined }),
+      op(),
+    )
+    snapshot = []
+    expect(await selectors.boxd_sleep("finished", call())).toEqual([])
+    expect(await selectors.boxd_sleep("idle", call())).toEqual([])
+  })
+
   test("adopted-idle selects only an adopted orphan that is idle or absent and waits on no person", async () => {
     const adopted = { at: new Date().toISOString(), from: "orphan" as const }
     const write = async (workId: string, change: (record: WorkRecord) => WorkRecord) => {
