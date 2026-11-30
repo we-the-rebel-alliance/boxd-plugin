@@ -9,6 +9,10 @@
 - `boxd_ensure({ select: "registry" })` restores an empty ledger from its registry machine: it copies every record,
   export, patch and `untracked/` set down, checks each digest, takes the copy's ledger id, and then adopts the works
   made after the last copy. `dryRun` lists what it would restore and adopt, and a ledger with records is refused.
+- `boxd_status` takes `by` (`product`, `role`, `feature` or `task`) and an optional `where` (for example
+  `{ role: "lane" }`), and answers `groups`: for each label value, its `awake` and `asleep` works and their estimated
+  cost per hour in `perHour`; works without the label are counted under `unlabelled`.
+- `/boxd` gains one line per product with its awake and asleep works and their estimated cost per hour.
 
 ## 0.1.0 (2026-11-28)
 
