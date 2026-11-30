@@ -8,7 +8,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { warmImageName } from "../../src/fleet/warm.js"
-import { agentRules, attempt, cleanup, effect, HOST_VERSION, session, startHost, statusThroughRpc, until } from "./harness.js"
+import { agentRules, attempt, cleanup, effect, HOST_VERSION, session, startHost, statusThroughRpc, until, worksThroughRpc } from "./harness.js"
 
 setDefaultTimeout(120_000)
 afterAll(cleanup)
@@ -47,8 +47,7 @@ describe("the plugin on OpenCode 2.4.1", () => {
       expect(probe.output).toMatchObject({ source: "works", account: "default", trust: "untrusted" })
       expect((probe.output as { owner: { id: string } }).owner.id).toMatch(/^os-user:/)
       // The works list snapshot answers the contract's list output, and the events page lists the local ledger.
-      const rpc = host.client.rpc as unknown as { call: (request: object) => Promise<{ output: Record<string, unknown> }> }
-      const list = (await rpc.call({ rpcID: "boxd", method: "status", input: { sessionID, input: { list: "works" } }, location: host.location })).output
+      const list = await worksThroughRpc(host, sessionID)
       expect(list).toMatchObject({ data: { items: [], editable: false }, trust: "untrusted" })
       const events = await attempt(host, sessionID, "build", "boxd_events_list", "reject", {})
       expect(events.ok).toBe(true)
@@ -75,8 +74,7 @@ describe("the plugin on OpenCode 2.4.1", () => {
       const job = await attempt(host, sessionID, "build", "boxd_job", "reject", { workId: "done-work" })
       expect(job.ok).toBe(true)
       expect(job.output).toMatchObject({ state: "idle", done: true, summary, prs })
-      const rpc = host.client.rpc as unknown as { call: (request: object) => Promise<{ output: Record<string, unknown> }> }
-      const list = (await rpc.call({ rpcID: "boxd", method: "status", input: { sessionID, input: { list: "works" } }, location: host.location })).output
+      const list = await worksThroughRpc(host, sessionID)
       expect(list).toMatchObject({ data: { items: [expect.objectContaining({ id: "done-work", text: "idle, completed, done" })], editable: false } })
     } finally {
       await host.close()
@@ -508,21 +506,72 @@ describe("the plugin on OpenCode 2.4.1", () => {
     }
   })
 
-  test("two works ensure into slots on one shared machine", async () => {
+  test("three works share one machine, and a dropped slot leaves the others running", async () => {
     const host = await startHost()
     try {
       const sessionID = await session(host, "build")
-      const first = await attempt(host, sessionID, "build", "boxd_ensure", "reject", { workId: "docs", machine: "common" })
-      const second = await attempt(host, sessionID, "build", "boxd_ensure", "reject", { workId: "review", machine: "common" })
-      expect(first.ok).toBe(true)
-      expect(second.ok).toBe(true)
-      expect(first.output).toMatchObject({ state: "ready", machine: "oc-shared-common", created: true })
-      expect(second.output).toMatchObject({ state: "ready", machine: "oc-shared-common", created: false })
-      expect((second.output as { machineId: string }).machineId).toBe((first.output as { machineId: string }).machineId)
+      const ids = ["docs", "review", "audit"] as const
+      const ensured = []
+      for (const workId of ids) ensured.push(await attempt(host, sessionID, "build", "boxd_ensure", "reject", { workId, machine: "common" }))
+      for (const answer of ensured) expect(answer.ok, String(answer.error)).toBe(true)
+      expect(ensured[0]!.output).toMatchObject({ state: "ready", machine: "oc-shared-common", created: true })
+      for (const later of ensured.slice(1)) expect(later.output).toMatchObject({ state: "ready", machine: "oc-shared-common", created: false })
+      expect(new Set(ensured.map((answer) => (answer.output as { machineId: string }).machineId)).size).toBe(1)
       const shared = host.boxd.machines().filter((machine) => machine.name === "oc-shared-common" && machine.status !== "destroyed")
       expect(shared).toHaveLength(1)
       expect(shared[0]?.labels).toMatchObject({ owner: "boxd", shared: "common" })
-      expect(host.boxd.machines().filter((machine) => machine.name === "oc-docs" || machine.name === "oc-review")).toHaveLength(0)
+      for (const workId of ids) expect(host.boxd.machines().some((machine) => machine.name === `oc-${workId}`)).toBe(false)
+
+      // Each slot's folder is a repository, so a harvest and then a drop can account for its tree.
+      for (const workId of ids) Bun.spawnSync(["git", "-C", join(host.boxd.fake.disk(shared[0]!), "home/boxd/work", workId), "init", "--quiet"])
+
+      // Every work runs in its own folder on its own OpenCode session, on the one machine.
+      const roots: string[] = []
+      for (const workId of ids) {
+        const sent = await attempt(host, sessionID, "build", "boxd_submit", "reject", { workId, text: `Start ${workId}.` })
+        expect(sent.ok, String(sent.error)).toBe(true)
+        roots.push((sent.output as { sessionId: string }).sessionId)
+      }
+      expect(new Set(roots).size).toBe(3)
+
+      // One finishes and the other two stay busy. A job read refreshes each phase; the works list reads no guest.
+      host.guest.complete(roots[0]!)
+      for (const workId of ids) expect((await attempt(host, sessionID, "build", "boxd_job", "reject", { workId })).ok).toBe(true)
+      const listed = await worksThroughRpc(host, sessionID)
+      const texts = new Map(listed.data.items.map((item) => [item.id, item.text]))
+      expect(listed.data.items).toHaveLength(3)
+      expect(texts.get("docs")).toBe("idle, completed on oc-shared-common")
+      expect(texts.get("review")).toBe("busy on oc-shared-common")
+      expect(texts.get("audit")).toBe("busy on oc-shared-common")
+
+      // Dropping the idle work releases only its slot.
+      expect((await attempt(host, sessionID, "build", "boxd_harvest", "reject", { workId: "docs" })).ok).toBe(true)
+      const dropped = await attempt(host, sessionID, "build", "boxd_drop", "reject", { workId: "docs" })
+      expect(dropped.ok, String(dropped.error)).toBe(true)
+      expect(dropped.output).toMatchObject({ state: "dropped", workId: "docs", machine: "oc-shared-common" })
+      expect(host.boxd.machines().find((machine) => machine.name === "oc-shared-common")?.status).toBe("running")
+      expect((await worksThroughRpc(host, sessionID)).data.items.map((item) => item.id).sort()).toEqual(["audit", "review"])
+
+      // The other two still answer a job and take a prompt.
+      for (const workId of ["review", "audit"]) {
+        const job = await attempt(host, sessionID, "build", "boxd_job", "reject", { workId })
+        expect(job.ok, String(job.error)).toBe(true)
+        expect(job.output).toMatchObject({ state: "busy" })
+        const sent = await attempt(host, sessionID, "build", "boxd_submit", "reject", { workId, text: "One more thing." })
+        expect(sent.ok, String(sent.error)).toBe(true)
+        expect(sent.output).toMatchObject({ state: "admitted" })
+      }
+
+      // When the last two go, the shared machine goes with them.
+      for (const [index, workId] of ["review", "audit"].entries()) {
+        host.guest.complete(roots[index + 1]!)
+        const harvested = await attempt(host, sessionID, "build", "boxd_harvest", "reject", { workId })
+        expect(harvested.ok, String(harvested.error)).toBe(true)
+        const drop = await attempt(host, sessionID, "build", "boxd_drop", "reject", { workId })
+        expect(drop.ok, String(drop.error)).toBe(true)
+        expect(host.boxd.machines().find((machine) => machine.name === "oc-shared-common")?.status).toBe(index === 0 ? "running" : "destroyed")
+      }
+      expect((await worksThroughRpc(host, sessionID)).data.items).toEqual([])
     } finally {
       await host.close()
     }

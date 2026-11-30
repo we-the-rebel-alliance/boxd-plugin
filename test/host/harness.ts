@@ -242,3 +242,10 @@ export async function statusThroughRpc(host: Host, sessionID: string) {
   const answer = await rpc.call({ rpcID: "boxd", method: "status", input: { sessionID, input: {} }, location: host.location })
   return answer.output
 }
+
+/** The works list snapshot through its one RPC id, as the `boxd.works.list` source reads it. */
+export async function worksThroughRpc(host: Host, sessionID: string) {
+  const rpc = host.client.rpc as unknown as { call: (request: object) => Promise<{ output: { data: { items: Array<{ id: string; text: string; note?: string }>; editable: false }; asOf: string; trust: "untrusted" } }> }
+  const answer = await rpc.call({ rpcID: "boxd", method: "status", input: { sessionID, input: { list: "works" } }, location: host.location })
+  return answer.output
+}
