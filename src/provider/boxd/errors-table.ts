@@ -45,9 +45,17 @@ const FIXED: ReadonlyArray<{ readonly kind: Exclude<BoxdFailureKind, "missing" |
   },
 ]
 
+/** boxd's refusal of a region the organisation has not enabled, which names the region it refused. */
+const REGION_DISABLED = /\bregion\s+"?([A-Za-z0-9_-]{2,16})"?\s+is not enabled for this org\b/i
+
 /** Reads one failed call's stderr (and stdout, which the sign-in prompt uses) for the machine and region it asked. */
 export function classify(output: string, asked: Asked = {}): Classified {
   for (const { kind, pattern } of FIXED) if (pattern.test(output)) return { kind }
+  const disabled = REGION_DISABLED.exec(output)
+  if (disabled) {
+    const named = (REGIONS as readonly string[]).includes(disabled[1]!) ? (disabled[1] as Region) : asked.region
+    return { kind: "region-disabled", ...(named ? { region: named } : {}) }
+  }
   if (asked.machine) {
     const name = escapeRegExp(asked.machine)
     // 0.3: `error: no machine "<name>" in <region>`, optionally followed by the hint for a name in another region.
@@ -74,6 +82,7 @@ const CODE: Readonly<Record<BoxdFailureKind, Code>> = {
   quota: "SIZE_UNAVAILABLE",
   auth: "BOXD_MISSING",
   "size-on-restore": "BOXD_FAILED",
+  "region-disabled": "REGION_DISABLED",
   unknown: "BOXD_FAILED",
 }
 
@@ -90,7 +99,9 @@ export function failure(command: string, output: string, asked: Asked = {}): Box
       ? `boxd found no machine ${subject} (${words}).`
       : classified.kind === "elsewhere"
         ? `boxd found no machine ${subject}, and says one by that name is in ${classified.region} (${words}).`
-        : `${command} failed (${words}).`
+        : classified.kind === "region-disabled"
+          ? `boxd says ${classified.region ? `region ${classified.region}` : "the region"} is not enabled for this organisation, so nothing was made or found there (${words}).`
+          : `${command} failed (${words}).`
   return boxdError(CODE[classified.kind], message, {
     kind: classified.kind,
     ...(classified.region ? { region: classified.region } : {}),

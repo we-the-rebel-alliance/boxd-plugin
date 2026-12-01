@@ -11,12 +11,14 @@
  * id (H2). A slot work releases only its slot, and its shared machine is removed only when no other open work names it.
  *
  * A work whose machine is gone closes without destroying anything, but only on two checks made in this call: a fresh
- * all-region listing with no `oc-<id>`, and a not-found `machine get <id>` in every region. A failed or unclear answer
+ * all-region listing with no `oc-<id>`, and a not-found `machine get <id>` in every region. A work whose create boxd
+ * refused as a region the organisation has not enabled has no machine id, and its record marks that refusal: it closes
+ * with `confirmGone` from the listing alone, with no get in that region (boxd-plugin#71). A failed or unclear answer
  * keeps the work open (`BOXD_FAILED`); a machine found under another name or region answers `NOT_OURS`. Package C2
  * owns this file.
  */
 import { join } from "node:path"
-import { BoxdError, boxdError } from "../errors.js"
+import { BoxdError, boxdError, isBoxdError } from "../errors.js"
 import type { WorkRecord } from "../ledger/types.js"
 import { digestFile } from "../paths.js"
 import { REGIONS, type ChangeTarget, type GitAnswer, type MachineId, type MachineName, type OpContext, type Owned, type Region } from "../ports.js"
@@ -50,12 +52,14 @@ export async function dropWork(services: Services, item: DropItem, context: Work
     async (current) => {
       const record = openRecord(current.get(item.workId), item.workId)
       let machineId = record.machineId
-      let gone = record.region === null
+      // A claim boxd refused as a region the organisation has not enabled made no machine, and the record says so: no
+      // get asks for one there. A claim the record does not know about is read once, and that refusal is the same fact.
+      let gone = record.region === null || (machineId === null && record.pendingCreate?.refused !== undefined)
       if (!gone && machineId === null) {
         try {
           machineId = (await services.boxd.get(record.region!, record.machine, op)).id
         } catch (error) {
-          if (!notFound(error)) throw error
+          if (!notFound(error) && !isBoxdError(error, "REGION_DISABLED")) throw error
           gone = true
         }
       }

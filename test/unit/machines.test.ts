@@ -321,6 +321,87 @@ describe("boxd_ensure: a new work", () => {
   })
 })
 
+describe("a region the organisation has not enabled (boxd-plugin#71)", () => {
+  test("auto learns from the refused region and places the work in another, in the same call", async () => {
+    const k = await kit()
+    await k.golden("fra")
+    k.counter.fake.update((state) => {
+      state.disabledRegions = ["nyc"]
+      state.limits = { fra: 5, nyc: 300 }
+    })
+    k.reset()
+    const result = (await k.runs.boxd_ensure({ workId: "auto", wait: "none" }, k.call())) as EnsureResult
+    expect(result).toMatchObject({ state: "starting", region: "fra", created: true })
+    // The pick took the cheaper region first; boxd's refusal turned it into fra, and one machine exists.
+    expect(k.calls().some((entry) => entry.includes("--region nyc"))).toBe(true)
+    expect(k.calls().filter((entry) => entry.startsWith("machine new oc-auto "))).toEqual([expect.stringContaining("--region fra")])
+    expect(k.counter.fake.read().machines.filter((machine) => machine.name === "oc-auto" && machine.status !== "destroyed")).toHaveLength(1)
+    const record = (await k.record("auto"))!
+    expect(record).toMatchObject({ region: "fra", machineId: result.machineId })
+    expect(record.pendingCreate).toBeUndefined()
+  })
+
+  test("a new work that names a region already ruled out answers REGION_DISABLED and writes no record", async () => {
+    const k = await kit()
+    await k.golden("fra")
+    k.counter.fake.update((state) => {
+      state.disabledRegions = ["nyc"]
+      state.limits = { fra: 5, nyc: 300 }
+    })
+    // One auto work learns the region is not enabled, and is placed in fra.
+    expect((await k.runs.boxd_ensure({ workId: "learner", wait: "none" }, k.call())) as EnsureResult).toMatchObject({ region: "fra", created: true })
+    k.reset()
+    const error = await errorOf(k.runs.boxd_ensure({ workId: "named", region: "nyc", wait: "none" }, k.call()))
+    expect(error).toMatchObject({ code: "REGION_DISABLED", details: { region: "nyc" } })
+    expect(error.what).toContain("boxd manage regions request nyc")
+    expect(await k.record("named")).toBeUndefined()
+    expect(k.calls().some((entry) => entry.startsWith("machine new"))).toBe(false)
+  })
+
+  test("a new work whose allowed regions are all ruled out answers REGION_DISABLED and writes no record", async () => {
+    const k = await kit()
+    k.counter.fake.update((state) => { state.disabledRegions = ["fra", "nyc"] })
+    // Each region is learnt from a work that names it; each leaves the claim it made, marked refused.
+    for (const region of ["nyc", "fra"] as const) {
+      expect(await errorOf(k.runs.boxd_ensure({ workId: `learn-${region}`, region, wait: "none" }, k.call()))).toMatchObject({ code: "REGION_DISABLED" })
+    }
+    k.reset()
+    const error = await errorOf(k.runs.boxd_ensure({ workId: "nowhere", wait: "none" }, k.call()))
+    expect(error).toMatchObject({ code: "REGION_DISABLED" })
+    expect(error.what).toContain("boxd manage regions request fra")
+    expect(error.what).toContain("boxd manage regions request nyc")
+    expect(await k.record("nowhere")).toBeUndefined()
+    expect(k.calls().some((entry) => entry.startsWith("machine new"))).toBe(false)
+  })
+
+  test("a work whose record says its create was refused there is placed in the named region without a get in that region", async () => {
+    const k = await kit()
+    await k.golden("fra")
+    k.counter.fake.update((state) => { state.disabledRegions = ["nyc"] })
+    const at = new Date().toISOString()
+    await k.write(workRecord("stranded", { region: "nyc", laptopDirectory: k.project, pendingCreate: { at, image: IMAGE, refused: { at, why: "region-not-enabled" } } }))
+    k.reset()
+    const result = (await k.runs.boxd_ensure({ workId: "stranded", region: "fra", wait: "none" }, k.call())) as EnsureResult
+    expect(result).toMatchObject({ state: "starting", region: "fra", created: true })
+    expect(k.calls().filter((entry) => entry.includes("--region nyc"))).toEqual([])
+    expect((await k.record("stranded"))?.region).toBe("fra")
+  })
+
+  test("a record left claimed there by an earlier plugin version is placed in the named region after one refused get", async () => {
+    const k = await kit()
+    await k.golden("fra")
+    k.counter.fake.update((state) => { state.disabledRegions = ["nyc"] })
+    const at = new Date().toISOString()
+    await k.write(workRecord("legacy", { region: "nyc", laptopDirectory: k.project, pendingCreate: { at, image: IMAGE } }))
+    k.reset()
+    const result = (await k.runs.boxd_ensure({ workId: "legacy", region: "fra", wait: "none" }, k.call())) as EnsureResult
+    expect(result).toMatchObject({ state: "starting", region: "fra", created: true })
+    expect(k.calls().filter((entry) => entry.startsWith("machine get oc-legacy --region nyc"))).toHaveLength(1)
+    expect(k.calls().filter((entry) => entry.startsWith("machine new oc-legacy ")).map((entry) => entry.split("--region ")[1]?.split(" ")[0])).toEqual(["fra"])
+    expect((await k.record("legacy"))?.region).toBe("fra")
+  })
+})
+
 describe("boxd_ensure: adoption (L-b)", () => {
   test("an oc-<id> with the plugin's labels is adopted, its id read with one get, within the adoption budget", async () => {
     const k = await kit()

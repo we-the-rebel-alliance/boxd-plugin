@@ -4,6 +4,10 @@
 
 - The selectors no longer trust the watcher's cached idle once a newer prompt is in the record: `boxd_sleep` with
   `select: "finished"` or `"idle"` leaves a busy work running until the watcher reads the guest again.
+- `boxd_ensure` never places a new work in a region boxd says the organisation has not enabled: the refusal rules the
+  region out for the process, and the work is placed among the allowed regions that are left in the same call. A work
+  whose create was refused there is placed in another region by its next `boxd_ensure`, or closed by `boxd_drop` with
+  `confirmGone`, without asking boxd for a machine in that region (boxd-plugin#71).
 
 ## 0.1.1 (2026-12-01)
 

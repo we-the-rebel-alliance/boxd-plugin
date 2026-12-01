@@ -125,6 +125,11 @@ None.
   `reassign` moves an unstarted work's machine to a new id; `golden` builds, lists or prunes golden images, and with
   `repo`, one of the plugin option `warm` repositories, it builds that repository's warm image from its version's image,
   with the repository's checkout and setup script. Every one of them emits `changed`.
+- **A region the organisation has not enabled.** `ensure` never places a new work in a region boxd refuses as not
+  enabled for the organisation: the refusal rules that region out for the process, the pick counts only the allowed
+  regions that are left, and a create refused there is placed again in the same call. The record marks a claim boxd
+  refused, so the next `ensure` places it in another region, or `drop` closes it with `confirmGone`, without asking boxd
+  for a machine in that region. A region enabled later is used after OpenCode restarts.
 - **Labels.** `ensure` takes `labels`, an object with any of `product`, `role`, `feature` and `task`, each a boxd label
   value. `product` is the product a work serves; `role` is what it does for the feature, such as `lane` or `review`;
   `feature` is the feature it serves, as a tracker reference such as `boxd-plugin/59`; and `task` is the task it does,

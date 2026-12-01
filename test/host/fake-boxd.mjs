@@ -237,6 +237,12 @@ function machineJson(machine, full) {
 const { verb, flags, positionals, rest, region } = parse(argv)
 fault(verb)
 
+// A region the organisation has not enabled refuses every machine and snapshot command in it, while the machine limit
+// still answers every region (boxd-plugin#71). A list across all regions passes.
+if ((verb.startsWith("machine ") || verb.startsWith("snapshots ")) && region !== "all" && read().disabledRegions?.includes(region)) {
+  fail(`error: region ${region} is not enabled for this org. Ask for it with \`boxd manage regions request ${region}\``)
+}
+
 switch (verb) {
   case "machine list": {
     const state = read()

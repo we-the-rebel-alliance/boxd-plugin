@@ -67,6 +67,8 @@ export interface FakeState {
   guestPorts?: Record<string, number>
   faults?: Record<string, FakeFault[]>
   latencyMs?: [number, number]
+  /** Regions the organisation has not enabled: every machine and snapshot command there is refused. */
+  disabledRegions?: FakeRegion[]
   /** The listing carries machine ids (upstream ask U14). */
   listIds?: boolean
   /** `machine new --json` answers with this name instead of the one asked for: a create the plugin must not brand. */

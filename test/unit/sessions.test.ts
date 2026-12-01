@@ -180,6 +180,29 @@ async function openWork(workId: string, over: Partial<WorkRecord> = {}): Promise
   return machine
 }
 
+/** An open work whose create made no machine: the record holds a region and a pending create, never an id. */
+async function claimedWork(workId: string, over: Partial<WorkRecord> = {}): Promise<WorkRecord> {
+  const at = new Date().toISOString()
+  const image = `oc-golden-${VERSION}-2x8`
+  const value: WorkRecord = {
+    format: 1,
+    workId,
+    state: "open",
+    region: "nyc",
+    machine: `oc-${workId}`,
+    machineId: null,
+    size: "2x8",
+    image: { name: image, opencode: VERSION },
+    laptopDirectory: project,
+    guestDirectory: guestDir(workId),
+    createdAt: at,
+    pendingCreate: { at, image },
+    ...over,
+  }
+  await ledger.update([workId], async () => ({ write: [value], value: undefined }), op())
+  return value
+}
+
 /** A work with a session whose first run completed. */
 async function ranWork(workId: string, over: Partial<WorkRecord> = {}): Promise<FakeMachine> {
   const machine = await openWork(workId, over)
@@ -741,6 +764,28 @@ describe("boxd_drop", () => {
     })
     expect((await errorOf(runs.boxd_drop({ workId: "no-id" }, call()))).message).toContain("confirmGone")
     expect(await runs.boxd_drop({ workId: "no-id", confirmGone: true }, call())).toMatchObject({ state: "closed" })
+  })
+
+  test("a create refused in a region the organisation has not enabled drops with confirmGone, with no get in that region (boxd-plugin#71)", async () => {
+    counter.fake.update((state) => { state.disabledRegions = ["nyc"] })
+    const at = new Date().toISOString()
+    await claimedWork("stranded", { pendingCreate: { at, image: `oc-golden-${VERSION}-2x8`, refused: { at, why: "region-not-enabled" } } })
+    counter.reset()
+    const refused = await errorOf(runs.boxd_drop({ workId: "stranded" }, call()))
+    expect(refused.code).toBe("MACHINE_GONE")
+    expect(refused.message).toContain("confirmGone")
+    expect(counter.fake.calls().filter((line: string) => line.includes("--region nyc"))).toEqual([])
+    expect(await runs.boxd_drop({ workId: "stranded", confirmGone: true }, call())).toMatchObject({ state: "closed", workId: "stranded" })
+    expect((await record("stranded"))!.closed?.how).toBe("gone")
+    expect(counter.fake.calls().filter((line: string) => line.includes("--region nyc"))).toEqual([])
+  })
+
+  test("a record left claimed there by an earlier version drops with confirmGone after one refused get", async () => {
+    counter.fake.update((state) => { state.disabledRegions = ["nyc"] })
+    await claimedWork("legacy")
+    counter.reset()
+    expect(await runs.boxd_drop({ workId: "legacy", confirmGone: true }, call())).toMatchObject({ state: "closed", workId: "legacy" })
+    expect(counter.fake.calls().filter((line: string) => line.startsWith("machine get oc-legacy --region nyc"))).toHaveLength(1)
   })
 })
 

@@ -18,8 +18,11 @@
  *   converges. In a known region, one `machine get oc-<id>` under the name's machine lock comes first, and a machine
  *   that landed there is adopted. A create boxd refuses because the name is taken is adopted the same way. Since boxd
  *   keeps names unique per region, no path makes a second `oc-<id>`. Adoption needs the plugin's labels
- *   (`owner=boxd` with `work=<id>`), or `adopt: true`; two regions holding the name are
- *   `NOT_OURS`.
+ *   (`owner=boxd` with `work=<id>`), or `adopt: true`; two regions holding the name are `NOT_OURS`.
+ * - **A region the organisation has not enabled** (boxd-plugin#71): boxd's refusal is a fact about the organisation, so
+ *   the region is ruled out for this process and the work is placed among the allowed regions that are left, in the
+ *   same call. A claim in that region made no machine: the record marks its create refused, a later ensure places the
+ *   work without a `machine get` there, and a drop closes it as gone without one.
  * - **The VM agent** (#14 §6): `cannot connect to VM agent` on a machine this plugin created, resized or renamed in the
  *   last 10 minutes and has not rebooted since is rebooted once, and the step retried. Otherwise `AGENT_UNREACHABLE`,
  *   unless the input says `repair: "reboot"`.
@@ -39,7 +42,7 @@ import { createHash } from "node:crypto"
 import { copyFile, lstat, mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { BoxdError, boxdError, inField } from "../errors.js"
+import { BoxdError, boxdError, inField, isBoxdError } from "../errors.js"
 import type { RegionChoice } from "../options.js"
 import { assertModel, assertRepo, assertSharedMachine, assertWorkLabels, machineWorkLabels, readWorkLabels, sharedAliasOf, sharedMachineName, workDirectory } from "../names.js"
 import { resolveLaptopPath, rootsOf } from "../paths.js"
@@ -69,6 +72,7 @@ import {
   type Owned,
   type ReadTarget,
   type Region,
+  type RegionLimit,
   type SetupAnswer,
   type Size,
   type WorkEvent,
@@ -742,7 +746,7 @@ export async function createAt(
       }
       if (error instanceof BoxdError && error.code === "MACHINE_LIMIT") {
         const limits = await boxd.machineLimit(op).then((answer) => answer.regions, () => [])
-        throw limitAtCreate(error, input.region, limits, input.used, machines.inFlight, options.regions)
+        throw limitAtCreate(error, input.region, limits, input.used, machines.inFlight, options.regions, boxd.notEnabled())
       }
       throw error
     } finally {
@@ -751,10 +755,32 @@ export async function createAt(
   })
 }
 
+/** boxd's refusal of a region the organisation has not enabled: no machine was made there, and none can be. */
+const regionDisabled = (error: unknown): error is BoxdError => isBoxdError(error, "REGION_DISABLED")
+
+/**
+ * Marks the work's claimed region as one boxd refused because the organisation has not enabled it: the create made no
+ * machine. A later ensure or drop reads the mark instead of asking boxd for a machine in that region (boxd-plugin#71).
+ * Answers false for a work with no record, whose pick refused before anything was claimed: nothing was created there.
+ */
+async function recordRefusedRegion(machines: Machines, workId: string, op: OpContext): Promise<boolean> {
+  const at = new Date(machines.now()).toISOString()
+  return machines.services.ledger.update<boolean>(
+    [workId],
+    async (current) => {
+      const now = current.get(workId)
+      if (!now) return { write: [], value: false }
+      return { write: [{ ...now, pendingCreate: { at: now.pendingCreate?.at ?? at, image: now.pendingCreate?.image ?? now.image.name, refused: { at, why: "region-not-enabled" } } }], value: true }
+    },
+    op,
+  )
+}
+
 /**
  * The region a work's machine is made in, claimed in its record under the work's lock with `pendingCreate`. A record
  * that already holds a region (a create that may have landed, here or in another process) keeps it, whatever `want`
- * says; `held` is then true and the caller looks there first.
+ * says; `held` is then true and the caller looks there first. A claim boxd refused as a region the organisation has not
+ * enabled made no machine, so the new pick replaces it.
  */
 export async function claimRegion(machines: Machines, workId: string, want: Region, fresh: (region: Region) => WorkRecord, image: string, op: OpContext): Promise<{ readonly region: Region; readonly held: boolean; readonly record: WorkRecord }> {
   type Claim = { readonly region: Region; readonly held: boolean; readonly record: WorkRecord }
@@ -762,7 +788,7 @@ export async function claimRegion(machines: Machines, workId: string, want: Regi
     [workId],
     async (current) => {
       const now = current.get(workId)
-      if (now?.state === "open" && now.region !== null) {
+      if (now?.state === "open" && now.region !== null && now.pendingCreate?.refused === undefined && !machines.services.boxd.notEnabled().has(now.region)) {
         const record: WorkRecord = { ...now, pendingCreate: now.pendingCreate ?? { at: new Date(machines.now()).toISOString(), image } }
         return { write: [record], value: { region: now.region, held: true, record } }
       }
@@ -916,14 +942,34 @@ async function createOrAdopt(machines: Machines, item: EnsureItem, context: Item
     const record = await recordLanded(machines, item, landed, previous?.state === "open" ? previous : base, size, op)
     return settleAdopted(machines, landed, record, item, context, op)
   }
-  // Where the machine is, or was being made: there first, and adopted if it is there.
-  const where = shown?.region ?? previous?.region ?? undefined
+  // A region already refused for this organisation, or one the record's own create was refused in, is a fact no call
+  // has to ask boxd for again (boxd-plugin#71).
+  const refused = previous?.pendingCreate?.refused !== undefined && previous.region !== null ? previous.region : undefined
+  const notEnabled = (): ReadonlySet<Region> => {
+    const regions = new Set(boxd.notEnabled())
+    if (refused !== undefined) regions.add(refused)
+    return regions
+  }
+  // Where the machine is, or was being made: there first, and adopted if it is there. A claim in a region boxd has
+  // ruled out holds no machine, so there is nothing to look for there.
+  let where: Region | undefined = shown?.region ?? previous?.region ?? undefined
+  if (where !== undefined && shown === undefined && notEnabled().has(where)) where = undefined
   if (where) {
-    const there = await adoptAt(machines, { workId: item.workId, region: where, adopt: item.adopt, ...(shared !== undefined ? { shared, ...(item.size !== undefined ? { size: item.size } : {}) } : {}) }, op)
-    if (there) return adopted(there)
+    try {
+      const there = await adoptAt(machines, { workId: item.workId, region: where, adopt: item.adopt, ...(shared !== undefined ? { shared, ...(item.size !== undefined ? { size: item.size } : {}) } : {}) }, op)
+      if (there) return adopted(there)
+    } catch (error) {
+      // The listing shows no machine anywhere, and boxd says the record's region is not enabled for the organisation:
+      // its create made none, so the claim may move to another region.
+      if (!regionDisabled(error) || shown !== undefined || previous === undefined) throw error
+      await recordRefusedRegion(machines, item.workId, op)
+      where = undefined
+    }
   }
 
-  // A new machine: the budget, the region (claimed in the record), the image, then the create there.
+  // A new machine: the budget, the region (claimed in the record), the image, then the create there. A create boxd
+  // refuses as a region the organisation has not enabled made no machine: the region is ruled out and the work is
+  // placed again among the regions that are left, in this same call.
   await checkBudget(machines, op)
   const used = inUseOf(listing.machines, asked)
   const snapshots = await machines.golden.images(op)
@@ -934,74 +980,85 @@ async function createOrAdopt(machines: Machines, item: EnsureItem, context: Item
   const canWarm = warmImage !== undefined && warmRegions.size > 0
   const imageRegions = canWarm ? warmRegions : new Set(REGIONS.filter((region) => allowed.includes(region) && snapshots.some((row) => row.region === region && row.name === versionImage)))
   const imageAt = (region: Region) => (canWarm && warmRegions.has(region) ? warmImage! : versionImage)
-  const limits = where ? [] : (await boxd.machineLimit(op)).regions
-  let reserved: ((landed: boolean) => void) | undefined
-  try {
-    // The pick, its reservation, the budget and the record claim are one step: items starting at once count each other.
-    const { claim, want } = await machines.starting.hold(async () => {
-      const picked = where ?? pickRegion({ choice: item.region ?? options.region, limits, keepFree: options.keepFree, inFlight: machines.inFlight, used, withImage: imageRegions, allowed })
-      reserved = machines.inFlight.reserve(picked)
-      // The reservation is this create's own; every other create the listing cannot show counts against the cap.
-      await checkCreateBudget(machines, op, listing, createsInFlight(machines, used.since) - 1, {
-        ...(labels ? { labels } : {}),
-        createsMachine: true,
+  let limits: readonly RegionLimit[] | undefined
+  const limitsOf = async () => (limits ??= (await boxd.machineLimit(op)).regions)
+  let place: Region | undefined = where
+  for (let attempt = 0; ; attempt++) {
+    let reserved: ((landed: boolean) => void) | undefined
+    try {
+      // The pick, its reservation, the budget and the record claim are one step: items starting at once count each other.
+      const { claim, want } = await machines.starting.hold(async () => {
+        const picked = place ?? pickRegion({ choice: item.region ?? options.region, limits: place ? [] : await limitsOf(), keepFree: options.keepFree, inFlight: machines.inFlight, used, withImage: imageRegions, allowed, notEnabled: notEnabled() })
+        reserved = machines.inFlight.reserve(picked)
+        // The reservation is this create's own; every other create the listing cannot show counts against the cap.
+        await checkCreateBudget(machines, op, listing, createsInFlight(machines, used.since) - 1, {
+          ...(labels ? { labels } : {}),
+          createsMachine: true,
+        })
+        return { claim: await claimRegion(machines, item.workId, picked, (region) => fresh(region, imageAt(region), imageAt(region) === warmImage), imageAt(picked), op), want: picked }
       })
-      return { claim: await claimRegion(machines, item.workId, picked, (region) => fresh(region, imageAt(region), imageAt(region) === warmImage), imageAt(picked), op), want: picked }
-    })
-    const region = claim.region
-    if (region !== want) {
-      reserved?.(false)
-      reserved = undefined
-    }
-    if (claim.held && region !== where) {
-      // Another call claimed a region first: its machine may have landed there.
-      const there = await adoptAt(machines, { workId: item.workId, region, adopt: item.adopt, ...(shared !== undefined ? { shared, ...(item.size !== undefined ? { size: item.size } : {}) } : {}) }, op)
-      if (there) return await adopted(there)
-    }
-    if (!allowed.includes(region)) {
-      // The pick and the image set are both filtered to the allowlist, so this is a region an earlier call claimed in
-      // the record while it was allowed: finishing that claim is new placement, and it stays refused.
-      throw boxdError("REGION_NOT_ALLOWED", `This work's record claims region "${region}", where no machine landed, and the plugin option "regions" allows only ${regionsText(allowed)}; the create would be new placement outside it, so nothing was built or created. Add "${region}" to "regions" and call again.`, {
-        region,
-        allowed,
-      })
-    }
-    let image = imageAt(region)
-    let warm = canWarm && image === warmImage
-    if (!snapshots.some((row) => row.region === region && row.name === image)) {
-      // A warm image is never built here: a work falls back to the version's image and a clone instead.
-      if (warm) {
-        image = versionImage
-        warm = false
+      const region = claim.region
+      if (region !== want) {
+        reserved?.(false)
+        reserved = undefined
       }
+      if (claim.held && region !== where) {
+        // Another call claimed a region first: its machine may have landed there.
+        const there = await adoptAt(machines, { workId: item.workId, region, adopt: item.adopt, ...(shared !== undefined ? { shared, ...(item.size !== undefined ? { size: item.size } : {}) } : {}) }, op)
+        if (there) return await adopted(there)
+      }
+      if (!allowed.includes(region)) {
+        // The pick and the image set are both filtered to the allowlist, so this is a region an earlier call claimed in
+        // the record while it was allowed: finishing that claim is new placement, and it stays refused.
+        throw boxdError("REGION_NOT_ALLOWED", `This work's record claims region "${region}", where no machine landed, and the plugin option "regions" allows only ${regionsText(allowed)}; the create would be new placement outside it, so nothing was built or created. Add "${region}" to "regions" and call again.`, {
+          region,
+          allowed,
+        })
+      }
+      let image = imageAt(region)
+      let warm = canWarm && image === warmImage
       if (!snapshots.some((row) => row.region === region && row.name === image)) {
-        if (options.buildGolden === "never") throw boxdError("GOLDEN_MISSING", `No golden image ${image} in ${region}, and buildGolden is "never".`, { region, size })
-        const built = await context.waiting(() => machines.golden.build({ region, size, base: options.goldenBase, name: image }, { signal: context.signal, until: context.deadline }))
-        if (built === STILL_BUILDING) return { building: { region, size, image } }
+        // A warm image is never built here: a work falls back to the version's image and a clone instead.
+        if (warm) {
+          image = versionImage
+          warm = false
+        }
+        if (!snapshots.some((row) => row.region === region && row.name === image)) {
+          if (options.buildGolden === "never") throw boxdError("GOLDEN_MISSING", `No golden image ${image} in ${region}, and buildGolden is "never".`, { region, size })
+          const built = await context.waiting(() => machines.golden.build({ region, size, base: options.goldenBase, name: image }, { signal: context.signal, until: context.deadline }))
+          if (built === STILL_BUILDING) return { building: { region, size, image } }
+        }
       }
+      const landed = await createAt(
+        machines,
+        {
+          workId: item.workId,
+          region,
+          image,
+          adopt: item.adopt,
+          used,
+          ...(shared !== undefined ? { shared, ...(item.size !== undefined ? { size: item.size } : {}) } : {}),
+          ...(item.labels !== undefined ? { labels: item.labels } : {}),
+          ...(reserved ? { reserved } : {}),
+        },
+        context,
+        op,
+      )
+      if (!landed.created) return await adopted(landed)
+      const record = await recordLanded(machines, item, landed, claim.record, size, op, { image, warm })
+      await recordPhase(machines, item.workId, null, "creating", op)
+      return { target: landed.owned.target, record, created: true, adopted: false, woke: false, machineLabels: landed.info.labels }
+    } catch (error) {
+      // boxd's refusal of the region made no machine: mark the claim refused and place again among the regions left.
+      // A pick that refused before this work had a record created nothing, so the refusal itself is the answer.
+      if (!regionDisabled(error)) throw error
+      if (!(await recordRefusedRegion(machines, item.workId, op))) throw error
+      if (attempt >= REGIONS.length - 1) throw error
+      place = undefined
+    } finally {
+      // A pick that made no create (adopted, still building, refused) stops counting; a create already ended it.
+      reserved?.(false)
     }
-    const landed = await createAt(
-      machines,
-      {
-        workId: item.workId,
-        region,
-        image,
-        adopt: item.adopt,
-        used,
-        ...(shared !== undefined ? { shared, ...(item.size !== undefined ? { size: item.size } : {}) } : {}),
-        ...(item.labels !== undefined ? { labels: item.labels } : {}),
-        ...(reserved ? { reserved } : {}),
-      },
-      context,
-      op,
-    )
-    if (!landed.created) return await adopted(landed)
-    const record = await recordLanded(machines, item, landed, claim.record, size, op, { image, warm })
-    await recordPhase(machines, item.workId, null, "creating", op)
-    return { target: landed.owned.target, record, created: true, adopted: false, woke: false, machineLabels: landed.info.labels }
-  } finally {
-    // A pick that made no create (adopted, still building, refused) stops counting; a create already ended it.
-    reserved?.(false)
   }
 }
 
