@@ -1036,7 +1036,16 @@ describe("selectors and dryRun (§C.4)", () => {
     const busy = await ranWork("running")
     await runs.boxd_submit({ workId: "running", text: "Busy." }, call())
     // The watcher's last look: it saw the finished works go idle, and the busy one busy.
-    const seen = (workId: string, phase: WorkSnapshot["phase"], machineId: string): WorkSnapshot => ({ workId, region: "fra", machineId: machineId as MachineId, size: "2x8", phase, outcome: "completed", saved: "stale" })
+    const seen = (workId: string, phase: WorkSnapshot["phase"], machineId: string): WorkSnapshot => ({
+      workId,
+      region: "fra",
+      machineId: machineId as MachineId,
+      size: "2x8",
+      phase,
+      outcome: "completed",
+      saved: "stale",
+      ...(phase === "idle" || phase === "ready" ? { idleSince: new Date().toISOString() } : {}),
+    })
     snapshot = [seen("running", "busy", busy.id), seen("done-unsaved", "idle", "vm_x"), seen("asleep-unsaved", "idle", asleep.id)]
 
     expect(await selectors.boxd_sleep("idle", call())).toEqual(["done-saved", "done-unsaved", "fresh-ready"])
@@ -1052,6 +1061,50 @@ describe("selectors and dryRun (§C.4)", () => {
     const slept = await runs.boxd_sleep({ select: "finished" }, call({ matched: ["done-unsaved"] }))
     expect(slept).toMatchObject({ state: "done", select: "finished", results: [{ state: "asleep", workId: "done-unsaved" }] })
     expect((await record("done-saved"))!.slept).toBeUndefined()
+  })
+
+  test("finished and idle never select a work the watcher last saw idle before its newest prompt", async () => {
+    const machine = await ranWork("prompted-again")
+    // The watcher's last look: the work was idle after its first run, two minutes before the new prompt.
+    snapshot = [
+      {
+        workId: "prompted-again",
+        region: "fra",
+        machineId: machine.id as MachineId,
+        size: "2x8",
+        phase: "idle",
+        outcome: "completed",
+        saved: "none",
+        idleSince: new Date(Date.now() - 120_000).toISOString(),
+      },
+    ]
+    await runs.boxd_submit({ workId: "prompted-again", text: "One more thing." }, call())
+    expect(await selectors.boxd_sleep("finished", call())).toEqual([])
+    expect(await selectors.boxd_sleep("idle", call())).toEqual([])
+  })
+
+  test("an idle snapshot seeded from the log, with no idleSince, never selects a work prompted since", async () => {
+    const machine = await ranWork("logged-idle")
+    // After a restart the watcher seeds from the last logged event: idle with no observation, so no idleSince.
+    snapshot = [{ workId: "logged-idle", region: "fra", machineId: machine.id as MachineId, size: "2x8", phase: "idle", outcome: "completed", saved: "none" }]
+    await runs.boxd_submit({ workId: "logged-idle", text: "One more thing." }, call())
+    expect(await selectors.boxd_sleep("finished", call())).toEqual([])
+    expect(await selectors.boxd_sleep("idle", call())).toEqual([])
+  })
+
+  test("a prompt recorded with no watcher look is not selected from an index that still says idle", async () => {
+    await ranWork("unwatched")
+    // The last phase event is the previous run's idle; the prompt is recorded after it, before any busy event.
+    await ledger.appendEvent({ at: new Date(Date.now() - 60_000).toISOString(), workId: "unwatched", from: "busy", to: "idle", outcome: "completed" }, op())
+    const current = (await record("unwatched"))!
+    await ledger.update(
+      ["unwatched"],
+      async () => ({ write: [{ ...current, lastSubmit: { at: new Date(Date.now() - 30_000).toISOString(), delivery: "steer" } }], value: undefined }),
+      op(),
+    )
+    snapshot = []
+    expect(await selectors.boxd_sleep("finished", call())).toEqual([])
+    expect(await selectors.boxd_sleep("idle", call())).toEqual([])
   })
 
   test("adopted-idle selects only an adopted orphan that is idle or absent and waits on no person", async () => {
@@ -1130,7 +1183,7 @@ describe("selectors and dryRun (§C.4)", () => {
   test("package E's actions run the same code: automation's sleep is recorded as automation, and drop keeps its guard", async () => {
     const auto = await ranWork("auto")
     await savedWork("auto-saved")
-    snapshot = [{ workId: "auto", region: "fra", machineId: auto.id as MachineId, size: "2x8", phase: "idle", outcome: "completed", saved: "stale" }]
+    snapshot = [{ workId: "auto", region: "fra", machineId: auto.id as MachineId, size: "2x8", phase: "idle", outcome: "completed", saved: "stale", idleSince: new Date().toISOString() }]
     const context = { by: "automation" as const, call: { callId: "automation_1", source: "automation" as const } }
     expect(await actions.match("boxd_sleep", "finished", context)).toEqual(["auto", "auto-saved"])
     expect(await actions.sleep(["auto"], context)).toMatchObject({ state: "done", results: [{ state: "asleep", warning: "UNHARVESTED_SLEEP" }] })
@@ -1203,13 +1256,15 @@ describe("drop never removes unsaved work", () => {
 
   test("a select that matched a work which then moved on: the run's guard refuses it", async () => {
     const machine = await savedWork("mid-change")
-    snapshot = [{ workId: "mid-change", region: "fra", machineId: machine.id as MachineId, size: "2x8", phase: "idle", outcome: "completed", saved: "fresh" }]
+    snapshot = [{ workId: "mid-change", region: "fra", machineId: machine.id as MachineId, size: "2x8", phase: "idle", outcome: "completed", saved: "fresh", idleSince: new Date().toISOString() }]
     const matched = await selectors.boxd_drop("saved-finished", call())
     expect(matched).toEqual(["mid-change"])
     await runs.boxd_submit({ workId: "mid-change", text: "One more thing." }, call())
     expect(await runs.boxd_drop({ select: "saved-finished" }, call({ matched }))).toMatchObject({ results: [{ state: "refused", error: "NOT_SAVED" }] })
     guest.complete(sid("mid-change"))
     await runs.boxd_harvest({ workId: "mid-change" }, call())
+    // The watcher's next look: the new run ended and the work is idle again.
+    snapshot = [{ workId: "mid-change", region: "fra", machineId: machine.id as MachineId, size: "2x8", phase: "idle", outcome: "completed", saved: "fresh", idleSince: new Date().toISOString() }]
     const again = await selectors.boxd_drop("saved-finished", call())
     expect(again).toEqual(["mid-change"])
     guest.sessions.get(sid("mid-change"))!.messages.push({ type: "user", text: "From boxd connect." })
