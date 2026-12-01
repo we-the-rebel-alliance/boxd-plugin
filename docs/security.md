@@ -10,8 +10,8 @@
   machine in the organisation, by digest.
 - With an OTLP collector set in `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`, each daily cost
   event goes to it as one `cost.line` log record: the work's labels, priced machine time, currency and boxd's rates.
-  It carries no payer, machine name or session id: the request id is a digest of the work and day, and the collector
-  stamps the payer. No prompt, reply, file, address or secret is in it. With no endpoint, nothing is sent.
+  It carries no payer, machine name or session id: the request id is a 12-hex digest of the work and day, and the
+  collector stamps the payer. No prompt, reply, file, address or secret is in it. With no endpoint, nothing is sent.
 - `exec` runs exactly the argv you pass on the guest and returns the last 32 KiB of stdout and 8 KiB of stderr.
 
 Nothing else is sent: no transcript is uploaded on a read, no file is copied in unless you name it, and status never

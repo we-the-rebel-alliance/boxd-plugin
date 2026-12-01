@@ -147,7 +147,8 @@ describe("the cost line", () => {
       seconds: { existed: 36_000, running: 21_600, asleep: 3_600 },
       rates: { currency: "EUR", vcpu_hour: 0.039, ram_gib_hour: 0.012, disk_gib_hour: 0.00008 },
     })
-    expect(line.data.request_id).toMatch(/^[0-9a-f]{64}$/)
+    expect(line.data.request_id).toMatch(/^[0-9a-f]{12}$/)
+    expect(line.id).toMatch(/^[0-9a-f]{64}$/)
     expect(line.data).not.toHaveProperty("payer")
     expect(line.data).not.toHaveProperty("host")
     expect(line.data).not.toHaveProperty("session")

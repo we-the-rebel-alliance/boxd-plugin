@@ -140,7 +140,7 @@ export function costLine(record: WorkRecord, event: WorkEvent, rates: Rates): Co
       currency: cost.currency,
       provider: "boxd",
       price_version: cost.ratesSource,
-      request_id: id,
+      request_id: id.slice(0, 12),
       at: event.at,
       day: cost.day,
       ...(labels.feature ? { feature: labels.feature } : {}),
