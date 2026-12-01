@@ -118,13 +118,13 @@ export function telemetryFromEnv(
 }
 
 /**
- * One work's cost event as one `cost.line`: the labels name the app and service, the amount and existed hours give the
- * effective hourly price, and boxd's rates travel beside it, labelled by `ratesSource`. Undefined for an event that is
- * not a cost.
+ * One work's daily cost event as one `cost.line`: the labels name the app and service, the amount and existed hours
+ * give the effective hourly price, and boxd's rates travel beside it, labelled by `ratesSource`. Undefined for an
+ * event that is not a daily cost: the whole-life event at close repeats days the daily lines already carry.
  */
 export function costLine(record: WorkRecord, event: WorkEvent, rates: Rates, payer: string): CostLine | undefined {
   const cost = event.cost
-  if (cost === undefined) return undefined
+  if (cost === undefined || cost.day === "life") return undefined
   const labels = event.labels ?? {}
   const hours = cost.seconds.existed / 3600
   const quantity = rounded(hours)

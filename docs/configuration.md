@@ -33,8 +33,9 @@ Every option is optional. Set them under the plugin entry in `opencode.json`.
 ## Telemetry
 
 The ledger writes each work's daily cost to `events.jsonl`. With an OTLP/HTTP collector set in the environment, each
-cost event is also sent as one `cost.line` log record, so the factory's machine cost sits beside its model spend.
-With no endpoint, nothing is sent.
+daily cost event is also sent as one `cost.line` log record, so the factory's machine cost sits beside its model spend.
+With no endpoint, nothing is sent. The whole-life event a work gets at close stays in the ledger: its days are already
+in the daily lines.
 
 | Variable | Does |
 |---|---|

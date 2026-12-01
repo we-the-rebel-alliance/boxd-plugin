@@ -166,6 +166,12 @@ describe("the cost line", () => {
     expect(line.data.rates).toBeUndefined()
     expect(line.data).toMatchObject({ currency: "EUR", unit_price: 0.042, cost: 0.42 })
   })
+
+  test("sends no line for a whole-life event, whose days the daily lines already carry", () => {
+    const cost = event.cost
+    if (cost === undefined) throw new Error("the fixture has no cost")
+    expect(costLine(record, { ...event, cost: { ...cost, day: "life" } }, PUBLIC_RATES.EUR, "os-user:ana@studio")).toBeUndefined()
+  })
 })
 
 describe("sending", () => {
@@ -209,6 +215,27 @@ describe("sending", () => {
     // The same tick and a restart write no second line: the ledger's day marker is the one source of truth.
     await w.watcher.tick()
     expect(fake.records()).toHaveLength(4)
+  })
+
+  test("sends no life line when a work closes after its daily lines", async () => {
+    const fake = await collector()
+    world = await startWorld({
+      telemetry: new OtlpCostTelemetry({ endpoint: fake.url, payer: "os-user:ana@studio" }),
+    })
+    const w = world
+    w.clock.now = new Date(2026, 10, 16, 23, 0, 0)
+    await w.work("closing")
+    await w.watcher.tick()
+    w.clock.now = new Date(2026, 10, 17, 0, 1, 0)
+    await w.watcher.tick()
+    expect(fake.records()).toHaveLength(1)
+
+    w.clock.now = new Date(2026, 10, 17, 10, 0, 0)
+    await w.ledger.appendEvent({ at: w.clock.now.toISOString(), workId: "closing", from: "idle", to: "closed" }, w.context("drop", "boxd_drop"))
+    await w.watcher.tick()
+    const events = await w.ledger.eventsSince(0, w.context("read"))
+    expect(events.events.filter((item) => item.cost?.day === "life")).toHaveLength(1)
+    expect(fake.records()).toHaveLength(1)
   })
 
   test("sends nothing when the environment names no endpoint, though the ledger still writes its cost event", async () => {
