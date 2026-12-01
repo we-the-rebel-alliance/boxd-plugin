@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 (2026-12-01)
 
 - `boxd_status` takes `by`, one of `product`, `role`, `feature` or `task`, and an optional `where` (for example
   `{ role: "lane" }`), and answers `groups`: for each label value, its `awake`, `busy`, `asleep` and `open` works, its
