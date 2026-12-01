@@ -189,7 +189,7 @@ export type Usage =
  * `BOXD_FAILED` and is never read as missing (F4). Even `missing` is a fact about one region at one moment: "gone"
  * belongs to drop's two-check rule.
  */
-export type BoxdFailureKind = "missing" | "elsewhere" | "limit" | "agent-silent" | "quota" | "auth" | "size-on-restore" | "unknown"
+export type BoxdFailureKind = "missing" | "elsewhere" | "limit" | "agent-silent" | "quota" | "auth" | "size-on-restore" | "region-disabled" | "unknown"
 
 // ── The runner ────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -419,6 +419,12 @@ export interface CreateRegistry {
 export interface BoxdPort {
   /** Refuses the in-VM CLI with `BOXD_MISSING`; one flight per binary (F9). */
   assertLaptopCli(context: OpContext): Promise<void>
+  /**
+   * The regions boxd has answered are not enabled for this organisation: a create or a get there is refused
+   * `REGION_DISABLED`, and no machine of this organisation can be in one. Learnt from those refusals, for the life of
+   * this process: a region enabled later is used after OpenCode restarts.
+   */
+  notEnabled(): ReadonlySet<Region>
   /** One call for every machine in every region. `maxAgeMs: 0` takes a fresh one; concurrent readers share a flight. */
   list(options: { readonly maxAgeMs: number }, context: OpContext): Promise<Listing>
   /**

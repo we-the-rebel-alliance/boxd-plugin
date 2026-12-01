@@ -15,7 +15,7 @@ const none = new Set<Region>()
 const usedBy = (rows: readonly RegionLimit[], since = 0): InUse => ({ counts: { fra: rows[0]!.inUse, nyc: rows[1]!.inUse }, since })
 const ALL: readonly Region[] = ["fra", "nyc"]
 const pick = (input: Partial<Parameters<typeof pickRegion>[0]> & { limits: RegionLimit[] }) =>
-  pickRegion({ choice: "auto", keepFree: { fra: 0, nyc: 0 }, inFlight: new InFlight(), withImage: none, used: usedBy(input.limits), allowed: ALL, ...input })
+  pickRegion({ choice: "auto", keepFree: { fra: 0, nyc: 0 }, inFlight: new InFlight(), withImage: none, used: usedBy(input.limits), allowed: ALL, notEnabled: none, ...input })
 
 function refusal(run: () => unknown): BoxdError {
   try {
@@ -183,5 +183,42 @@ describe("the regions allowlist", () => {
     expect(error.what).toContain("This work is rebuilt in nyc")
     expect(error.what).toContain("free a machine there with boxd_drop or boxd_reassign")
     expect(error.what).not.toContain('pass region: "fra"')
+  })
+})
+
+describe("a region the organisation has not enabled (boxd-plugin#71)", () => {
+  test("auto passes over it, even when it has the most free machines", () => {
+    expect(pick({ limits: limits([300, 290], [300, 100]), notEnabled: new Set<Region>(["nyc"]) })).toBe("fra")
+    // With the better region ruled out, its free machines are not a row either.
+    const error = refusal(() => pick({ limits: limits([2, 2], [300, 0]), notEnabled: new Set<Region>(["nyc"]) }))
+    expect(error.code).toBe("MACHINE_LIMIT")
+    expect(error.details.limit).toEqual([{ region: "fra", limit: 2, inUse: 2, free: 0 }])
+    expect(error.what).toContain("boxd says the organisation has not enabled \"nyc\"")
+    expect(error.what).not.toContain('pass region: "nyc"')
+  })
+
+  test("a named region that is not enabled is refused REGION_DISABLED, before the allowlist or any create", () => {
+    const error = refusal(() => pick({ choice: "nyc", limits: limits([300, 0], [300, 100]), notEnabled: new Set<Region>(["nyc"]) }))
+    expect(error.code).toBe("REGION_DISABLED")
+    expect(error.details).toMatchObject({ region: "nyc", regions: ["nyc"] })
+    expect(error.what).toContain('region "nyc"')
+    expect(error.what).toContain("boxd manage regions request nyc")
+    expect(error.next).toContain("boxd manage regions request")
+  })
+
+  test("every allowed region ruled out answers REGION_DISABLED rather than MACHINE_LIMIT", () => {
+    const error = refusal(() => pick({ limits: limits([300, 0], [300, 0]), allowed: ["nyc"], notEnabled: new Set<Region>(["nyc"]) }))
+    expect(error.code).toBe("REGION_DISABLED")
+    expect(error.details.regions).toEqual(["nyc"])
+    expect(error.next).toContain("boxd manage regions request")
+  })
+
+  test("a create refused for the limit carries no row or suggestion for a ruled-out region", () => {
+    const rows = limits([300, 300], [300, 10])
+    const error = limitAtCreate(boxdError("MACHINE_LIMIT", "your org has reached its machine limit"), "fra", rows, usedBy(rows), new InFlight(), ALL, new Set<Region>(["nyc"]))
+    expect(error.code).toBe("MACHINE_LIMIT")
+    expect(error.details.limit).toEqual([{ region: "fra", limit: 300, inUse: 300, free: 0 }])
+    expect(error.what).not.toContain('pass region: "nyc"')
+    expect(error.what).toContain("boxd says the organisation has not enabled \"nyc\"")
   })
 })

@@ -39,7 +39,8 @@ export function machineCounts(listing: Listing, ledgerId: string, pending: reado
   )
   let pendingCreates = 0
   for (const record of pending) {
-    if (record.state !== "open" || record.pendingCreate === undefined || record.region === null) continue
+    // A create boxd refused as a region the organisation has not enabled made no machine, so it counts as none.
+    if (record.state !== "open" || record.pendingCreate === undefined || record.region === null || record.pendingCreate.refused !== undefined) continue
     const key = `${record.region}/${record.machine}`
     // A create that landed after the listing was taken is counted once, and one that landed before it is already listed.
     if (!shown.has(key)) pendingCreates += 1

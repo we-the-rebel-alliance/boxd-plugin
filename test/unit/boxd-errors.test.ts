@@ -18,6 +18,8 @@ const FIXTURES = {
   clapConflict: "error: the argument '--vcpu <VCPU>' cannot be used with '--from-snapshot <FROM_SNAPSHOT>'\n",
   limit: "error: your org has reached its machine limit (2 machines in fra). Ask for more with `boxd manage machine-limit request --max-vms <n>`.\n",
   quota: "error: 8 vCPU exceeds your org's size quota (4 vCPU)\n",
+  // boxd-plugin#71: the answer an org that has not enabled a region gets, from a create or a get.
+  regionDisabled: "error: region nyc is not enabled for this org. Ask for it with `boxd manage regions request nyc`\n",
 } as const
 
 describe("classify", () => {
@@ -53,6 +55,14 @@ describe("classify", () => {
     expect(classify(FIXTURES.limit).kind).toBe("limit")
     expect(classify(FIXTURES.quota).kind).toBe("quota")
   })
+
+  test("a region the organisation has not enabled names that region, whatever was asked", () => {
+    expect(classify(FIXTURES.regionDisabled)).toEqual({ kind: "region-disabled", region: "nyc" })
+    // The region asked fills in when the words do not name a known one.
+    expect(classify("error: region \"ams\" is not enabled for this org", { region: "fra" })).toEqual({ kind: "region-disabled", region: "fra" })
+    // A create asks by name, so its answer reads the same way.
+    expect(classify(FIXTURES.regionDisabled, { machine: "oc-review-api", region: "nyc" }).kind).toBe("region-disabled")
+  })
 })
 
 describe("failure", () => {
@@ -68,6 +78,10 @@ describe("failure", () => {
     expect(of(FIXTURES.limit)).toEqual(["MACHINE_LIMIT", "limit", undefined])
     expect(of(FIXTURES.quota)).toEqual(["SIZE_UNAVAILABLE", "quota", undefined])
     expect(of(FIXTURES.unknownFlag)).toEqual(["BOXD_FAILED", "unknown", undefined])
+    expect(of(FIXTURES.regionDisabled)).toEqual(["REGION_DISABLED", "region-disabled", "nyc"])
+    expect(failure("boxd machine get", FIXTURES.regionDisabled, { machine: "oc-review-api", region: "nyc" }).what).toBe(
+      "boxd says region nyc is not enabled for this organisation, so nothing was made or found there (error: region nyc is not enabled for this org. Ask for it with `boxd manage regions request nyc`).",
+    )
   })
 
   test("the CLI's words reach the message as one redacted line", () => {

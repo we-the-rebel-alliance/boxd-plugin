@@ -9,7 +9,7 @@ Every option is optional. Set them under the plugin entry in `opencode.json`.
 | `allowUntestedHost` | boolean | `false` | Start outside the tested OpenCode range. |
 | `allowedRoots` | array | `[]` | Absolute folders here, besides the project, that work files may read or write. |
 | `regions` | array | `["fra","nyc"]` | The regions a new work's machine or a golden image may be placed in. |
-| `region` | `auto` \| `fra` \| `nyc` | `"auto"` | Where a new work goes within regions; auto picks the region with the most free machines. |
+| `region` | `auto` \| `fra` \| `nyc` | `"auto"` | Where a new work goes within regions; auto picks the region with the most free machines among the ones the organisation has enabled. |
 | `keepFree` | object | `{"fra":0,"nyc":0}` | Machines auto leaves free in each region for the organisation's CI pool. |
 | `keep` | array | `[]` | Label selectors ("key=value", or a bare key) for machines owned elsewhere: a match is kept, never an orphan. |
 | `size` | `1x4` \| `2x8` \| `4x16` \| `8x32` | `"2x8"` | A new work's machine size, vCPU x GiB. |

@@ -349,6 +349,17 @@ describe("the CLI itself", () => {
     expect([error?.code, error?.details.kind]).toEqual(["BOXD_FAILED", "unknown"])
   })
 
+  test("a region the organisation has not enabled is REGION_DISABLED, the port rules it out, and an all-region list still answers", async () => {
+    fake.update((state) => { state.disabledRegions = ["nyc"] })
+    fake.machine({ name: "oc-a", region: "fra" })
+    expect(boxd.notEnabled()).toEqual(new Set())
+    const error = await fail(boxd.get("nyc", "oc-a", context()))
+    expect([error?.code, error?.details.kind, error?.details.region]).toEqual(["REGION_DISABLED", "region-disabled", "nyc"])
+    expect(boxd.notEnabled()).toEqual(new Set(["nyc"]))
+    // A listing asks every region at once, and that answer is still whole.
+    expect((await boxd.list({ maxAgeMs: 0 }, context())).machines.map((row) => row.region)).toEqual(["fra"])
+  })
+
   test("every child carries its call's tag: nothing bypasses the runner", async () => {
     const machine = fake.machine({ name: "oc-a", region: "fra" })
     await boxd.list({ maxAgeMs: 0 }, context("call_one"))

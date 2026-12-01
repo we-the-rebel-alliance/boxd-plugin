@@ -213,8 +213,12 @@ export interface WorkRecord {
   readonly gitState?: GitState
   readonly files?: { readonly in: readonly MovedFile[]; readonly out: readonly MovedFile[] }
   readonly slept?: { readonly at: string; readonly by: SleptBy }
-  /** Set before the create; cleared once the machine and its id are recorded. */
-  readonly pendingCreate?: { readonly at: string; readonly image: string }
+  /**
+   * Set before the create; cleared once the machine and its id are recorded. `refused` says boxd made no machine: the
+   * organisation has not enabled the record's region, so a later ensure may place the work elsewhere and a drop never
+   * asks boxd for a machine there.
+   */
+  readonly pendingCreate?: { readonly at: string; readonly image: string; readonly refused?: { readonly at: string; readonly why: "region-not-enabled" } }
   /** Set by `boxd_reassign` before the rename; the next `ensure` for either id finishes it. */
   readonly pendingRename?: { readonly from: string; readonly machineId: MachineId; readonly at: string }
   /** Set when `boxd_ensure({ select: "orphans" })` adopted a machine that no record owned. */

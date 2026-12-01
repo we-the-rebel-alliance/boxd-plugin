@@ -103,6 +103,8 @@ export function createBoxdCli(options: BoxdCliOptions): BoxdPort {
   let listing: Listing | undefined
   let limits: { readonly at: number; readonly value: MachineLimit } | undefined
   let snapshots: { readonly at: number; readonly value: readonly SnapshotRow[] } | undefined
+  /** Regions boxd has refused as not enabled for this organisation: the fleet never places or looks for a machine there. */
+  const notEnabled = new Set<Region>()
 
   /** One CLI call: the flavour check first, then the child in its pool, then the stderr table on a failure. */
   async function cli(args: readonly string[], context: OpContext, timeoutMs: number, asked: Asked = {}, guard?: () => void, front = false, stdin?: string): Promise<SpawnResult> {
@@ -119,7 +121,12 @@ export function createBoxdCli(options: BoxdCliOptions): BoxdPort {
       }
       throw error
     }
-    if (result.code !== 0) throw failure(command, `${result.stderr}\n${result.stdout}`, asked)
+    if (result.code !== 0) {
+      const error = failure(command, `${result.stderr}\n${result.stdout}`, asked)
+      // The refusal is a fact about the organisation, not the call: every later pick and lookup passes the region over.
+      if (error.code === "REGION_DISABLED" && typeof error.details.region === "string") notEnabled.add(error.details.region as Region)
+      throw error
+    }
     return result
   }
 
@@ -255,6 +262,8 @@ export function createBoxdCli(options: BoxdCliOptions): BoxdPort {
 
   return {
     assertLaptopCli: (context) => assertLaptopCli(bin, runner, context),
+
+    notEnabled: () => new Set(notEnabled),
 
     list,
 

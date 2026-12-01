@@ -146,7 +146,7 @@ export function createGolden(services: FleetServices, settings: { readonly bound
   /** A failure of one step, as the build's own refusal, unless it already says what to do. */
   function stepFailed(step: string, error: unknown): unknown {
     if (!(error instanceof BoxdError)) return error
-    if (["CANCELLED", "GOLDEN_HAS_CREDENTIAL", "GOLDEN_HAS_SLOT", "GOLDEN_BUILD_FAILED", "GOLDEN_MISSING", "MACHINE_LIMIT", "SIZE_UNAVAILABLE", "BOXD_MISSING", "PATH_REFUSED", "NAME_INVALID"].includes(error.code)) return error
+    if (["CANCELLED", "GOLDEN_HAS_CREDENTIAL", "GOLDEN_HAS_SLOT", "GOLDEN_BUILD_FAILED", "GOLDEN_MISSING", "MACHINE_LIMIT", "SIZE_UNAVAILABLE", "REGION_DISABLED", "BOXD_MISSING", "PATH_REFUSED", "NAME_INVALID"].includes(error.code)) return error
     return boxdError("GOLDEN_BUILD_FAILED", `The golden build failed at "${step}": ${error.what}`, { step })
   }
 

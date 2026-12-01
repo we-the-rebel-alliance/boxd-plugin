@@ -111,7 +111,7 @@
             "nyc"
           ],
           "default": "auto",
-          "description": "Where a new work goes within regions; auto picks the region with the most free machines."
+          "description": "Where a new work goes within regions; auto picks the region with the most free machines among the ones the organisation has enabled."
         },
         "keepFree": {
           "type": "object",

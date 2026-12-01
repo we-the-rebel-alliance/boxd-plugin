@@ -180,6 +180,7 @@ async function rebuild(
             used,
             withImage: new Set(REGIONS.filter((where) => allowed.includes(where) && snapshots.some((row) => row.region === where && row.name === current))),
             allowed,
+            notEnabled: boxd.notEnabled(),
           })
   // The recorded image only while it is this laptop's OpenCode's: the transcript must import into the same version.
   const recorded = record.image.opencode === hostVersion && snapshots.some((row) => row.region === want && row.name === record.image.name)

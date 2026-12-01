@@ -71,6 +71,11 @@ export const CODES = {
     message: "A new machine or golden image would be placed in a region the plugin option \"regions\" does not allow.",
     next: 'Pass region: "<an allowed region>" ("fra" or "nyc" by default; the message lists the ones this project allows, and /boxd-status shows them), or add this region to "regions" and restart OpenCode.',
   },
+  REGION_DISABLED: {
+    state: "refused",
+    message: "The organisation has not enabled this boxd region, so no machine is made or found there.",
+    next: "Ask the organisation's owner to enable it with `boxd manage regions request <region>`, or place the work in another region with region: \"<other region>\"; the message names the regions that are left.",
+  },
   SIZE_UNAVAILABLE: { state: "refused", message: "The organisation's quota does not allow this size.", next: "Pick a smaller size." },
 
   // Golden images.
@@ -344,6 +349,9 @@ export const boxdError = (code: Code, message?: string, details?: ErrorDetails) 
 
 /** The state a code's result carries; a code that is never a tool's answer reads as `failed`. */
 export const errorState = (code: Code): ErrorState => CODES[code].state ?? "failed"
+
+/** True for a `BoxdError` with this code, narrowing the type: a caller that reacts to one code reads it in one place. */
+export const isBoxdError = (error: unknown, code: Code): error is BoxdError => error instanceof BoxdError && error.code === code
 
 /** True for a string that is a code in the one table: only these reach a notice (design §3.13, L-f). */
 export const isCode = (value: unknown): value is Code => typeof value === "string" && Object.hasOwn(CODES, value)

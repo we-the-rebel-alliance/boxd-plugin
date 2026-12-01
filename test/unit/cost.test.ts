@@ -474,6 +474,10 @@ describe("the budget (§C.5)", () => {
       code: "BUDGET_REACHED",
       details: { scope: "orgMachines", inUse: 1, cap: 1 },
     })
+
+    // A claim boxd refused as a region the organisation has not enabled made no machine, so it adds none.
+    const refused = record("refused", { machineId: null, pendingCreate: { at: T0.toISOString(), image: "oc-golden-2.4.4-4x16", refused: { at: T0.toISOString(), why: "region-not-enabled" } } })
+    expect(machineCounts({ takenAt: Date.now(), fresh: true, machines: [] }, LEDGER_ID, [refused])).toEqual({ ledger: 0, org: 0 })
   })
 
   test("a machine budget shows its figures without reading usage, and a wake is not refused by a machine cap", async () => {
