@@ -11,6 +11,7 @@
 | Fleet | `src/fleet/` | the status read, the machine runs and the session runs |
 | Watch | `src/watch.ts` | one sweep of the fleet, the event log's tail and the notices |
 | Cost | `src/cost/` | boxd's rates, today's usage and the cleanup suggestions |
+| Telemetry | `src/telemetry/` | each cost event as a `cost.line` over OTLP/HTTP when a collector is set |
 | Status | `src/status.ts` | the `/boxd` report and the works list snapshot |
 
 Every method is declared in `package.json` `capabilities.methods` and written once in `src/handlers/`. The contract's

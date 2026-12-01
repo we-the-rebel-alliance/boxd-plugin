@@ -36,6 +36,7 @@ import { TIMEOUTS } from "./ports.js"
 import { reasonOf } from "./redact.js"
 import { createRegistry, type Registry } from "./registry/index.js"
 import type { CoreServices, Dispose } from "./services.js"
+import type { CostTelemetry } from "./telemetry/otlp.js"
 
 /** The sweep's interval, and the local tick's. */
 export const WATCH_INTERVAL_MS = 60_000
@@ -74,6 +75,8 @@ export interface WatchOptions {
   readonly intervalMs?: number
   /** The rates a cost event prices its figures at; boxd's public EUR rates when absent. */
   readonly rates?: () => Rates
+  /** The collector each cost event's `cost.line` goes to; absent, cost events stay only in the ledger. */
+  readonly telemetry?: CostTelemetry
   /** Called once after a tick that appended or tailed at least one event: the plugin nudges the works source with the contract's `changed`. */
   readonly changed?: () => void | Promise<void>
 }
@@ -337,13 +340,21 @@ export function createWatch(core: CoreServices, options: WatchOptions = {}): Wat
     return localDay(before)
   }
 
-  /** Appends one cost event, once for its day or life: 1 when it was written, 0 when not. Never throws. */
-  async function appendCost(record: WorkRecord, cost: WorkEventCost, op: OpContext, at = now().toISOString()): Promise<number> {
+  /** Appends one cost event, once for its day or life: 1 when it was written, 0 when not. Sends its `cost.line`, if a collector is set. Never throws. */
+  async function appendCost(record: WorkRecord, cost: WorkEventCost, rate: Rates, op: OpContext, at = now().toISOString()): Promise<number> {
     const phase = record.state === "closed" ? "closed" : (logged.get(record.workId)?.phase ?? record.hours?.phase ?? phaseNow(record))
     const labels = record.labels && Object.keys(record.labels).length > 0 ? { labels: record.labels } : {}
     try {
       const line = await core.ledger.appendEventOnce({ at, workId: record.workId, from: phase, to: phase, cost, ...labels }, cost.day === "life" ? "life" : "day", cost.day, op)
-      return line === undefined ? 0 : 1
+      if (line === undefined) return 0
+      if (options.telemetry !== undefined) {
+        try {
+          await options.telemetry.send(record, line, rate, op.signal)
+        } catch (error) {
+          if (!abort.signal.aborted) core.report("telemetry", `The cost line for ${record.workId} was not sent: ${reasonOf(error)}.`)
+        }
+      }
+      return 1
     } catch (error) {
       if (!abort.signal.aborted) core.report("watch", `The watcher could not write ${record.workId}'s cost event: ${reasonOf(error)}.`)
       return 0
@@ -369,7 +380,7 @@ export function createWatch(core: CoreServices, options: WatchOptions = {}): Wat
         for (const day of days
           .filter((entry) => entry.day < today && entry.day >= created && (record.costDay === undefined || entry.day > record.costDay))
           .sort((a, b) => a.day.localeCompare(b.day))) {
-          wrote += await appendCost(record, day, op)
+          wrote += await appendCost(record, day, rate, op)
         }
         continue
       }
@@ -379,7 +390,7 @@ export function createWatch(core: CoreServices, options: WatchOptions = {}): Wat
       const day = dayBefore(at)
       if (record.costDay !== undefined && day <= record.costDay) continue
       const seconds: CostSeconds = { existed: 0, running: 0, asleep: 0 }
-      wrote += await appendCost(record, { day, seconds, amount: 0, currency: rate.currency, ratesSource: rate.source }, op)
+      wrote += await appendCost(record, { day, seconds, amount: 0, currency: rate.currency, ratesSource: rate.source }, rate, op)
     }
     for (const record of closed) {
       if (record.costLife) continue
@@ -392,7 +403,7 @@ export function createWatch(core: CoreServices, options: WatchOptions = {}): Wat
         currency: hours.currency ?? rate.currency,
         ratesSource: hours.ratesSource ?? rate.source,
       }
-      wrote += await appendCost(record, cost, op, record.closed?.at ?? at.toISOString())
+      wrote += await appendCost(record, cost, rate, op, record.closed?.at ?? at.toISOString())
     }
     return wrote
   }
