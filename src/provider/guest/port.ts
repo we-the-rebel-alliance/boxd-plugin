@@ -35,6 +35,7 @@ import {
   readGit,
   readHealth,
   readImport,
+  readLegacy,
   readPhase,
   readPrompt,
   readRead,
@@ -203,5 +204,6 @@ export function createGuestPort(options: GuestPortOptions): GuestPort {
     release: (target, input, context) => change("release", target, { slot: input.slot }, context, TIMEOUTS.helperChange, readRelease),
     stop: (target, input, context) => change("stop", target, { slot: input.slot }, context, TIMEOUTS.helperChange, readStop),
     scrub: (target, context) => change("scrub", target, {}, context, TIMEOUTS.helperChange, readScrub),
+    legacy: (target, input, context) => change("legacy", target, { step: input.step }, context, TIMEOUTS.helperChange, readLegacy),
   }
 }
