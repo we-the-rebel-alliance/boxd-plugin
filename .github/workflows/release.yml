@@ -75,7 +75,9 @@ jobs:
           mkdir -p release
           npx plugin-kit check --json > release/conformance.json
           npm pack --pack-destination release
-          sha256sum release/*.tgz release/conformance.json > release/SHA256SUMS
+          (cd release && sha256sum ./*.tgz ./conformance.json > SHA256SUMS)
+      - name: Check the files against SHA256SUMS
+        run: (cd release && sha256sum -c SHA256SUMS)
       - name: Create the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
