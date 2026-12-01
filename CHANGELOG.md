@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 (2026-12-01)
 
 - The selectors no longer trust the watcher's cached idle once a newer prompt is in the record: `boxd_sleep` with
   `select: "finished"` or `"idle"` leaves a busy work running until the watcher reads the guest again.
@@ -31,6 +31,8 @@
   slot works, so the slots add up to the machine.
 - A work prompted while the watcher swept no longer stays `ready` in `boxd_status` and the works list: the sweep dates
   what it took from the ledger to when it read the ledger, so the prompt is newer and the next read finds the work busy.
+- A work-change notice waits while its coordinator session is running, and takes the newest change of each work when it
+  is posted. A notice read after a long run then names the phase current then, not the one it had before the run.
 
 ## 0.1.0 (2026-11-28)
 

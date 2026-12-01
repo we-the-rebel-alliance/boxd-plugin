@@ -55,7 +55,7 @@ OpenCode `>=2.4.1 <2.5.0`, the boxd CLI signed in on the `PATH`, and a model key
 
 ```sh
 boxd auth login
-opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.1.0
+opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.1.1
 opencode reload
 ```
 

@@ -13,6 +13,9 @@
  * - **How often:** changes are coalesced per target, a target gets at most one notice per 60 s, and one notice names at
  *   most 20 works, then "and N more", and points at `boxd_status({ since })`. A queued item keeps the anchor of the
  *   first unseen change for `since` and the newest sequence the notice covers, so the cursor can advance past both.
+ * - **Only to an idle target:** a notice waits while the target session runs, so a message read after a long run names
+ *   the phase current then, not the one it had when the run began. The held changes keep their first unseen anchor and
+ *   the newest phase per work until the target is idle.
  * - **What they say:** only the plugin's own words. Work ids (checked against the work-id pattern), phases and
  *   outcomes from their fixed sets, codes from the §5 table (anything else is `RUN_FAILED`), and a cursor. Never
  *   `lastText` or any other guest text, because a notice lands in the coordinator's context.
@@ -112,13 +115,38 @@ export function isNotFound(error: unknown): boolean {
 
 /** What the host says about a session: present (and a root, not archived), gone for good, or unknown for now. */
 export type GoneCause = "deleted" | "archived" | "reparented"
-export type TargetCheck = { readonly state: "ok" } | { readonly state: "gone"; readonly why: string; readonly cause: GoneCause } | { readonly state: "unknown" }
+export type TargetCheck =
+  | { readonly state: "ok"; readonly running: boolean }
+  | { readonly state: "gone"; readonly why: string; readonly cause: GoneCause }
+  | { readonly state: "unknown" }
 
 const GONE: Readonly<Record<GoneCause, string>> = { deleted: "the session is gone", archived: "the session is archived", reparented: "the session now has a parent" }
 const gone = (cause: GoneCause): TargetCheck => ({ state: "gone", why: GONE[cause], cause })
 
+/** A host time as epoch milliseconds: the API may hand a number, a Date, an ISO string or an Effect DateTime. */
+const instantOf = (value: unknown): number | undefined => {
+  if (typeof value === "number" && Number.isFinite(value)) return value
+  if (value instanceof Date) return value.getTime()
+  if (typeof value === "string") {
+    const parsed = Date.parse(value)
+    return Number.isNaN(parsed) ? undefined : parsed
+  }
+  if (value && typeof value === "object" && "epochMilliseconds" in value) {
+    const epoch = (value as { readonly epochMilliseconds?: unknown }).epochMilliseconds
+    return typeof epoch === "number" && Number.isFinite(epoch) ? epoch : undefined
+  }
+  return undefined
+}
+
+/** True while the session's most recent execution has started and its last one has not ended after it. */
+const runningNow = (time: { readonly busy?: unknown; readonly idle?: unknown } | undefined): boolean => {
+  const busy = instantOf(time?.busy)
+  const idle = instantOf(time?.idle)
+  return busy !== undefined && (idle === undefined || busy > idle)
+}
+
 export async function checkTarget(sessions: Pick<SessionAccess, "get">, target: string): Promise<TargetCheck> {
-  let info: { readonly parentID?: unknown; readonly time?: { readonly archived?: unknown } } | undefined
+  let info: { readonly parentID?: unknown; readonly time?: { readonly archived?: unknown; readonly busy?: unknown; readonly idle?: unknown } } | undefined
   try {
     info = (await sessions.get({ sessionID: target } as never)) as typeof info
   } catch (error) {
@@ -127,7 +155,7 @@ export async function checkTarget(sessions: Pick<SessionAccess, "get">, target: 
   if (!info) return gone("deleted")
   if (info.time?.archived !== undefined && info.time.archived !== null) return gone("archived")
   if (typeof info.parentID === "string" && info.parentID !== "") return gone("reparented")
-  return { state: "ok" }
+  return { state: "ok", running: runningNow(info.time) }
 }
 
 export class NoticeQueue {
@@ -246,8 +274,9 @@ export class NoticeQueue {
     this.lastSent.set(target, this.deps.now().getTime())
     const check = await checkTarget(this.deps.sessions, target)
     if (check.state === "gone") return this.drop(target, check.why, check.cause)
-    if (check.state === "unknown") {
-      // The host did not say: keep the unseen changes (newer ones win) and try again at the next minute.
+    if (check.state === "unknown" || check.running) {
+      // The host did not say, or the session is running: keep the unseen changes (newer ones win) and try at the next
+      // minute. A notice read after a long run then names the phase current when it is read, not the one before it.
       const later = this.pending.get(target) ?? new Map<string, Pending>()
       for (const [workId, item] of unseen) if (!later.has(workId)) later.set(workId, item)
       this.pending.set(target, later)
