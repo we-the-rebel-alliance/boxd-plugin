@@ -1,9 +1,12 @@
 # Changelog
 
-## 0.1.1 (2026-12-01)
+## Unreleased
 
 - The selectors no longer trust the watcher's cached idle once a newer prompt is in the record: `boxd_sleep` with
   `select: "finished"` or `"idle"` leaves a busy work running until the watcher reads the guest again.
+
+## 0.1.1 (2026-12-01)
+
 - `boxd_status` takes `by`, one of `product`, `role`, `feature` or `task`, and an optional `where` (for example
   `{ role: "lane" }`), and answers `groups`: for each label value, its `awake`, `busy`, `asleep` and `open` works, its
   estimated cost per hour in `perHour` and today's running machine-hours in `hours`; works without the label are
