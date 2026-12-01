@@ -26,9 +26,11 @@ import { createLedger } from "./ledger/index.js"
 import { manifest, VERSION } from "./manifest.js"
 import { parseOptions } from "./options.js"
 import { createProvider, type ProviderOptions } from "./provider/index.js"
+import { reasonOf } from "./redact.js"
 import { stopAll, type CoreServices, type CostServices, type Dispose, type FleetServices, type HostServices } from "./services.js"
 import { readSkills, registerSkills } from "./skills.js"
 import { readReport, registerStatusCommand } from "./status.js"
+import { telemetryFromEnv } from "./telemetry/otlp.js"
 import { createWatch } from "./watch.js"
 
 /** Internal seam: the host tests point the plugin at a fake boxd CLI, their own ledger root and their own skills. */
@@ -75,9 +77,17 @@ export function createBoxdPlugin(seam: BoxdSeam = {}) {
       // Every phase change prices its interval at the rates current then: the cost service answers once it is built.
       let currentRates = () => PUBLIC_RATES.EUR
       const core: CoreServices = { ...hostServices, ...provider, ledger: createLedger({ ...hostServices, ...provider, rates: () => currentRates() }) }
+      // The collector is the environment's, in OpenTelemetry's own names; no endpoint means cost events stay local.
+      let telemetry: ReturnType<typeof telemetryFromEnv>
+      try {
+        telemetry = telemetryFromEnv(process.env)
+      } catch (error) {
+        telemetry = undefined
+        report("telemetry", `The OTLP cost line is off: ${reasonOf(error)}`)
+      }
       // The watcher starts before the one registration exists, so its nudge is wired to the bus just after it.
       let nudge: (() => Promise<void>) | undefined
-      const watcher = createWatch(core, { changed: () => nudge?.(), rates: () => currentRates() })
+      const watcher = createWatch(core, { changed: () => nudge?.(), rates: () => currentRates(), ...(telemetry === undefined ? {} : { telemetry }) })
       const costService = createCost({ ...core, watch: watcher.watch })
       currentRates = internalsOf(costService).rates
       const fleet: FleetServices = { ...core, watch: watcher.watch, cost: costService }

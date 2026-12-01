@@ -8,6 +8,12 @@
   region out for the process, and the work is placed among the allowed regions that are left in the same call. A work
   whose create was refused there is placed in another region by its next `boxd_ensure`, or closed by `boxd_drop` with
   `confirmGone`, without asking boxd for a machine in that region (boxd-plugin#71).
+- With an OTLP/HTTP collector set in `OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`), each
+  work's daily cost event is also sent as one `cost.line` log record: the work's `product` and `role` labels are its
+  app and service, boxd's rates are its unit prices, and `ratesSource` is the price version. The line carries no payer,
+  machine name or session id. With no endpoint, nothing is sent. A refused collector leaves the ledger's event in
+  place, reports the failure in status, and the watcher sends the same line again on its next tick until the collector
+  accepts it.
 
 ## 0.1.1 (2026-12-01)
 

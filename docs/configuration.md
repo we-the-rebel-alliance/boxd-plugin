@@ -30,6 +30,30 @@ Every option is optional. Set them under the plugin entry in `opencode.json`.
 | `budget` | object | — | Machine cost per day, machine-hours and machine caps, warned about or refused at: daily in the organisation's billing currency, machine-hours this ledger's works may run per local day, machines this ledger may hold, the organisation's machine count, and caps by work label. |
 <!-- /generated:configuration -->
 
+## Telemetry
+
+The ledger writes each work's daily cost to `events.jsonl`. With an OTLP/HTTP collector set in the environment, each
+daily cost event is also sent as one `cost.line` log record, so the factory's machine cost sits beside its model spend.
+With no endpoint, nothing is sent. The whole-life event a work gets at close stays in the ledger: its days are already
+in the daily lines.
+
+| Variable | Does |
+|---|---|
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | The collector's base URL; `/v1/logs` is added. |
+| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | The collector's logs URL, used as given. It takes precedence. |
+| `OTEL_EXPORTER_OTLP_HEADERS` | Headers every request carries, as comma-separated `key=value` pairs with percent-encoded values. |
+
+Each line carries the work's `product` label as its app and its `role` label as its service, or `boxd` and `works`
+when a work carries neither. The meter is `machine.hours`, the quantity is the hours the machine existed in that local
+day, and the amount is the ledger's estimate in its currency. boxd's rates travel beside the line, and `ratesSource`
+(`usage` or `public`) is the price version. The line also names the day and the work's `feature` and `task` labels, and
+its request id is a 12-hex digest of the work and day. It carries no payer, machine name or session id: the collector
+stamps the payer from its own token.
+
+A collector that refuses or cannot be reached leaves the cost event in the ledger and shows the failure in status under
+`telemetry`; the watcher sends the same line again on its next tick until the collector accepts it. Set the variables
+in the environment that starts OpenCode, such as `boxd env set`, not in `opencode.json`.
+
 ## Work secrets
 
 `workSecrets` gives each new work its own secret, such as a capped model key. Each entry is `{ name, mint, revoke? }`:

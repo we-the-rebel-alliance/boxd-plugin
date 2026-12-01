@@ -12,6 +12,7 @@ import type { ChangeTarget, CallTag, LedgerPort, MachineId, MachineName, OpConte
 import { notBuilt } from "./not-built.js"
 import type { CoreServices, CostPort, FleetServices, SessionAccess } from "../../src/services.js"
 import { createWatch, type Watcher } from "../../src/watch.js"
+import type { CostTelemetry } from "../../src/telemetry/otlp.js"
 import { startFakeGuest, type FakeGuest } from "../host/fake-guest.js"
 import { startSpawnCounter, type CountingFake } from "../host/spawn-counter.js"
 import { removeRoot, tempRoot } from "./temp.js"
@@ -82,6 +83,8 @@ export async function startWorld(
     readonly latencyMs?: readonly [number, number]
     /** The watcher's changed nudge, for tests that count it. */
     readonly changed?: () => void | Promise<void>
+    /** The collector the watcher sends each cost event's `cost.line` to. */
+    readonly telemetry?: CostTelemetry
   } = {},
 ): Promise<World> {
   const root = tempRoot("boxd-fleet-")
@@ -105,7 +108,12 @@ export async function startWorld(
   let ratesOf: () => Rates = () => PUBLIC_RATES.EUR
   const ledger = createLedger({ ...host, ...runtime, rates: () => ratesOf() })
   const core: CoreServices = { ...host, ...runtime, ledger }
-  const watcher = createWatch(core, { autoStart: false, rates: () => ratesOf(), ...(options.changed ? { changed: options.changed } : {}) })
+  const watcher = createWatch(core, {
+    autoStart: false,
+    rates: () => ratesOf(),
+    ...(options.changed ? { changed: options.changed } : {}),
+    ...(options.telemetry ? { telemetry: options.telemetry } : {}),
+  })
   const cost = options.cost === "real" ? createCost({ ...core, watch: watcher.watch }) : (options.cost ?? notBuilt<CostPort>("cost"))
   if (options.cost === "real") ratesOf = internalsOf(cost).rates
   const services: FleetServices = { ...core, watch: watcher.watch, cost }
