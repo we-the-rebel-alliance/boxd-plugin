@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.1.2 (2026-12-01)
 
+- Every call appends one `plugin.read`, `plugin.plan`, `plugin.commit` or `plugin.refused` event to the plugin's local
+  JSON Lines log, in plugin-contract v0.1.1's CloudEvents envelope; the event holds no tool input, answer, credential or
+  grant.
 - The selectors no longer trust the watcher's cached idle once a newer prompt is in the record: `boxd_sleep` with
   `select: "finished"` or `"idle"` leaves a busy work running until the watcher reads the guest again.
 - `boxd_ensure` never places a new work in a region boxd says the organisation has not enabled: the refusal rules the
