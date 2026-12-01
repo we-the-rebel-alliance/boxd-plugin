@@ -19,6 +19,9 @@ Releases are tags on `master`, not npm packages. A host installs one as
 - it runs the whole gate, including a bundle that must leave `dist/` unchanged;
 - it writes the conformance report to `release/conformance.json`, packs the package with `npm pack`, and writes
   `release/SHA256SUMS`;
+- it checks those files against `release/SHA256SUMS` from inside `release/`;
 - it creates the GitHub release with the tarball, the conformance report and the checksums.
+
+Each sum names its file by its bare name, so `sha256sum -c SHA256SUMS` also passes in the folder a person downloads.
 
 A consumer pins the tag. The tarball is the same package the repository builds, and it is not published to npm.
