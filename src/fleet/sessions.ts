@@ -7,7 +7,7 @@
  * `CANCELLED` with `started: false`, and one stopped mid-change answers `CANCELLED` with `uncertain: true`.
  */
 import type { Phase, SavedState, WorkRecord } from "../ledger/types.js"
-import type { MachineRow, OpContext, RunOutcome } from "../ports.js"
+import type { MachineRow, OpContext, RunOutcome, WorkSnapshot } from "../ports.js"
 import type { HarvestResult, ListResult, SelectMatch, SleepResult } from "../results.js"
 import type { ActionContext, FleetActions, FleetServices, Run, SelectorValues, Selectors, ToolRuns } from "../services.js"
 import type { CallContext } from "../call.js"
@@ -147,14 +147,13 @@ interface Facts {
 }
 
 /**
- * Every open work's facts, from a fresh all-region listing, the ledger and the watcher's last look (no guest read). A
- * work the watcher has not seen is idle when the record holds a run newer than its last prompt (a harvest read it from
- * the guest); otherwise the index's phase (its last event) decides, and with no event the record does.
+ * Every open work's facts, from a fresh all-region listing, the ledger and the watcher's last look (no guest read). The
+ * watcher's phase decides when it saw the work after its newest prompt; otherwise the record's own phase, its counted
+ * last phase change, the index's phase (its last event) and the record decide, in that order.
  */
 async function factsOf(services: Services, op: OpContext): Promise<Facts[]> {
   const [records, listing, indexed] = await Promise.all([services.ledger.list({}, op), services.boxd.list({ maxAgeMs: 0 }, op), services.ledger.phases({}, op)])
   const seen = new Map(services.watch.snapshot().works.map((work) => [work.workId, work]))
-  const live: readonly Phase[] = ["busy", "idle", "ready", "unreachable"]
   return records.map((record) => {
     const row = listing.machines.find((machine) => machine.name === record.machine && machine.region === record.region)
     const watched = seen.get(record.workId)
@@ -164,11 +163,7 @@ async function factsOf(services: Services, op: OpContext): Promise<Facts[]> {
         ? "asleep"
         : row.status !== "running"
           ? "starting"
-          : watched && live.includes(watched.phase)
-            ? watched.phase
-            : ledgerPhase(record) === "idle"
-              ? "idle"
-              : (live.find((phase) => phase === indexed.get(record.workId)?.phase) ?? ledgerPhase(record))
+          : runningPhase(record, watched, indexed.get(record.workId)?.phase)
     return {
       record,
       row,
@@ -187,6 +182,40 @@ function ledgerPhase(record: WorkRecord): Phase {
   if (!record.session?.rootId) return "ready"
   if (record.run && (!record.lastSubmit || record.run.at >= record.lastSubmit.at)) return "idle"
   return "busy"
+}
+
+/** The phases a running guest can be in, as the watcher and the ledger record them. */
+const LIVE: ReadonlySet<Phase> = new Set<Phase>(["busy", "idle", "ready", "unreachable"])
+
+/**
+ * The phase of a work whose machine is running: the watcher's look, unless it predates the work's newest prompt, then
+ * the phase the ledger recorded after that prompt, then the record's own.
+ */
+function runningPhase(record: WorkRecord, watched: WorkSnapshot | undefined, indexed: Phase | null | undefined): Phase {
+  const own = ledgerPhase(record)
+  // A prompt lands in the ledger before the watcher reads the guest again, so the watcher's cached idle can be older
+  // than the newest prompt. The record decides then, never the index, which can still hold the previous idle event.
+  if (idleBeforePrompt(record, watched)) return own
+  if (watched && LIVE.has(watched.phase)) return watched.phase
+  if (own === "idle") return "idle"
+  if (record.hours) {
+    const at = Date.parse(record.hours.at)
+    const prompt = record.lastSubmit ? Date.parse(record.lastSubmit.at) : Number.NaN
+    // The counted hours name the last phase the ledger recorded, and when: an idle after the newest prompt is a run
+    // the guest has not harvested yet; an idle before it is the run the prompt replaced.
+    return !Number.isNaN(at) && (Number.isNaN(prompt) || at >= prompt) && LIVE.has(record.hours.phase) ? record.hours.phase : own
+  }
+  return indexed && LIVE.has(indexed) ? indexed : own
+}
+
+/** True when the watcher last saw the work idle or ready before its newest prompt: that cached phase is stale. */
+function idleBeforePrompt(record: WorkRecord, watched: WorkSnapshot | undefined): boolean {
+  if (!watched || (watched.phase !== "idle" && watched.phase !== "ready") || !record.lastSubmit) return false
+  // A snapshot seeded from the last logged event has no idleSince: only the record can say whether a prompt came later.
+  if (!watched.idleSince) return ledgerPhase(record) === "busy"
+  const idle = Date.parse(watched.idleSince)
+  const prompt = Date.parse(record.lastSubmit.at)
+  return !Number.isNaN(idle) && !Number.isNaN(prompt) && prompt > idle
 }
 
 /** An adopted orphan whose sessions are idle, or with no session, and that waits on no person. */
