@@ -78,10 +78,11 @@ export function createBoxdPlugin(seam: BoxdSeam = {}) {
       let currentRates = () => PUBLIC_RATES.EUR
       const core: CoreServices = { ...hostServices, ...provider, ledger: createLedger({ ...hostServices, ...provider, rates: () => currentRates() }) }
       // The collector is the environment's, in OpenTelemetry's own names; no endpoint means cost events stay local.
-      let telemetry: ReturnType<typeof telemetryFromEnv> = undefined
+      let telemetry: ReturnType<typeof telemetryFromEnv>
       try {
-        telemetry = telemetryFromEnv(process.env, machineIdentity().id)
+        telemetry = telemetryFromEnv(process.env)
       } catch (error) {
+        telemetry = undefined
         report("telemetry", `The OTLP cost line is off: ${reasonOf(error)}`)
       }
       // The watcher starts before the one registration exists, so its nudge is wired to the bus just after it.

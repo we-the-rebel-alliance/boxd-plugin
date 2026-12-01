@@ -44,11 +44,11 @@ in the daily lines.
 | `OTEL_EXPORTER_OTLP_HEADERS` | Headers every request carries, as comma-separated `key=value` pairs with percent-encoded values. |
 
 Each line carries the work's `product` label as its app and its `role` label as its service, or `boxd` and `works`
-when a work carries neither. The payer is this machine's local identity (`os-user:<user>@<host>`); the plugin holds no
-account and no plan, so it reports neither. The meter is `machine.hours`, the quantity is the hours the machine existed
-in that local day, and the amount is the ledger's estimate in its currency. boxd's rates travel beside the line, and
-`ratesSource` (`usage` or `public`) is the price version. The line also names the work's machine and root session, the
-day, and the work's `feature` and `task` labels.
+when a work carries neither. The meter is `machine.hours`, the quantity is the hours the machine existed in that local
+day, and the amount is the ledger's estimate in its currency. boxd's rates travel beside the line, and `ratesSource`
+(`usage` or `public`) is the price version. The line also names the day and the work's `feature` and `task` labels, and
+its request id is a digest of the work and day. It carries no payer, machine name or session id: the collector stamps
+the payer from its own token.
 
 A collector that refuses or cannot be reached leaves the cost event in the ledger and shows the failure in status under
 `telemetry`; the watcher sends the same line again on its next tick until the collector accepts it. Set the variables

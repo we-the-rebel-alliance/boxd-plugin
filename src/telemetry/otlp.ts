@@ -28,8 +28,6 @@ export interface OtlpOptions {
   readonly endpoint: string
   /** Headers every request carries, the collector's token included. */
   readonly headers?: Readonly<Record<string, string>>
-  /** The local owner's id, the payer the collector pseudonymises. */
-  readonly payer: string
   /** The transport; `globalThis.fetch` when absent. */
   readonly fetch?: typeof fetch
   /** How long one request may wait (default 10 seconds). */
@@ -103,7 +101,6 @@ export function otlpHeaders(value: string | undefined): Record<string, string> {
 /** This environment's collector, or undefined when it names none. A value that cannot be used throws, to be reported. */
 export function telemetryFromEnv(
   env: Readonly<Record<string, string | undefined>>,
-  payer: string,
   options: Pick<OtlpOptions, "fetch" | "timeoutMs"> = {},
 ): CostTelemetry | undefined {
   const endpoint = otlpEndpoint(env)
@@ -111,7 +108,6 @@ export function telemetryFromEnv(
   return new OtlpCostTelemetry({
     endpoint,
     headers: otlpHeaders(env[OTLP_HEADERS_ENV]),
-    payer,
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
     ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
   })
@@ -122,7 +118,7 @@ export function telemetryFromEnv(
  * give the effective hourly price, and boxd's rates travel beside it, labelled by `ratesSource`. Undefined for an
  * event that is not a daily cost: the whole-life event at close repeats days the daily lines already carry.
  */
-export function costLine(record: WorkRecord, event: WorkEvent, rates: Rates, payer: string): CostLine | undefined {
+export function costLine(record: WorkRecord, event: WorkEvent, rates: Rates): CostLine | undefined {
   const cost = event.cost
   if (cost === undefined || cost.day === "life") return undefined
   const labels = event.labels ?? {}
@@ -135,7 +131,6 @@ export function costLine(record: WorkRecord, event: WorkEvent, rates: Rates, pay
     name: "cost.line",
     at: event.at,
     data: {
-      payer,
       app: labels.product ?? "boxd",
       service: labels.role ?? "works",
       meter: "machine.hours",
@@ -146,8 +141,6 @@ export function costLine(record: WorkRecord, event: WorkEvent, rates: Rates, pay
       provider: "boxd",
       price_version: cost.ratesSource,
       request_id: id,
-      host: record.machine,
-      ...(record.session?.rootId ? { session: record.session.rootId } : {}),
       at: event.at,
       day: cost.day,
       ...(labels.feature ? { feature: labels.feature } : {}),
@@ -216,20 +209,18 @@ function nanos(at: string): string {
 export class OtlpCostTelemetry implements CostTelemetry {
   readonly #endpoint: string
   readonly #headers: Readonly<Record<string, string>>
-  readonly #payer: string
   readonly #fetch: typeof fetch
   readonly #timeoutMs: number
 
   constructor(options: OtlpOptions) {
     this.#endpoint = options.endpoint
     this.#headers = options.headers ?? {}
-    this.#payer = options.payer
     this.#fetch = options.fetch ?? globalThis.fetch
     this.#timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
   }
 
   async send(record: WorkRecord, event: WorkEvent, rates: Rates, signal?: AbortSignal): Promise<void> {
-    const line = costLine(record, event, rates, this.#payer)
+    const line = costLine(record, event, rates)
     if (line === undefined) return
     const timeout = AbortSignal.timeout(this.#timeoutMs)
     const response = await this.#fetch(this.#endpoint, {

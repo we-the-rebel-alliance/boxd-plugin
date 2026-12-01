@@ -104,8 +104,8 @@ const event: WorkEvent = {
 
 describe("the collector setting", () => {
   test("is off with no endpoint, and adds the logs path to a base URL", () => {
-    expect(telemetryFromEnv({}, "os-user:ana@studio")).toBeUndefined()
-    expect(telemetryFromEnv({ [OTLP_ENDPOINT_ENV]: "   " }, "os-user:ana@studio")).toBeUndefined()
+    expect(telemetryFromEnv({})).toBeUndefined()
+    expect(telemetryFromEnv({ [OTLP_ENDPOINT_ENV]: "   " })).toBeUndefined()
     expect(otlpEndpoint({ [OTLP_ENDPOINT_ENV]: "http://127.0.0.1:4318" })).toBe("http://127.0.0.1:4318/v1/logs")
     expect(otlpEndpoint({ [OTLP_ENDPOINT_ENV]: "https://collector.example/otlp/" })).toBe("https://collector.example/otlp/v1/logs")
     expect(otlpEndpoint({ [OTLP_ENDPOINT_ENV]: "https://collector.example/v1/logs" })).toBe("https://collector.example/v1/logs")
@@ -127,11 +127,10 @@ describe("the collector setting", () => {
 
 describe("the cost line", () => {
   test("maps the event to a cost.line: labels, rates, price version and work identifiers", () => {
-    const line = costLine(record, event, PUBLIC_RATES.EUR, "os-user:ana@studio")
+    const line = costLine(record, event, PUBLIC_RATES.EUR)
     if (line === undefined) throw new Error("the cost event made no line")
     expect(line.name).toBe("cost.line")
     expect(line.data).toMatchObject({
-      payer: "os-user:ana@studio",
       app: "widgets",
       service: "lane",
       meter: "machine.hours",
@@ -141,8 +140,6 @@ describe("the cost line", () => {
       currency: "EUR",
       provider: "boxd",
       price_version: "public",
-      host: "oc-review-api",
-      session: "ses_review_api",
       at: event.at,
       day: "2026-11-16",
       feature: "boxd-plugin/179",
@@ -151,6 +148,9 @@ describe("the cost line", () => {
       rates: { currency: "EUR", vcpu_hour: 0.039, ram_gib_hour: 0.012, disk_gib_hour: 0.00008 },
     })
     expect(line.data.request_id).toMatch(/^[0-9a-f]{64}$/)
+    expect(line.data).not.toHaveProperty("payer")
+    expect(line.data).not.toHaveProperty("host")
+    expect(line.data).not.toHaveProperty("session")
 
     const payload = logsPayload(line) as { resourceLogs: Array<{ scopeLogs: Array<{ logRecords: Array<Record<string, unknown>> }> }> }
     const sent = payload.resourceLogs[0]?.scopeLogs[0]?.logRecords[0]
@@ -163,13 +163,13 @@ describe("the cost line", () => {
   })
 
   test("falls back to the plugin's own app and service when a work carries no labels", () => {
-    const line = costLine(record, { ...event, labels: undefined }, PUBLIC_RATES.EUR, "os-user:ana@studio")
+    const line = costLine(record, { ...event, labels: undefined }, PUBLIC_RATES.EUR)
     if (line === undefined) throw new Error("the cost event made no line")
     expect(line.data).toMatchObject({ app: "boxd", service: "works", cost: 0.42 })
   })
 
   test("leaves out rates in another currency rather than pricing the line twice", () => {
-    const line = costLine(record, event, PUBLIC_RATES.USD, "os-user:ana@studio")
+    const line = costLine(record, event, PUBLIC_RATES.USD)
     if (line === undefined) throw new Error("the cost event made no line")
     expect(line.data.rates).toBeUndefined()
     expect(line.data).toMatchObject({ currency: "EUR", unit_price: 0.042, cost: 0.42 })
@@ -178,7 +178,7 @@ describe("the cost line", () => {
   test("sends no line for a whole-life event, whose days the daily lines already carry", () => {
     const cost = event.cost
     if (cost === undefined) throw new Error("the fixture has no cost")
-    expect(costLine(record, { ...event, cost: { ...cost, day: "life" } }, PUBLIC_RATES.EUR, "os-user:ana@studio")).toBeUndefined()
+    expect(costLine(record, { ...event, cost: { ...cost, day: "life" } }, PUBLIC_RATES.EUR)).toBeUndefined()
   })
 })
 
@@ -186,7 +186,7 @@ describe("sending", () => {
   test("sends one line per work and local day, and none for a tick that writes no cost", async () => {
     const fake = await collector()
     world = await startWorld({
-      telemetry: new OtlpCostTelemetry({ endpoint: fake.url, payer: "os-user:ana@studio" }),
+      telemetry: new OtlpCostTelemetry({ endpoint: fake.url }),
     })
     const w = world
     w.clock.now = new Date(2026, 10, 16, 23, 0, 0)
@@ -228,7 +228,7 @@ describe("sending", () => {
   test("sends no life line when a work closes after its daily lines", async () => {
     const fake = await collector()
     world = await startWorld({
-      telemetry: new OtlpCostTelemetry({ endpoint: fake.url, payer: "os-user:ana@studio" }),
+      telemetry: new OtlpCostTelemetry({ endpoint: fake.url }),
     })
     const w = world
     w.clock.now = new Date(2026, 10, 16, 23, 0, 0)
@@ -249,7 +249,7 @@ describe("sending", () => {
   test("keeps a refused line and sends it again on the next tick", async () => {
     const fake = await collector((request) => (request === 1 ? 500 : 200))
     world = await startWorld({
-      telemetry: new OtlpCostTelemetry({ endpoint: fake.url, payer: "os-user:ana@studio" }),
+      telemetry: new OtlpCostTelemetry({ endpoint: fake.url }),
     })
     const w = world
     w.clock.now = new Date(2026, 10, 16, 23, 0, 0)
@@ -274,7 +274,7 @@ describe("sending", () => {
 
   test("sends nothing when the environment names no endpoint, though the ledger still writes its cost event", async () => {
     const fake = await collector()
-    expect(telemetryFromEnv({}, "os-user:ana@studio")).toBeUndefined()
+    expect(telemetryFromEnv({})).toBeUndefined()
     world = await startWorld()
     const w = world
     w.clock.now = new Date(2026, 10, 16, 23, 0, 0)
@@ -290,7 +290,7 @@ describe("sending", () => {
   test("a refused collector keeps the ledger's cost event and reports the failure", async () => {
     const fake = await collector(500)
     world = await startWorld({
-      telemetry: new OtlpCostTelemetry({ endpoint: fake.url, payer: "os-user:ana@studio" }),
+      telemetry: new OtlpCostTelemetry({ endpoint: fake.url }),
     })
     const w = world
     w.clock.now = new Date(2026, 10, 16, 23, 0, 0)
