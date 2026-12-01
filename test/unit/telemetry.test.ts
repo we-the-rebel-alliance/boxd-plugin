@@ -30,19 +30,20 @@ afterEach(async () => {
 
 interface Collected {
   readonly url: string
-  readonly requests: ReadonlyArray<{ readonly body: Record<string, unknown>; readonly headers: IncomingMessage["headers"] }>
+  readonly requests: ReadonlyArray<{ readonly body: Record<string, unknown>; readonly headers: IncomingMessage["headers"]; readonly status: number }>
   readonly records: () => ReadonlyArray<Record<string, unknown>>
 }
 
 /** A stub collector: what the plugin posts to `/v1/logs`, and nothing else. */
-async function collector(status = 200): Promise<Collected> {
-  const requests: Array<{ body: Record<string, unknown>; headers: IncomingMessage["headers"] }> = []
+async function collector(respond: number | ((request: number) => number) = 200): Promise<Collected> {
+  const requests: Array<{ body: Record<string, unknown>; headers: IncomingMessage["headers"]; status: number }> = []
   const server = createServer((request: IncomingMessage, response: ServerResponse) => {
     let text = ""
     request.setEncoding("utf8")
     request.on("data", (chunk: string) => (text += chunk))
     request.on("end", () => {
-      requests.push({ body: JSON.parse(text) as Record<string, unknown>, headers: request.headers })
+      const status = typeof respond === "function" ? respond(requests.length + 1) : respond
+      requests.push({ body: JSON.parse(text) as Record<string, unknown>, headers: request.headers, status })
       response.writeHead(status, { "content-type": "application/json" })
       response.end("{}")
     })
@@ -61,6 +62,13 @@ async function collector(status = 200): Promise<Collected> {
     requests,
     records,
   }
+}
+
+function lineOf(request: Collected["requests"][number]): Record<string, unknown> {
+  const resources = request.body.resourceLogs as Array<{ scopeLogs: Array<{ logRecords: Array<{ body?: { stringValue?: string } }> }> }>
+  const body = resources[0]?.scopeLogs[0]?.logRecords[0]?.body?.stringValue
+  if (typeof body !== "string") throw new Error("the request holds no cost line")
+  return JSON.parse(body) as Record<string, unknown>
 }
 
 const record: WorkRecord = {
@@ -236,6 +244,32 @@ describe("sending", () => {
     const events = await w.ledger.eventsSince(0, w.context("read"))
     expect(events.events.filter((item) => item.cost?.day === "life")).toHaveLength(1)
     expect(fake.records()).toHaveLength(1)
+  })
+
+  test("keeps a refused line and sends it again on the next tick", async () => {
+    const fake = await collector((request) => (request === 1 ? 500 : 200))
+    world = await startWorld({
+      telemetry: new OtlpCostTelemetry({ endpoint: fake.url, payer: "os-user:ana@studio" }),
+    })
+    const w = world
+    w.clock.now = new Date(2026, 10, 16, 23, 0, 0)
+    await w.work("retry")
+    await w.watcher.tick()
+    w.clock.now = new Date(2026, 10, 17, 0, 1, 0)
+    await w.watcher.tick()
+    expect(fake.requests.map((request) => request.status)).toEqual([500])
+    const first = fake.requests[0]
+    if (first === undefined) throw new Error("the refused request is missing")
+    const refused = lineOf(first)
+
+    // The next tick sends the same line again, and a success clears it from the queue.
+    await w.watcher.tick()
+    expect(fake.requests.map((request) => request.status)).toEqual([500, 200])
+    const second = fake.requests[1]
+    if (second === undefined) throw new Error("the retried request is missing")
+    expect(lineOf(second).request_id).toBe(refused.request_id)
+    await w.watcher.tick()
+    expect(fake.requests).toHaveLength(2)
   })
 
   test("sends nothing when the environment names no endpoint, though the ledger still writes its cost event", async () => {

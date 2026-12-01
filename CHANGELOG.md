@@ -11,7 +11,8 @@
 - With an OTLP/HTTP collector set in `OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`), each
   work's daily cost event is also sent as one `cost.line` log record: the work's `product` and `role` labels are its
   app and service, boxd's rates are its unit prices, and `ratesSource` is the price version. With no endpoint, nothing
-  is sent. A refused collector leaves the ledger's event in place and reports the failure in status.
+  is sent. A refused collector leaves the ledger's event in place, reports the failure in status, and the watcher
+  sends the same line again on its next tick until the collector accepts it.
 
 ## 0.1.1 (2026-12-01)
 

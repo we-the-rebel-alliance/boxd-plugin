@@ -115,6 +115,8 @@ export function createWatch(core: CoreServices, options: WatchOptions = {}): Wat
   const dispatched = new Set<number>()
   /** Works whose coordinator is gone: written only here, from the sweep, a dropped notice, or `sessionGone`. */
   const orphans = new Map<string, NonNullable<WorkSnapshot["orphaned"]>>()
+  /** Cost lines the collector has not accepted yet: sent again on each tick until it does. */
+  const pendingCosts = new Map<number, { readonly record: WorkRecord; readonly event: WorkEvent; readonly rate: Rates }>()
   /** The listing that last counted a work's machine as absent. */
   const absentListing = new Map<string, number>()
   const abort = new AbortController()
@@ -340,20 +342,37 @@ export function createWatch(core: CoreServices, options: WatchOptions = {}): Wat
     return localDay(before)
   }
 
-  /** Appends one cost event, once for its day or life: 1 when it was written, 0 when not. Sends its `cost.line`, if a collector is set. Never throws. */
+  /** Sends one cost line; a refusal keeps it for the next tick. Never throws. */
+  async function sendCost(record: WorkRecord, event: WorkEvent, rate: Rates, op: OpContext): Promise<boolean> {
+    if (options.telemetry === undefined) return true
+    try {
+      await options.telemetry.send(record, event, rate, op.signal)
+      pendingCosts.delete(event.seq)
+      return true
+    } catch (error) {
+      pendingCosts.set(event.seq, { record, event, rate })
+      if (!abort.signal.aborted) core.report("telemetry", `The cost line for ${record.workId} was not sent and will be retried: ${reasonOf(error)}.`)
+      return false
+    }
+  }
+
+  /** Tries every cost line still waiting, oldest first; a failure leaves the rest for the next tick. */
+  async function retryCosts(op: OpContext): Promise<void> {
+    if (options.telemetry === undefined || pendingCosts.size === 0) return
+    for (const item of [...pendingCosts.values()].sort((one, other) => one.event.seq - other.event.seq)) {
+      if (abort.signal.aborted) return
+      if (!(await sendCost(item.record, item.event, item.rate, op))) return
+    }
+  }
+
+  /** Appends one cost event, once for its day or life: 1 when it was written, 0 when not. Sends its `cost.line` when it is a day, if a collector is set. Never throws. */
   async function appendCost(record: WorkRecord, cost: WorkEventCost, rate: Rates, op: OpContext, at = now().toISOString()): Promise<number> {
     const phase = record.state === "closed" ? "closed" : (logged.get(record.workId)?.phase ?? record.hours?.phase ?? phaseNow(record))
     const labels = record.labels && Object.keys(record.labels).length > 0 ? { labels: record.labels } : {}
     try {
       const line = await core.ledger.appendEventOnce({ at, workId: record.workId, from: phase, to: phase, cost, ...labels }, cost.day === "life" ? "life" : "day", cost.day, op)
       if (line === undefined) return 0
-      if (options.telemetry !== undefined) {
-        try {
-          await options.telemetry.send(record, line, rate, op.signal)
-        } catch (error) {
-          if (!abort.signal.aborted) core.report("telemetry", `The cost line for ${record.workId} was not sent: ${reasonOf(error)}.`)
-        }
-      }
+      await sendCost(record, line, rate, op)
       return 1
     } catch (error) {
       if (!abort.signal.aborted) core.report("watch", `The watcher could not write ${record.workId}'s cost event: ${reasonOf(error)}.`)
@@ -549,6 +568,7 @@ export function createWatch(core: CoreServices, options: WatchOptions = {}): Wat
         for (const record of list) records.set(record.workId, record)
         clearOrphans()
         events += await sync(op)
+        await retryCosts(op)
         const open = list
         events += await reportCosts(open, closed, op)
         sweepSucceeded = true

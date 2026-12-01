@@ -51,8 +51,8 @@ in that local day, and the amount is the ledger's estimate in its currency. boxd
 day, and the work's `feature` and `task` labels.
 
 A collector that refuses or cannot be reached leaves the cost event in the ledger and shows the failure in status under
-`telemetry`. Set the variables in the environment that starts OpenCode, such as `boxd env set`, not in
-`opencode.json`.
+`telemetry`; the watcher sends the same line again on its next tick until the collector accepts it. Set the variables
+in the environment that starts OpenCode, such as `boxd env set`, not in `opencode.json`.
 
 ## Work secrets
 
