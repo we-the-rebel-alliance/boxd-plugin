@@ -210,7 +210,9 @@ function runningPhase(record: WorkRecord, watched: WorkSnapshot | undefined, ind
 
 /** True when the watcher last saw the work idle or ready before its newest prompt: that cached phase is stale. */
 function idleBeforePrompt(record: WorkRecord, watched: WorkSnapshot | undefined): boolean {
-  if (!watched || (watched.phase !== "idle" && watched.phase !== "ready") || !watched.idleSince || !record.lastSubmit) return false
+  if (!watched || (watched.phase !== "idle" && watched.phase !== "ready") || !record.lastSubmit) return false
+  // A snapshot seeded from the last logged event has no idleSince: only the record can say whether a prompt came later.
+  if (!watched.idleSince) return ledgerPhase(record) === "busy"
   const idle = Date.parse(watched.idleSince)
   const prompt = Date.parse(record.lastSubmit.at)
   return !Number.isNaN(idle) && !Number.isNaN(prompt) && prompt > idle
