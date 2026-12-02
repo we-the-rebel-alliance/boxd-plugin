@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **The works of a build before the rebuild are taken over in place.** `boxd_ensure({ select: "orphans" })` adopts a
+  machine the old build started with its running OpenCode server and its root session, so the same conversation
+  continues, and fences the old build off with a stub that answers `WORK_MOVED`. The guest helper gains the `legacy`
+  change action. See [docs/guides/upgrading.md](docs/guides/upgrading.md).
+
 ## 0.1.2 (2026-12-01)
 
 - Every call appends one `plugin.read`, `plugin.plan`, `plugin.commit` or `plugin.refused` event to the plugin's local
