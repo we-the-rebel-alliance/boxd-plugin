@@ -55,12 +55,14 @@ None.
 - **The works list.** `status` with `{ list: "works" }` answers the `boxd.works.list` snapshot: at most 50 works, newest
   activity first, as the contract's `list` output.
 - **By label.** `status` with `{ by: "product" }` groups the open works by one of `product`, `role`, `feature` or `task`,
-  and answers `groups`: for each value, `awake`, `busy`, `asleep` and `open`, the estimated `perHour`, and today's
-  running machine-hours in `hours`; works without the label are `unlabelled`. `where` narrows every count to works that
-  carry those labels, for example `{ by: "product", where: { role: "lane" } }`. The figures come from the watcher's
-  snapshot alone, with no CLI call and no guest read; the groups use the fleet's own per-hour figures, so they add up
-  to the fleet's estimate, including its split of a shared machine across its slot works. `/boxd` shows one line per
-  product: awake, asleep and cost per hour.
+  and answers `groups`: for each value, `awake`, `busy`, `asleep` and `open`, the estimated `perHour`, today's running
+  machine-hours in `hours`, and today's estimated machine cost in `todayCost`, in the cost block's currency to two
+  decimals; works without the label are `unlabelled`. `where` narrows every count to works that carry those labels, for
+  example `{ by: "product", where: { role: "lane" } }`. The counts and per-hour figures come from the watcher's
+  snapshot, with no CLI call and no guest read; the groups use the fleet's own per-hour figures, so they add up to the
+  fleet's estimate, including its split of a shared machine across its slot works. `todayCost` is the ledger's own
+  estimate and includes a work closed today, because a machine removed this morning still cost money today. `/boxd`
+  shows one line per product: awake, asleep and cost per hour.
 - **Shared machines.** `ensure` with `machine: "<name>"` puts a work in a slot on `oc-shared-<name>` instead of a
   machine of its own: the first work that names it creates it at that work's region and size, later works join it, and
   the option `slotsPerMachine` caps its open works. Each slot has its own folder, password, OpenCode server, logs and

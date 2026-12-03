@@ -12,6 +12,9 @@
   call's bound: a build a call leaves running keeps its slot, a repository that has not started is in `building` and
   starts on a later call only when a slot is free, and a second call made while builds run starts no more than the free
   slots (boxd-plugin#210).
+- `boxd_status` with `by` answers today's estimated machine cost for each label group in `todayCost`, in the cost
+  block's currency to two decimals, beside today's running machine-hours; a work closed today still adds its cost, so
+  the groups' figures add up to the ledger's own `hours.today` estimate.
 
 ## 0.1.2 (2026-12-01)
 

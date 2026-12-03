@@ -12,9 +12,10 @@
  * | `boxd_harvest` | `unsaved-finished` | finished works (running or asleep) whose `saved` is not `fresh`, or whose laptop copy is unverified |
  * | `boxd_drop` | `saved-finished` | works with `saved: fresh` and outcome `completed`, running or asleep, not busy, laptop copy not unverified |
  */
-import { localDay } from "../ledger/hours.js"
+import { hoursAt, localDay } from "../ledger/hours.js"
+import type { WorkRecord } from "../ledger/types.js"
 import type { Rates, WorkLabelKey, WorkLabels, WorkSnapshot } from "../ports.js"
-import type { CleanupAction, LabelGroup, LabelGroups } from "../results.js"
+import type { CleanupAction, LabelGroups } from "../results.js"
 import { isRunning, money, perHour, sleepSaving } from "./rates.js"
 
 export type SelectName = CleanupAction["select"]
@@ -99,38 +100,95 @@ export const UNLABELLED = "unlabelled"
 /** Hours to two decimals, as the report and the budget show them. */
 const hoursOf = (seconds: number) => Math.round((Math.max(seconds, 0) / 3600) * 100) / 100
 
-/** Whether a snapshot work carries every label `where` names. */
-const matchesWhere = (work: WorkSnapshot, where: WorkLabels | undefined): boolean => where === undefined || Object.entries(where).every(([key, value]) => work.labels?.[key as WorkLabelKey] === value)
+/** Money for a group's day: two decimals, as the cost block shows it. */
+const moneyOf = (value: number) => Math.round(Math.max(value, 0) * 100) / 100
+
+/** One label's figures while they are counted. */
+interface GroupFigures {
+  awake: number
+  busy: number
+  asleep: number
+  open: number
+  perHour: number
+  seconds: number
+  todayCost: number
+}
+
+const blankGroup = (): GroupFigures => ({ awake: 0, busy: 0, asleep: 0, open: 0, perHour: 0, seconds: 0, todayCost: 0 })
+
+/** Whether a snapshot work or a record carries every label `where` names. */
+const matchesWhere = (work: { readonly labels?: WorkLabels }, where: WorkLabels | undefined): boolean => where === undefined || Object.entries(where).every(([key, value]) => work.labels?.[key as WorkLabelKey] === value)
 
 /**
  * The fleet by one work label (design §C.4): for each value, the open works that carry it, how many are awake, busy
- * and asleep, their estimated cost per hour and today's running machine-hours. Works without the label are counted
- * under `unlabelled`; `where` narrows every count to works that carry those labels. The cost comes from `figures`, so
- * the groups add up to the fleet's own figure and inherit its split of a shared machine across its slots. Pure: no CLI
- * call, no guest read.
+ * and asleep, their estimated cost per hour, today's running machine-hours and today's estimated machine cost. Works
+ * without the label are counted under `unlabelled`; `where` narrows every count to works that carry those labels. The
+ * per-hour cost comes from `figures`, so the groups add up to the fleet's own figure and inherit its split of a shared
+ * machine across its slots. Today's cost is the ledger's estimate from every record, closed works included: a machine
+ * removed this morning still cost money today. Each group's cost is to two decimals, and the largest group takes the
+ * rounding remainder, so the groups add up to the day's estimate at that precision. Pure: no CLI call, no guest read.
  */
-export function labelGroups(works: readonly WorkSnapshot[], rates: Rates, by: WorkLabelKey, where: WorkLabels | undefined, at: Date): LabelGroups {
+export function labelGroups(works: readonly WorkSnapshot[], records: readonly WorkRecord[], rates: Rates, by: WorkLabelKey, where: WorkLabels | undefined, at: Date): LabelGroups {
   // The cost comes from `figures`, so a shared machine is counted as the fleet counts it, before `where` narrows it.
   const open = works.filter((work) => work.phase !== "closed")
   const costOf = new Map(figures(open, rates).works.map((work) => [work.workId, work.perHour]))
   const filtered = open.filter((work) => matchesWhere(work, where))
   const day = localDay(at)
-  const values = new Map<string, { awake: number; busy: number; asleep: number; open: number; perHour: number; seconds: number }>()
+  // Today's estimate for every work, open or closed. A record whose counted day is earlier adds nothing.
+  const todayOf = new Map<string, number>()
+  for (const record of records) {
+    const hours = hoursAt(record, at, rates)
+    if (hours.day === day) todayOf.set(record.workId, Math.max(0, hours.todayCost))
+  }
+  const values = new Map<string, GroupFigures>()
   for (const work of filtered) {
     const label = work.labels?.[by] ?? UNLABELLED
-    const group = values.get(label) ?? { awake: 0, busy: 0, asleep: 0, open: 0, perHour: 0, seconds: 0 }
+    const group = values.get(label) ?? blankGroup()
     group.open += 1
     if (isRunning(work.phase)) group.awake += 1
     if (work.phase === "busy") group.busy += 1
     if (work.phase === "asleep") group.asleep += 1
     group.perHour += costOf.get(work.workId) ?? 0
     if (work.hours?.day === day) group.seconds += Math.max(0, work.hours.todayRunningSeconds)
+    group.todayCost += todayOf.get(work.workId) ?? 0
     values.set(label, group)
   }
-  const groups: LabelGroup[] = [...values.entries()]
-    .map(([label, group]) => ({ label, awake: group.awake, busy: group.busy, asleep: group.asleep, open: group.open, perHour: money(group.perHour), hours: hoursOf(group.seconds) }))
+  // A record the watcher's snapshot does not hold, a work closed today included, still carries what it cost before it left.
+  const inSnapshot = new Set(open.map((work) => work.workId))
+  for (const record of records) {
+    if (inSnapshot.has(record.workId) || !matchesWhere(record, where)) continue
+    const amount = todayOf.get(record.workId) ?? 0
+    if (amount === 0) continue
+    const label = record.labels?.[by] ?? UNLABELLED
+    const group = values.get(label) ?? blankGroup()
+    group.todayCost += amount
+    values.set(label, group)
+  }
+  const counted = [...values.entries()]
+    .map(([label, group]) => ({ label, ...group }))
     .sort((left, right) => (left.label === right.label ? 0 : left.label === UNLABELLED ? 1 : right.label === UNLABELLED ? -1 : left.label.localeCompare(right.label)))
-  return { by, ...(where && Object.keys(where).length > 0 ? { where } : {}), perHour: money(groups.reduce((sum, group) => sum + group.perHour, 0)), groups }
+  const rows = counted.map((group) => ({
+    label: group.label,
+    awake: group.awake,
+    busy: group.busy,
+    asleep: group.asleep,
+    open: group.open,
+    perHour: money(group.perHour),
+    hours: hoursOf(group.seconds),
+    todayCost: moneyOf(group.todayCost),
+  }))
+  // The day's cents go to the largest group, so the groups add up to the day's estimate at two decimals, not just near it.
+  const drift = moneyOf(counted.reduce((sum, group) => sum + group.todayCost, 0)) - rows.reduce((sum, group) => sum + group.todayCost, 0)
+  let largest = 0
+  for (const [index, row] of rows.entries()) if (row.todayCost > (rows[largest]?.todayCost ?? 0)) largest = index
+  const target = rows[largest]
+  if (Math.abs(drift) > 0.005 && target !== undefined) rows[largest] = { ...target, todayCost: moneyOf(target.todayCost + drift) }
+  return {
+    by,
+    ...(where && Object.keys(where).length > 0 ? { where } : {}),
+    perHour: money(rows.reduce((sum, group) => sum + group.perHour, 0)),
+    groups: rows,
+  }
 }
 
 const call = (tool: string, select: SelectName) => `${tool}({ select: "${select}" })`
