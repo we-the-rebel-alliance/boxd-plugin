@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.3 (2026-12-03)
 
 - `boxd_ensure` with only `{ workId, labels }` on an open work relabels it: it records the labels and sets `work.*` on
   a machine of its own, and never wakes a hibernated or standby machine, checks the budget, resizes, runs setup, mints
