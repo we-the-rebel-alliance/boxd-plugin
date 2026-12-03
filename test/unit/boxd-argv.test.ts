@@ -1,9 +1,9 @@
-// Argv for the laptop CLI 0.3.8 (recorded in test/fixtures/boxd-cli-help.json), one builder per verb, and the readers of its JSON answers. Every machine verb passes
+// Argv for the laptop CLI 0.3.10 (recorded in test/fixtures/boxd-cli-help.json), one builder per verb, and the readers of its JSON answers. Every machine verb passes
 // --region, every change acts by id, a create carries the cost bounds of design §C.2, and nothing ever asks for
 // --shared or --isolated.
 import { describe, expect, test } from "bun:test"
 import * as argv from "../../src/provider/boxd/argv.js"
-import { parseCreated, parseListing, parseMachine, parseMachineLimit, parseSecrets, parseSnapshots, parseUsage, regionLimits } from "../../src/provider/boxd/parse.js"
+import { parseBillingActivity, parseCreated, parseListing, parseMachine, parseMachineLimit, parseSecrets, parseSnapshots, parseUsage, regionLimits } from "../../src/provider/boxd/parse.js"
 import type { ChangeTarget, MachineId } from "../../src/ports.js"
 
 // A test builds a target by hand; in the plugin only checkOwned makes one.
@@ -83,8 +83,14 @@ describe("argv", () => {
     expect(argv.usageArgs("2026-11-15T00:00:00Z", "2026-11-16T00:00:00Z")).toEqual([
       "manage", "usage", "--since", "2026-11-15T00:00:00Z", "--until", "2026-11-16T00:00:00Z", "--json",
     ])
+    // Billing activity for the same closed period, with every entry rather than the default page.
+    expect(argv.billingActivityArgs("2026-11-15T00:00:00Z", "2026-11-16T00:00:00Z")).toEqual([
+      "manage", "billing", "activity", "--since", "2026-11-15T00:00:00Z", "--until", "2026-11-16T00:00:00Z", "--all", "--json",
+    ])
     expect(() => argv.usageArgs("yesterday; rm -rf")).toThrow(/NAME_INVALID/)
     expect(() => argv.usageArgs("2026-11-15", "tomorrow; rm -rf")).toThrow(/NAME_INVALID/)
+    expect(() => argv.billingActivityArgs("yesterday; rm -rf", "2026-11-16T00:00:00Z")).toThrow(/NAME_INVALID/)
+    expect(() => argv.billingActivityArgs("2026-11-15T00:00:00Z", "tomorrow; rm -rf")).toThrow(/NAME_INVALID/)
     expect(argv.removeSnapshotArgs("nyc", "oc-golden-2.4.3-2x8")).toEqual(["snapshots", "rm", "oc-golden-2.4.3-2x8", "-y", "--region", "nyc", "--json"])
     expect(argv.envListArgs()).toEqual(["env", "list", "--json"])
   })
@@ -169,6 +175,26 @@ describe("the JSON readers", () => {
       asOf: "2026-11-15T10:00:00.000Z",
       rates: { currency: "EUR", vcpuHour: 0.039, ramGiBHour: 0.012, diskGiBHour: 0.00008, source: "usage" },
       machines: [{ machineId: "vm_1" as MachineId, cost: 0.42 }],
+    })
+  })
+
+  test("billing activity: signed micro-units of the org's currency, a unix second or a date for the time, and malformed rows left out", () => {
+    expect(
+      parseBillingActivity({
+        currency: "usd",
+        entries: [
+          { entry_id: "ba_1", kind: "usage_charge", amount_micro: -1_200_000, created_at: 1_794_786_300 },
+          { entry_id: "ba_2", kind: "topup", amount_micro: 10_000_000, created_at: "2026-11-15T23:45:00Z" },
+          { entry_id: "ba_3", kind: "grant", amount_micro: 5_000_000 },
+        ],
+      }),
+    ).toEqual({
+      available: true,
+      currency: "USD",
+      entries: [
+        { kind: "usage_charge", amount: -1.2, createdAt: "2026-11-15T23:45:00.000Z" },
+        { kind: "topup", amount: 10, createdAt: "2026-11-15T23:45:00.000Z" },
+      ],
     })
   })
 

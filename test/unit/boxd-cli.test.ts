@@ -140,6 +140,32 @@ describe("reads", () => {
     expect(fake.calls()).toContain("manage usage --since 2026-11-15T00:00:00Z --until 2026-11-16T00:00:00Z --json")
   })
 
+  test("billing activity for an owner, with --all so a day's settlements are not cut at the default limit, and a plain refusal for a member", async () => {
+    expect(await boxd.billingActivity("2026-11-15T00:00:00Z", "2026-11-16T00:00:00Z", context())).toEqual({
+      available: false,
+      reason: "boxd's billing activity is for organisation owners and admins.",
+    })
+    const at = Math.floor(Date.parse("2026-11-15T23:45:00Z") / 1000)
+    fake.update((state) => {
+      state.billing = {
+        currency: "usd",
+        entries: [
+          { entry_id: "ba_1", kind: "usage_charge", amount_micro: -1_200_000, created_at: at },
+          { entry_id: "ba_2", kind: "topup", amount_micro: 10_000_000, created_at: at },
+        ],
+      }
+    })
+    expect(await boxd.billingActivity("2026-11-15T00:00:00Z", "2026-11-16T00:00:00Z", context())).toEqual({
+      available: true,
+      currency: "USD",
+      entries: [
+        { kind: "usage_charge", amount: -1.2, createdAt: "2026-11-15T23:45:00.000Z" },
+        { kind: "topup", amount: 10, createdAt: "2026-11-15T23:45:00.000Z" },
+      ],
+    })
+    expect(fake.calls()).toContain("manage billing activity --since 2026-11-15T00:00:00Z --until 2026-11-16T00:00:00Z --all --json")
+  })
+
   test("snapshots in every region, cached; secrets by name, scope and hosts only", async () => {
     fake.snapshot({ region: "nyc", name: "oc-golden-2.4.1-2x8" })
     expect(await boxd.snapshots(context())).toEqual([{ region: "nyc", name: "oc-golden-2.4.1-2x8", storage: "local", status: "ready" }])

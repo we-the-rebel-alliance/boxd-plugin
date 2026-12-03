@@ -121,11 +121,17 @@ two for the local day that ended: read the fleet status with `include: ["cost"]`
 - `totals.estimate` is the ledger's figure for that day, from the day's cost events with closed works included.
 - `totals.metered` is boxd's own day total, and the lines' `metered` figures sum to it, so a product's line says where
   the estimate and boxd disagree: `difference` is `estimate - metered`.
+- `charged` is what boxd actually charged the organisation for that day, from `boxd manage billing activity`: its
+  `usage_charge` entries summed as a positive amount. Top-ups, grants and every other kind are left out. Billing
+  activity settles every 15 minutes, so the day's last settlement can fall just after midnight and `chargedDifference`
+  can be up to one settlement.
+- `totals.chargedDifference` is `metered - charged`: how far boxd's estimate was from what it charged. The product
+  lines stay the metered split, because boxd charges the organisation, not a machine.
 - The line with `product: null` is the organisation's machines that no work of this ledger held; a large one means the
   invoice covers machines outside this ledger, not that a product is wrong.
-- Without an owner's or admin's sign-in every metered figure is `null` with boxd's reason in `unavailable`; read again
-  with that sign-in before reconciling. While `complete` is false boxd is still metering the day, so wait and read
-  again rather than chasing the difference.
+- Without an owner's or admin's sign-in every metered figure, `charged` and `chargedDifference` are `null` with boxd's
+  reason in `unavailable`; read again with that sign-in before reconciling. While `complete` is false boxd is still
+  metering the day, so wait and read again rather than chasing the difference.
 
 Run the check once a day, after boxd marks the previous day complete, and keep each day's reconciliation beside the
 invoice line it was checked against.

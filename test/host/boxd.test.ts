@@ -349,6 +349,10 @@ describe("the plugin on OpenCode 2.4.1", () => {
           rates: { vcpu_hour_micro: 39000, ram_gib_hour_micro: 12000, disk_gib_hour_micro: 80 },
           machines: [],
         }
+        state.billing = {
+          currency: "EUR",
+          entries: [{ entry_id: "ba_1", kind: "usage_charge", amount_micro: -1_400_000, created_at: Math.floor(Date.parse("2020-01-01T23:45:00Z") / 1000) }],
+        }
       })
       const sessionID = await session(host, "build")
       const answer = await attempt(host, sessionID, "build", "boxd_status", "reject", { include: ["cost"], day: "2020-01-01" })
@@ -360,8 +364,9 @@ describe("the plugin on OpenCode 2.4.1", () => {
             day: "2020-01-01",
             currency: "EUR",
             complete: true,
+            charged: 1.4,
             lines: [{ product: null, works: 0, estimate: 0, metered: 1.5, difference: -1.5 }],
-            totals: { estimate: 0, metered: 1.5, difference: -1.5 },
+            totals: { estimate: 0, metered: 1.5, difference: -1.5, chargedDifference: 0.1 },
           },
         },
       })

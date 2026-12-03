@@ -160,8 +160,8 @@ export interface ReconcileLine {
 }
 
 /**
- * A past day's machine cost by product, reconciled with boxd's metered usage: one line per product, a line for the
- * organisation's machines no work of this ledger held, and their sums.
+ * A past day's machine cost by product, reconciled with boxd's metered usage and billing activity: one line per
+ * product, a line for the organisation's machines no work of this ledger held, and their sums.
  */
 export interface ReconcileBlock {
   readonly day: string
@@ -169,14 +169,19 @@ export interface ReconcileBlock {
   readonly currency: string
   /** boxd has marked the day complete; false while its metering still lags, or when it could not be read. */
   readonly complete: boolean
-  /** boxd's reason the metered figures are null. */
+  /** boxd's reason a metered or charged figure is null. */
   readonly unavailable?: string
+  /** What boxd charged the organisation for the day, from its `usage_charge` entries; null without a sign-in. */
+  readonly charged: number | null
   readonly lines: readonly ReconcileLine[]
   readonly totals: {
     readonly estimate: number
     /** boxd's day total, which the lines' metered figures sum to. */
     readonly metered: number | null
+    /** `estimate - metered`. */
     readonly difference: number | null
+    /** `metered - charged`; null when either figure is null. */
+    readonly chargedDifference: number | null
   }
 }
 
@@ -237,7 +242,7 @@ export interface CostBlock {
   }
   /** Machine-seconds and their estimate from the ledger alone: this ledger, today, and since the oldest open work. */
   readonly hours: CostHours
-  /** With `include: ["cost"]` and `day`: that past day's cost by product, against boxd's metered usage. */
+  /** With `include: ["cost"]` and `day`: that past day's cost by product, against boxd's metered usage and billing activity. */
   readonly reconcile?: ReconcileBlock
   /** With `include: ["cost"]`, at most `limit`. */
   readonly works?: ReadonlyArray<{ readonly workId: string; readonly machine: number | null; readonly model: number | null; readonly perHour: number }>

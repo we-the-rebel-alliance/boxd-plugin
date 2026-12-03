@@ -8,6 +8,7 @@ import {
   REGIONS,
   SIZE_VCPU,
   SIZES,
+  type BillingActivity,
   type MachineId,
   type MachineInfo,
   type MachineRow,
@@ -221,6 +222,33 @@ export function parseUsage(value: unknown, asOf: string): Usage {
     rates,
     machines,
   }
+}
+
+/** An instant from boxd's unix seconds or a date string, in ISO form. */
+function instantOf(value: unknown): string | undefined {
+  const seconds = number(value)
+  if (seconds !== undefined) return new Date(seconds * 1000).toISOString()
+  if (typeof value !== "string") return undefined
+  const parsed = Date.parse(value)
+  return Number.isNaN(parsed) ? undefined : new Date(parsed).toISOString()
+}
+
+/**
+ * `manage billing activity --json`: what boxd actually charged, in micro-units of its billing currency, newest first.
+ * Owners and admins only; the caller turns that refusal into `available: false`.
+ */
+export function parseBillingActivity(value: unknown): BillingActivity {
+  const item = record(value)
+  const currency = text(item.currency)?.toUpperCase() ?? "EUR"
+  const entries = rows(item, "entries", "items").flatMap((raw) => {
+    const entry = record(raw)
+    const kind = text(entry.kind)
+    const micro = number(entry.amount_micro)
+    const amount = micro !== undefined ? micro / MICRO : number(entry.amount)
+    const createdAt = instantOf(entry.created_at ?? entry.createdAt)
+    return kind && amount !== undefined && createdAt ? [{ kind, amount, createdAt }] : []
+  })
+  return { available: true, currency, entries }
 }
 
 const STORAGE = new Set(["local", "archiving", "archived", "unarchiving"])
