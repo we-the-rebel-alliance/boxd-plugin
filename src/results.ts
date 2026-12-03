@@ -566,6 +566,12 @@ export interface GoldenFailure extends Refusal {
   readonly repo: string
 }
 
+/** An allowed region a golden call left out because boxd says the organisation has not enabled it. */
+export interface GoldenSkip {
+  readonly region: Region
+  readonly error: "REGION_DISABLED"
+}
+
 export interface GoldenResult {
   readonly state: "built" | "present" | "pruned" | "partial" | "failed" | "building"
   readonly images: readonly GoldenImage[]
@@ -578,6 +584,8 @@ export interface GoldenResult {
    * slot is free.
    */
   readonly building?: readonly GoldenImage[]
+  /** Allowed regions left out because boxd says the organisation has not enabled them, once each. */
+  readonly skipped?: readonly GoldenSkip[]
   readonly warning?: WarningCode
   readonly next?: string
 }

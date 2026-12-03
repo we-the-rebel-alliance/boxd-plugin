@@ -6,6 +6,10 @@
   a machine of its own, and never wakes a hibernated or standby machine, checks the budget, resizes, runs setup, mints
   secrets, renews the lease or waits. The answer carries the work's current phase and `relabelled: true`, so an operator
   can label the factory's existing works without waking every one.
+- `boxd_golden` never builds in a region boxd says the organisation has not enabled. A warm rebuild, a single
+  repository's warm image and a version image leave such a region out, and the answer's `skipped` names it once with
+  `REGION_DISABLED` instead of reporting each repository there as a failure. A region named in `region` still answers
+  `REGION_DISABLED`.
 - `boxd_ensure({ select: "registry" })` restores each `untracked/` set at its own path, and the registry copy no longer
   nests a set inside another `untracked/`. The next sweep after an upgrade rewrites a copy that v0.1.0 to v0.1.2 made.
 - A nightly warm rebuild keeps at most `WARM_BUILD_CONCURRENCY` builders running in each region, including after the

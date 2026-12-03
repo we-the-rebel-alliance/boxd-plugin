@@ -140,8 +140,8 @@ invoice line it was checked against.
 
 Set the plugin option `warm` to the repositories whose checkouts, toolchains and dependencies a work should find
 already on its machine: one `{ repo, setup }` for each, where `setup` is a script here that installs them inside the
-checkout. The nightly automation rebuilds every warm image in every allowed region at the option `size`, and reports
-each failure in one line:
+checkout. The nightly automation rebuilds every warm image in every allowed region the organisation has enabled, and
+reports each failure in one line; a region the organisation has not enabled is skipped, not failed:
 
 ```ts
 import type { Automation } from "@opencode/plugin"
@@ -170,7 +170,8 @@ export default {
 - A few builders run in each region at once, counting the builds a previous run left running, so the rebuild stays
   inside the machine limit beside the lanes.
 - A failed build is one repository and region. The other repositories still rebuild, and `failures` names each one with
-  its code, message and next step.
+  its code, message and next step. A region the organisation has not enabled is not a failure: it appears once in
+  `skipped` with `REGION_DISABLED`, so the nightly report names only a repository whose setup failed.
 - A build still running when the call's bound comes is in `building`, not `failures`: it goes on, and the next run
   joins it. A repository that has not started by then is in `building` too, and a later run starts it only when its
   region has a free builder, so a second run made while builds are running starts no more than the free slots. The
