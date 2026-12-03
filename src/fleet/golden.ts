@@ -44,7 +44,7 @@ import {
   type Size,
   type SnapshotRow,
 } from "../ports.js"
-import type { GoldenFailure, GoldenImage, GoldenResult } from "../results.js"
+import type { GoldenFailure, GoldenImage, GoldenResult, GoldenSkip } from "../results.js"
 import type { FleetServices } from "../services.js"
 import { refusalResult, type CallContext } from "../call.js"
 import { runOne, type ItemContext } from "./list.js"
@@ -194,6 +194,17 @@ export function createGolden(services: FleetServices, settings: { readonly bound
       timer.unref?.()
       wait.signal.addEventListener("abort", onAbort, { once: true })
     })
+  }
+
+  /** The allowed regions a build may use now, and the ones boxd has already ruled out for the process. */
+  function buildable(allowedRegions: readonly Region[]): { readonly regions: readonly Region[]; readonly skipped: ReadonlySet<Region> } {
+    const skipped = new Set(allowedRegions.filter((region) => boxd.notEnabled().has(region)))
+    return { regions: allowedRegions.filter((region) => !skipped.has(region)), skipped }
+  }
+
+  /** Each skipped region once, in boxd's region order, as a golden answer spells it. */
+  function skipsOf(regions: ReadonlySet<Region>): GoldenSkip[] {
+    return REGIONS.filter((region) => regions.has(region)).map((region) => ({ region, error: "REGION_DISABLED" as const }))
   }
 
   /** Runs `step`; once, when boxd's VM agent does not answer on a machine the build made or resized, reboots and retries. */
@@ -361,7 +372,7 @@ export function createGolden(services: FleetServices, settings: { readonly bound
 
   interface WarmOutcome {
     readonly image: GoldenImage
-    readonly state: "built" | "present" | "building"
+    readonly state: "built" | "present" | "building" | "skipped"
   }
 
   /** Settles `items` with at most `limit` running at once, in input order. */
@@ -388,7 +399,10 @@ export function createGolden(services: FleetServices, settings: { readonly bound
     })
   }
 
-  /** Settles every repository and region, with at most `WARM_BUILD_CONCURRENCY` builders in each region at once. */
+  /**
+   * Settles every repository and region, with at most `WARM_BUILD_CONCURRENCY` builders in each region at once. With
+   * `skipDisabled`, a region boxd rules out during the call starts no further build.
+   */
   async function settleWarmTargets(
     targets: ReadonlyArray<{ readonly repo: WarmRepository; readonly region: Region }>,
     size: Size,
@@ -397,13 +411,14 @@ export function createGolden(services: FleetServices, settings: { readonly bound
     signal: AbortSignal,
     until: number,
     context: OpContext,
+    skipDisabled: boolean,
   ): Promise<Array<PromiseSettledResult<WarmOutcome>>> {
     const settled: Array<PromiseSettledResult<WarmOutcome> | undefined> = new Array(targets.length)
     const regions = [...new Set(targets.map((target) => target.region))]
     await Promise.all(
       regions.map(async (region) => {
         const group = targets.map((target, index) => ({ target, index })).filter(({ target }) => target.region === region)
-        const results = await settleLimit(group, WARM_BUILD_CONCURRENCY, ({ target }) => buildWarm(target.repo, target.region, size, from, rebuild, signal, until, context))
+        const results = await settleLimit(group, WARM_BUILD_CONCURRENCY, ({ target }) => buildWarm(target.repo, target.region, size, from, rebuild, signal, until, context, skipDisabled))
         results.forEach((result, index) => {
           const entry = group[index]
           if (entry) settled[entry.index] = result
@@ -417,12 +432,24 @@ export function createGolden(services: FleetServices, settings: { readonly bound
   }
 
   /** Builds one repository's warm image in one region, first its version's image when that is missing. */
-  async function buildWarm(warm: WarmRepository, region: Region, size: Size, from: string, rebuild: boolean, signal: AbortSignal, until: number, context: OpContext): Promise<WarmOutcome> {
+  async function buildWarm(
+    warm: WarmRepository,
+    region: Region,
+    size: Size,
+    from: string,
+    rebuild: boolean,
+    signal: AbortSignal,
+    until: number,
+    context: OpContext,
+    skipDisabled: boolean,
+  ): Promise<WarmOutcome> {
     const version = services.hostVersion
     if (version === null) throw boxdError("GOLDEN_MISSING", "The OpenCode here reports no version, so no warm image can be built.")
     const versionName = imageName(options.goldenPrefix, version, size)
     const name = warmImageName(options.goldenPrefix, warm.repo, version, size)
     const image: GoldenImage = { region, name, opencode: version, size, repo: warm.repo }
+    // A refusal earlier in this call rules the region out for every target that has not started yet.
+    if (skipDisabled && boxd.notEnabled().has(region)) return { image, state: "skipped" }
     const present = await images(context)
     if (!rebuild && present.some((row) => row.region === region && row.name === name)) return { image, state: "present" }
     if (!present.some((row) => row.region === region && row.name === versionName)) {
@@ -515,22 +542,27 @@ export function createGolden(services: FleetServices, settings: { readonly bound
 
     if (warmAll) {
       return runOne({ signal: call.signal, ...(settings.bound ? { boundMs: settings.bound() } : {}), now }, async (item: ItemContext) => {
-        const targets = options.warm.flatMap((repo) => allowed.map((region) => ({ repo, region })))
-        const settled = await settleWarmTargets(targets, size as Size, from, input.rebuild === true, call.signal, item.deadline, context)
+        const start = buildable(allowed)
+        const targets = options.warm.flatMap((repo) => start.regions.map((region) => ({ repo, region })))
+        const settled = await settleWarmTargets(targets, size as Size, from, input.rebuild === true, call.signal, item.deadline, context, true)
         const images: GoldenImage[] = []
         const building: GoldenImage[] = []
         const failures: GoldenFailure[] = []
+        const skipped = new Set<Region>(start.skipped)
         let built = 0
         let bug: unknown
         for (const [index, outcome] of settled.entries()) {
           const target = targets[index]
           if (!target) continue
           if (outcome.status === "fulfilled") {
-            if (outcome.value.state === "building") building.push(outcome.value.image)
+            if (outcome.value.state === "skipped") skipped.add(target.region)
+            else if (outcome.value.state === "building") building.push(outcome.value.image)
             else {
               images.push(outcome.value.image)
               if (outcome.value.state === "built") built += 1
             }
+          } else if (outcome.reason instanceof BoxdError && outcome.reason.code === "REGION_DISABLED") {
+            skipped.add(target.region)
           } else if (outcome.reason instanceof BoxdError) {
             failures.push({ ...refusalResult(outcome.reason), region: target.region, repo: target.repo.repo })
           } else {
@@ -538,6 +570,7 @@ export function createGolden(services: FleetServices, settings: { readonly bound
           }
         }
         if (bug !== undefined) throw bug
+        const skippedList = skipsOf(skipped)
         const warning = built > 0 && !(await secretsKnown(context)) ? ("NO_MODEL_CREDENTIAL" as const) : undefined
         const state =
           failures.length > 0
@@ -554,6 +587,7 @@ export function createGolden(services: FleetServices, settings: { readonly bound
         return {
           state,
           images,
+          ...(skippedList.length ? { skipped: skippedList } : {}),
           ...(building.length ? { building, next: 'The entries in building are still running, or wait for a free builder in their region; call boxd_golden({ warm: "all", rebuild: true }) again to join and start them.' } : {}),
           ...(warning ? { warning, next: "Give works a model key: a sealed, host-bound boxd env secret, a separately named secret per provider, or opencode auth login on one work's own machine." } : {}),
           ...(failures.length ? { failures, next: 'Read each failure, fix its setup script, then call boxd_golden({ warm: "all", rebuild: true }) again.' } : {}),
@@ -563,49 +597,79 @@ export function createGolden(services: FleetServices, settings: { readonly bound
 
     return runOne({ signal: call.signal, ...(settings.bound ? { boundMs: settings.bound() } : {}), now }, async (item: ItemContext) => {
       if (warm) {
+        const all = region === "all"
+        const start = all ? buildable(allowed) : { regions: [region as Region], skipped: new Set<Region>() }
         const settled = await settleWarmTargets(
-          regions.map((region) => ({ repo: warm, region })),
+          start.regions.map((where) => ({ repo: warm, region: where })),
           size as Size,
           from,
           input.rebuild === true,
           call.signal,
           item.deadline,
           context,
+          all,
         )
-        const failure = settled.find((entry): entry is PromiseRejectedResult => entry.status === "rejected")
+        const skipped = new Set<Region>(start.skipped)
+        const failure = settled.find((entry, index): entry is PromiseRejectedResult => {
+          if (entry.status !== "rejected") return false
+          const target = start.regions[index]
+          if (all && target && entry.reason instanceof BoxdError && entry.reason.code === "REGION_DISABLED") {
+            skipped.add(target)
+            return false
+          }
+          return true
+        })
         if (failure) throw failure.reason
-        const results = settled.map((entry) => (entry as PromiseFulfilledResult<WarmOutcome>).value)
-        const images = results.filter((entry) => entry.state !== "building").map((entry) => entry.image)
+        const results = settled.filter((entry): entry is PromiseFulfilledResult<WarmOutcome> => entry.status === "fulfilled").map((entry) => entry.value)
+        const images = results.filter((entry) => entry.state !== "building" && entry.state !== "skipped").map((entry) => entry.image)
         const building = results.filter((entry) => entry.state === "building").map((entry) => entry.image)
         const built = results.filter((entry) => entry.state === "built").length
+        const skippedList = skipsOf(skipped)
         const warning = built > 0 && !(await secretsKnown(context)) ? ("NO_MODEL_CREDENTIAL" as const) : undefined
         return {
           state: images.length > 0 ? (built > 0 ? "built" : "present") : building.length > 0 ? "building" : "present",
           images,
+          ...(skippedList.length ? { skipped: skippedList } : {}),
           ...(building.length ? { building, next: "The entries in building are still running, or wait for a free builder in their region; call the same boxd_golden call again to join and start them." } : {}),
           ...(warning ? { warning, next: "Give works a model key: a sealed, host-bound boxd env secret, a separately named secret per provider, or opencode auth login on one work's own machine." } : {}),
         }
       }
       const name = imageName(options.goldenPrefix, services.hostVersion, size as Size)
+      const all = region === "all"
+      const start = all ? buildable(regions) : { regions, skipped: new Set<Region>() }
       const present = await images(context)
-      const wanted = regions.map((where) => ({ region: where, exists: present.some((row) => row.region === where && row.name === name) }))
+      const wanted = start.regions.map((where) => ({ region: where, exists: present.some((row) => row.region === where && row.name === name) }))
       const toBuild = wanted.filter((entry) => input.rebuild === true || !entry.exists)
       const settled = await Promise.allSettled(
         toBuild.map((entry) => build({ region: entry.region, size: size as Size, base: from, name }, { signal: call.signal, until: item.deadline })),
       )
-      const failure = settled.find((entry): entry is PromiseRejectedResult => entry.status === "rejected")
+      const skipped = new Set<Region>(start.skipped)
+      let failure: PromiseRejectedResult | undefined
+      for (const [index, entry] of settled.entries()) {
+        if (entry.status !== "rejected") continue
+        const target = toBuild[index]
+        // A region boxd refuses during the call is left out, not a failed image; no target was left to skip.
+        if (all && target && entry.reason instanceof BoxdError && entry.reason.code === "REGION_DISABLED") {
+          skipped.add(target.region)
+          continue
+        }
+        failure = entry
+        break
+      }
       if (failure) throw failure.reason
-      const built = settled.map((entry) => (entry as PromiseFulfilledResult<GoldenImage | typeof STILL_BUILDING>).value)
+      const built = settled.filter((entry): entry is PromiseFulfilledResult<GoldenImage | typeof STILL_BUILDING> => entry.status === "fulfilled").map((entry) => entry.value)
       if (built.includes(STILL_BUILDING)) {
         throw boxdError("TIMEOUT", `The golden build of ${name} is still running after this call's bound; it goes on, and the same boxd_golden call joins it.`, { step: "golden build" })
       }
-      const result = wanted.map(
-        (entry) => (built as GoldenImage[]).find((image) => image.region === entry.region) ?? { region: entry.region, name, opencode: services.hostVersion!, size: size as Size },
-      )
+      const result = wanted
+        .filter((entry) => !skipped.has(entry.region))
+        .map((entry) => (built as GoldenImage[]).find((image) => image.region === entry.region) ?? { region: entry.region, name, opencode: services.hostVersion!, size: size as Size })
+      const skippedList = skipsOf(skipped)
       const warning = built.length > 0 && !(await secretsKnown(context)) ? ("NO_MODEL_CREDENTIAL" as const) : undefined
       return {
         state: built.length > 0 ? "built" : "present",
         images: result,
+        ...(skippedList.length ? { skipped: skippedList } : {}),
         ...(warning ? { warning, next: "Give works a model key: a sealed, host-bound boxd env secret, a separately named secret per provider, or opencode auth login on one work's own machine." } : {}),
       }
     })
