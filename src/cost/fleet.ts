@@ -180,7 +180,7 @@ export function labelGroups(works: readonly WorkSnapshot[], records: readonly Wo
   // The day's cents go to the largest group, so the groups add up to the day's estimate at two decimals, not just near it.
   const drift = moneyOf(counted.reduce((sum, group) => sum + group.todayCost, 0)) - rows.reduce((sum, group) => sum + group.todayCost, 0)
   let largest = 0
-  for (const [index, row] of rows.entries()) if (row.todayCost > (rows[largest]?.todayCost ?? 0)) largest = index
+  for (const [index, group] of counted.entries()) if (group.todayCost > (counted[largest]?.todayCost ?? 0)) largest = index
   const target = rows[largest]
   if (Math.abs(drift) > 0.005 && target !== undefined) rows[largest] = { ...target, todayCost: moneyOf(target.todayCost + drift) }
   return {

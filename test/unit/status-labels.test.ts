@@ -126,20 +126,23 @@ describe("todayCost", () => {
     }
   })
 
-  test("rounds each group to cents, and the largest takes the remainder so the groups add up to the day's estimate", async () => {
+  test("rounds each group to cents, and the largest group, not the first, takes the remainder so the groups add up to the day's estimate", async () => {
     const world = await startWorld({ cost: "real" })
     try {
       const at = world.clock.now
       await world.bulk([
         { workId: "a", labels: { product: "alpha" }, hours: metered(at, 0.004) },
         { workId: "b", labels: { product: "beta" }, hours: metered(at, 0.004) },
+        { workId: "c", labels: { product: "gamma" }, hours: metered(at, 0.0045) },
       ])
       await world.watcher.tick()
       const answer = await fleetStatus(world.services, statusInput({ by: "product" }), { tag, guestReads: false })
       const groups = answer.labelGroups?.groups ?? []
+      // Each rounds to zero; the day is 0.0125, so one cent remains and belongs to gamma, the largest, not alpha, the first.
       expect(groups.map(({ label, todayCost }) => [label, todayCost])).toEqual([
-        ["alpha", 0.01],
+        ["alpha", 0],
         ["beta", 0],
+        ["gamma", 0.01],
       ])
       expect(groups.reduce((sum, group) => sum + group.todayCost, 0)).toBe(Math.round(answer.cost.hours.today.estimate.amount * 100) / 100)
     } finally {
