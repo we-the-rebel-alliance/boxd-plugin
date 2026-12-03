@@ -4,14 +4,17 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { figures, labelGroups } from "../../src/cost/fleet.js"
 import { PUBLIC_RATES } from "../../src/cost/rates.js"
+import { machineRuns } from "../../src/fleet/machines.js"
 import { fleetStatus, statusInput } from "../../src/fleet/status.js"
 import { localDay } from "../../src/ledger/hours.js"
 import type { MachineId, WorkSnapshot } from "../../src/ports.js"
+import type { EnsureResult } from "../../src/results.js"
 import { T0, work } from "../support/cost-fakes.js"
 import { startWorld, type World } from "../support/fleet-world.js"
 
 const EUR = PUBLIC_RATES.EUR
 const tag = { callId: "status-labels", source: "boxd_status" } as const
+const call = () => ({ sessionID: "ses_coordinator", agent: "build", messageID: "msg_1", id: "call_relabel", signal: new AbortController().signal, via: "rpc" as const })
 
 const hoursToday = (seconds: number) => ({
   existedSeconds: seconds,
@@ -91,6 +94,23 @@ describe("boxd_status by label", () => {
     expect(answer.labelGroups?.groups.map((group) => [group.label, group.awake, group.asleep, group.open])).toEqual([
       ["alpha", 1, 0, 1],
       ["beta", 0, 1, 1],
+    ])
+  })
+
+  test("a relabel without a wake moves the work out of unlabelled", async () => {
+    world = await startWorld()
+    await world.bulk([{ workId: "sleepy", status: "hibernated" }])
+    await world.watcher.tick()
+    const before = await fleetStatus(world.services, statusInput({ by: "product" }), { tag, guestReads: false })
+    expect(before.labelGroups?.groups.map((group) => group.label)).toEqual(["unlabelled"])
+
+    const result = (await machineRuns(world.services, { intervalMs: 50 }).boxd_ensure({ workId: "sleepy", labels: { product: "alpha", role: "lane" } }, call())) as EnsureResult
+    expect(result).toMatchObject({ state: "asleep", relabelled: true })
+
+    await world.watcher.tick()
+    const after = await fleetStatus(world.services, statusInput({ by: "product" }), { tag, guestReads: false })
+    expect(after.labelGroups?.groups.map(({ label, awake, busy, asleep, open }) => ({ label, awake, busy, asleep, open }))).toEqual([
+      { label: "alpha", awake: 0, busy: 0, asleep: 1, open: 1 },
     ])
   })
 

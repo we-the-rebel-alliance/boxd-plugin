@@ -209,6 +209,108 @@ describe("boxd_ensure: a new work", () => {
     })
   })
 
+  test("a relabel of a hibernated work sets its record and work.* labels without a wake, budget, setup or guest action", async () => {
+    const k = await kit()
+    const machine = await known(k, "resting", { labels: { product: "before", role: "lane", task: "old-task" } }, { status: "hibernated" })
+    k.counter.fake.update((state) => {
+      const row = state.machines.find((entry) => entry.id === machine.id)
+      if (!row) return
+      row.labels["work.product"] = "before"
+      row.labels["work.role"] = "lane"
+      row.labels["work.task"] = "old-task"
+    })
+    k.reset()
+    // A budget check would refuse here: the relabel path must not make one.
+    k.budgetReached = true
+    const labels = { product: "checkout", role: "review", feature: "boxd-plugin/59" }
+    const result = (await k.runs.boxd_ensure({ workId: "resting", labels }, k.call())) as EnsureResult
+    expect(result).toMatchObject({ state: "asleep", relabelled: true, workId: "resting", created: false })
+    expect((await k.record("resting"))?.labels).toEqual(labels)
+    expect(k.counter.fake.read().machines.find((entry) => entry.id === machine.id)?.labels).toMatchObject({
+      "work.product": "checkout",
+      "work.role": "review",
+      "work.feature": "boxd-plugin/59",
+      "work.task": "",
+    })
+    const calls = k.calls()
+    expect(calls.some((entry) => entry.startsWith("machine wake"))).toBe(false)
+    expect(calls.some((entry) => entry.startsWith("machine exec"))).toBe(false)
+    expect(calls.some((entry) => entry.startsWith("machine cp"))).toBe(false)
+    expect(calls.some((entry) => entry.startsWith("machine config"))).toBe(false)
+    expect(calls.some((entry) => entry.startsWith("machine resize"))).toBe(false)
+    expect(k.guest.sessions.size).toBe(0)
+  })
+
+  test("a relabel of a running work changes its labels and leaves its session untouched", async () => {
+    const k = await kit()
+    await known(k, "awake", { session: { rootId: "ses_awake", notify: "ses_coordinator" } })
+    k.reset()
+    const labels = { product: "checkout", role: "lane" }
+    const result = (await k.runs.boxd_ensure({ workId: "awake", labels }, k.call())) as EnsureResult
+    expect(result).toMatchObject({ state: "ready", relabelled: true })
+    expect((await k.record("awake"))?.labels).toEqual(labels)
+    expect((await k.record("awake"))?.session).toEqual({ rootId: "ses_awake", notify: "ses_coordinator" })
+    expect(k.calls().some((entry) => entry.startsWith("machine wake"))).toBe(false)
+    expect(k.calls().some((entry) => entry.startsWith("machine exec"))).toBe(false)
+    expect(k.guest.sessions.size).toBe(0)
+  })
+
+  test("a relabel of a slot work records the labels and sets no machine label", async () => {
+    const k = await kit()
+    await k.golden("fra")
+    await k.runs.boxd_ensure({ workId: "slot-label", machine: "common", region: "fra" }, k.call())
+    const labelsOf = () => k.counter.fake.read().machines.find((entry) => entry.name === "oc-shared-common")!.labels
+    const before = { ...labelsOf() }
+    k.reset()
+    const labels = { product: "checkout", role: "lane", feature: "boxd-plugin/59" }
+    const result = (await k.runs.boxd_ensure({ workId: "slot-label", labels }, k.call())) as EnsureResult
+    expect(result).toMatchObject({ state: "ready", relabelled: true })
+    expect((await k.record("slot-label"))?.labels).toEqual(labels)
+    expect(labelsOf()).toEqual(before)
+    expect(k.calls().some((entry) => entry.startsWith("machine label"))).toBe(false)
+  })
+
+  test("a relabel list answers each work in input order", async () => {
+    const k = await kit()
+    await known(k, "one", {}, { status: "hibernated" })
+    await known(k, "two")
+    await known(k, "three", {}, { status: "hibernated" })
+    k.reset()
+    const works = [
+      { workId: "one", labels: { product: "alpha" } },
+      { workId: "two", labels: { product: "beta", role: "lane" } },
+      { workId: "three", labels: { product: "alpha", task: "boxd-plugin/204" } },
+    ]
+    const list = (await k.runs.boxd_ensure({ works }, k.call())) as ListResult<EnsureResult>
+    expect(list.state).toBe("done")
+    expect(list.results.map((entry) => [(entry as EnsureResult).workId, entry.state, (entry as EnsureResult).relabelled])).toEqual([
+      ["one", "asleep", true],
+      ["two", "ready", true],
+      ["three", "asleep", true],
+    ])
+    expect((await k.record("one"))?.labels).toEqual({ product: "alpha" })
+    expect((await k.record("two"))?.labels).toEqual({ product: "beta", role: "lane" })
+    expect((await k.record("three"))?.labels).toEqual({ product: "alpha", task: "boxd-plugin/204" })
+  })
+
+  test("a relabel of a work whose record is closed is refused, and nothing is created", async () => {
+    const k = await kit()
+    await k.write(workRecord("closed-work", { state: "closed" }))
+    const error = await errorOf(k.runs.boxd_ensure({ workId: "closed-work", labels: { product: "alpha" } }, k.call()))
+    expect(error).toMatchObject({ code: "NOT_OURS" })
+    expect(k.calls()).toEqual([])
+  })
+
+  test("an item with labels and any other key keeps the full path", async () => {
+    const k = await kit()
+    await known(k, "full-path", {}, { status: "hibernated" })
+    k.reset()
+    const result = (await k.runs.boxd_ensure({ workId: "full-path", labels: { product: "alpha" }, wait: "none" }, k.call())) as EnsureResult
+    expect(result.state).toBe("starting")
+    expect(result.relabelled).toBeUndefined()
+    expect(k.calls().some((entry) => entry.startsWith("machine wake"))).toBe(true)
+  })
+
   test("a slot work records its labels, and the shared machine carries none of them", async () => {
     const k = await kit()
     await k.golden("fra")
