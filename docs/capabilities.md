@@ -7,7 +7,7 @@ Every method, source, action and bus event the manifest declares.
 
 | Method | Class | Accounts | Operations |
 |---|---|---|---|
-| `status` | read | none | `boxd.machine.list`, `boxd.manage.machine-limit`, `boxd.manage.usage`, `boxd.env.list`, `boxd.snapshots.list`, `boxd.machine.exec`, `boxd.local.ledger.read` |
+| `status` | read | none | `boxd.machine.list`, `boxd.manage.machine-limit`, `boxd.manage.usage`, `boxd.manage.billing-activity`, `boxd.env.list`, `boxd.snapshots.list`, `boxd.machine.exec`, `boxd.local.ledger.read` |
 | `events_list` | read | none | `boxd.local.ledger.read` |
 | `job` | read | none | `boxd.machine.list`, `boxd.machine.exec`, `boxd.local.ledger.read` |
 | `read` | read | none | `boxd.machine.list`, `boxd.machine.exec` |
@@ -102,10 +102,14 @@ None.
   figures sum to `totals.metered`. The estimate is the watcher's cost event for the day, else the counters' own part of
   it, with closed works included. The metered figure is one `boxd manage usage --since <the day's local midnight>
   --until <the next>` read, matched to works by machine id; a shared machine's cost is split across its slot works in
-  proportion to their estimates, so it is counted once. Without an owner's or admin's sign-in every metered figure is
-  `null`, `unavailable` gives boxd's reason, and the estimate stands alone; `complete` is false while boxd has not
-  marked the day complete. A `day` that is today or later, malformed, or sent without `include: ["cost"]` is an input
-  refusal.
+  proportion to their estimates, so it is counted once. `charged` is what boxd actually charged the organisation for the
+  same window, from one `boxd manage billing activity --since <the day's local midnight> --until <the next> --all` read
+  whose `usage_charge` entries are summed as a positive amount; `totals.chargedDifference` is `metered - charged`.
+  Billing activity settles every 15 minutes, so the day's last settlement can fall just after midnight and a difference
+  of up to one settlement is expected. The product lines stay the metered split, because boxd charges the organisation,
+  not a machine. Without an owner's or admin's sign-in every metered figure and `charged` are `null`, `unavailable` gives
+  boxd's reason, and the estimate stands alone; `complete` is false while boxd has not marked the day complete. A `day`
+  that is today or later, malformed, or sent without `include: ["cost"]` is an input refusal.
 - **Machines against the limit.** The `/boxd` report counts the organisation's machines against boxd's limit from the
   all-region listing and the machine limit the fleet read already takes, with no usage read and no owner's sign-in. Its
   `Machines:` line reads, for example, `1,180 of 1,250 in use (40 running, 12 standby, 1,128 hibernated); 31 are this

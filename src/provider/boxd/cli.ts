@@ -1,5 +1,5 @@
 /**
- * The boxd CLI port, v1 (design §4.1, §3): the laptop CLI 0.3.8 through the runner. Every call passes `--region` (or
+ * The boxd CLI port, v1 (design §4.1, §3): the laptop CLI 0.3.10 through the runner. Every call passes `--region` (or
  * `--region all` for a list), every change acts on a machine id that `checkOwned` resolved in this call, a read exec
  * passes the read rule first, and every failure is read through the one stderr table (`./errors-table.ts`).
  *
@@ -38,6 +38,7 @@ import {
 } from "../../ports.js"
 import {
   backupsArgs,
+  billingActivityArgs,
   copyFromArgs,
   copyStdinToArgs,
   copyToArgs,
@@ -66,7 +67,7 @@ import {
 } from "./argv.js"
 import { classify, failure, type Asked } from "./errors-table.js"
 import { assertLaptopCli } from "./flavor.js"
-import { parseCreated, parseJson, parseListing, parseMachine, parseMachineLimit, parseSecrets, parseSnapshots, parseUsage, regionLimits } from "./parse.js"
+import { parseBillingActivity, parseCreated, parseJson, parseListing, parseMachine, parseMachineLimit, parseSecrets, parseSnapshots, parseUsage, regionLimits } from "./parse.js"
 
 export interface BoxdCliOptions {
   /** The laptop boxd binary; `boxd` on the server's PATH by default. */
@@ -426,6 +427,18 @@ export function createBoxdCli(options: BoxdCliOptions): BoxdPort {
       } catch (error) {
         if (error instanceof BoxdError && error.code === "BOXD_FAILED" && USAGE_REFUSED.test(error.what)) {
           return { available: false, reason: "boxd's machine usage is for organisation owners and admins." }
+        }
+        throw error
+      }
+    },
+
+    async billingActivity(since, until, context) {
+      try {
+        const result = await cli(billingActivityArgs(since, until), context, TIMEOUTS.cliRead)
+        return parseBillingActivity(parseJson(result.stdout, "boxd manage billing activity"))
+      } catch (error) {
+        if (error instanceof BoxdError && error.code === "BOXD_FAILED" && USAGE_REFUSED.test(error.what)) {
+          return { available: false, reason: "boxd's billing activity is for organisation owners and admins." }
         }
         throw error
       }
