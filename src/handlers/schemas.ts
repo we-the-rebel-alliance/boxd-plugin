@@ -108,12 +108,12 @@ export const STATUS_INPUT: JsonSchema = object({
   include: {
     type: "array",
     items: { type: "string", enum: ["cost"] },
-    description: 'The figures to add: "cost" with day reconciles that day against boxd\'s metered usage.',
+    description: 'The figures to add: "cost" with day reconciles that day against boxd\'s metered usage and what it charged.',
   },
   day: {
     type: "string",
     pattern: "^\\d{4}-\\d{2}-\\d{2}$",
-    description: 'With include: ["cost"], a past local day, YYYY-MM-DD, to reconcile against boxd\'s metered usage. Today or a later day is refused.',
+    description: 'With include: ["cost"], a past local day, YYYY-MM-DD, to reconcile against boxd\'s metered usage and billing activity. Today or a later day is refused.',
   },
   list: { type: "string", enum: ["works"], description: 'For a consumer binding the boxd.works.list snapshot: "works" answers the contract\'s list output instead of the plugin status.' },
 })

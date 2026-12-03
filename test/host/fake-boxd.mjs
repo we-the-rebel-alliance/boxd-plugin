@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A fake laptop boxd CLI (0.3.8; the external surface is recorded in `test/fixtures/boxd-cli-help.json`) for the unit
+// A fake laptop boxd CLI (0.3.10; the external surface is recorded in `test/fixtures/boxd-cli-help.json`) for the unit
 // and host tests, and the fake laptop `opencode` beside it
 // (`--as-opencode`). It never touches a real machine: every command answers from a JSON state file (BOXD_FAKE_STATE),
 // with the real CLI's argv, JSON keys and error words, so a wrong flag fails here as it would there.
@@ -125,6 +125,7 @@ const SPEC = {
   "machine cp": { flags: { "-r": 0, "--mode": 1 }, positionals: 2 },
   "manage machine-limit": { flags: {}, positionals: 1 },
   "manage usage": { flags: { "--since": 1, "--until": 1 }, positionals: 0 },
+  "manage billing activity": { flags: { "--since": 1, "--until": 1, "--all": 0 }, positionals: 0 },
   "snapshots list": { flags: {}, positionals: 0 },
   "snapshots save": { flags: {}, positionals: 2 },
   "snapshots rm": { flags: { "-y": 0, "--confirm": 0 }, positionals: 1 },
@@ -133,13 +134,15 @@ const SPEC = {
 }
 
 function parse(args) {
-  const verb = `${args[0] ?? ""} ${args[1] ?? ""}`
-  const spec = SPEC[verb]
+  const verb = Object.keys(SPEC)
+    .sort((a, b) => b.split(" ").length - a.split(" ").length)
+    .find((candidate) => candidate.split(" ").every((part, index) => args[index] === part))
+  const spec = verb === undefined ? undefined : SPEC[verb]
   if (!spec) fail(`error: unrecognized subcommand '${args.slice(0, 2).join(" ")}'`, 2)
   const flags = {}
   const positionals = []
   let rest
-  for (let index = 2; index < args.length; index++) {
+  for (let index = verb.split(" ").length; index < args.length; index++) {
     const token = args[index]
     if (token === "--") {
       rest = args.slice(index + 1)
@@ -375,6 +378,12 @@ switch (verb) {
     const state = read()
     if (!state.usage) fail("error: machine usage is for org owners and admins only")
     out(state.usage)
+    break
+  }
+  case "manage billing activity": {
+    const state = read()
+    if (!state.billing) fail("error: billing activity is for org owners and admins only")
+    out(state.billing)
     break
   }
   case "snapshots list": {

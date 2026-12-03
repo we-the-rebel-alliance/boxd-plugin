@@ -8,7 +8,7 @@ import { createCost } from "../../src/cost/index.js"
 import { boxdError } from "../../src/errors.js"
 import type { Phase, SavedState, WorkRecord } from "../../src/ledger/types.js"
 import { parseOptions } from "../../src/options.js"
-import type { FleetWatch, Listing, MachineId, MachineName, MachineRow, PhaseAnswer, Region, Usage, WorkEvent, WorkSnapshot } from "../../src/ports.js"
+import type { FleetWatch, Listing, MachineId, MachineName, MachineRow, PhaseAnswer, Region, Usage, BillingActivity, WorkEvent, WorkSnapshot } from "../../src/ports.js"
 import type { ListResult } from "../../src/results.js"
 import type { ActionContext, CostServices, FleetActions, SelectorValues } from "../../src/services.js"
 
@@ -163,6 +163,7 @@ export interface Fakes {
   readonly root: string
   clock: { now: Date }
   usage: Usage
+  billing: BillingActivity
   /** The ledger's events, for the day reconciliation's cost events. */
   readonly events: WorkEvent[]
   /** The guest's phase answer per work id; idle by default. `throws` makes the read fail. */
@@ -178,7 +179,7 @@ export const LEDGER_ID = "0a1b2c3d4e"
 
 export const RATES_EUR = { currency: "EUR", vcpuHour: 0.039, ramGiBHour: 0.012, diskGiBHour: 0.00008, source: "usage" } as const
 
-export function fakes(input: { options?: Record<string, unknown>; works?: WorkSnapshot[]; records?: WorkRecord[]; usage?: Usage } = {}): Fakes {
+export function fakes(input: { options?: Record<string, unknown>; works?: WorkSnapshot[]; records?: WorkRecord[]; usage?: Usage; billing?: BillingActivity } = {}): Fakes {
   const root = tempRoot("boxd-cost-")
   const watch = fakeWatch(input.works ?? [])
   const actions = fakeActions()
@@ -191,6 +192,7 @@ export function fakes(input: { options?: Record<string, unknown>; works?: WorkSn
   const state = {
     clock: { now: T0 },
     usage: input.usage ?? ({ available: true, currency: "EUR", total: 2, estimated: true, complete: true, asOf: T0.toISOString(), rates: RATES_EUR, machines: [] } as Usage),
+    billing: input.billing ?? ({ available: true, currency: "EUR", entries: [] } as BillingActivity),
     phases: new Map<string, Partial<PhaseAnswer> & { throws?: boolean }>(),
     statuses: new Map<string, MachineRow["status"]>(),
     labels: new Map<string, Record<string, string>>(),
@@ -249,6 +251,10 @@ export function fakes(input: { options?: Record<string, unknown>; works?: WorkSn
       usage: async (since: string, until?: string) => {
         calls.push(until === undefined ? `usage ${since}` : `usage ${since} ${until}`)
         return state.usage
+      },
+      billingActivity: async (since: string, until: string) => {
+        calls.push(`billing ${since} ${until}`)
+        return state.billing
       },
       list: async () => {
         calls.push("list")

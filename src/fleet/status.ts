@@ -68,7 +68,7 @@ export interface StatusInput {
   readonly since?: number
   readonly limit: number
   readonly include: readonly StatusInclude[]
-  /** With `cost`: a past local day to reconcile with boxd's metered usage. */
+  /** With `cost`: a past local day to reconcile with boxd's metered usage and billing activity. */
   readonly day?: string
   /**
    * The order `view: "all"` lists works in: by id (the model's status), or newest activity first, which the works list
