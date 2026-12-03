@@ -116,6 +116,27 @@ describe("boxd_status", () => {
     expect(capped.machines.more).toBe(2)
   })
 
+  test("an adopted work a keep selector names has no adopted attention line", async () => {
+    await world.dispose()
+    world = await startWorld({ options: { keep: ["team=lead"] } })
+    await world.bulk([{ workId: "lead-work" }, { workId: "left-work" }])
+    const at = world.clock.now.toISOString()
+    for (const workId of ["lead-work", "left-work"]) {
+      await world.record(workId, (record) => ({
+        ...record,
+        lastSubmit: undefined,
+        session: { rootId: `ses_${workId.replace(/-/g, "_")}` },
+        adopted: { at, from: "orphan" },
+        run: { outcome: "completed", at },
+      }))
+    }
+    world.counter.fake.update((state) => {
+      state.machines.find((machine) => machine.name === "oc-lead-work")!.labels.team = "lead"
+    })
+    const answer = await status({ view: "attention" })
+    expect(answer.attention?.map((item) => ({ workId: item.workId, why: item.why }))).toEqual([{ workId: "left-work", why: "adopted" }])
+  })
+
   test("machines counts the all-region listing it already took, and a work by its record even without the label", async () => {
     // A machine made before the ledger label existed: an open record names it, so it is this ledger's work.
     await world.bulk([{ workId: "ours", status: "hibernated" }])

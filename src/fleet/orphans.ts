@@ -25,7 +25,7 @@ function legacyLabels(labels: Readonly<Record<string, string>>): boolean {
 }
 
 /** Whether a `keep` selector matches: a bare key by its presence, `key=value` by its value. */
-function kept(labels: Readonly<Record<string, string>>, selectors: readonly string[]): boolean {
+export function keptBy(labels: Readonly<Record<string, string>>, selectors: readonly string[]): boolean {
   return selectors.some((selector) => {
     const at = selector.indexOf("=")
     return at < 0 ? labels[selector] !== undefined : labels[selector.slice(0, at)] === selector.slice(at + 1)
@@ -71,7 +71,7 @@ export function classifyMachines(machines: readonly MachineRow[], records: reado
             ? "golden"
             : labels[LEDGER_LABEL] !== undefined && labels[LEDGER_LABEL] !== ledgerId
               ? "other-ledger"
-              : kept(labels, keep)
+              : keptBy(labels, keep)
                 ? "kept"
                 : "orphan"
       if (machineClass !== "orphan") return { row: machine, machineClass, actionable: false }

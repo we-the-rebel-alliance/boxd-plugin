@@ -614,8 +614,8 @@ describe("the plugin on OpenCode 2.4.1", () => {
     }
   })
 
-  test("boxd_harvest and boxd_drop with select adopted-idle save and remove only the idle adopted orphans", async () => {
-    const host = await startHost()
+  test("boxd_harvest and boxd_drop with select adopted-idle save and remove only the idle adopted orphans, never a kept one", async () => {
+    const host = await startHost({ options: { keep: ["team=lead"] } })
     try {
       const sessionID = await session(host, "build")
       const seed = await attempt(host, sessionID, "build", "boxd_ensure", "reject", { workId: "seed" })
@@ -654,15 +654,21 @@ describe("the plugin on OpenCode 2.4.1", () => {
       }
       orphan("adopted-idle-pushed", false)
       orphan("adopted-idle-unpushed", false, true)
+      orphan("adopted-kept", false)
       orphan("adopted-busy", true)
 
       const adopted = await attempt(host, sessionID, "build", "boxd_ensure", "reject", { select: "orphans" })
       expect(adopted.ok).toBe(true)
       const adoptedIds = (adopted.output as { results: Array<{ state: string; workId?: string }> }).results.filter((item) => item.state === "adopted").map((item) => item.workId)
-      expect(adoptedIds.sort()).toEqual(["adopted-busy", "adopted-idle-pushed", "adopted-idle-unpushed"])
+      expect(adoptedIds.sort()).toEqual(["adopted-busy", "adopted-idle-pushed", "adopted-idle-unpushed", "adopted-kept"])
+      // The operator labels its lead and names it in keep after adoption; the rule leaves it alone from then on.
+      host.boxd.fake.update((state) => {
+        state.machines.find((machine) => machine.name === "oc-adopted-kept")!.labels.team = "lead"
+      })
       const recordOf = (workId: string) => JSON.parse(readFileSync(join(host.ledger, "v1", "works", workId, "work.json"), "utf8")) as { state: string; saved?: unknown; adopted?: { from: string; busy?: boolean } }
       expect(recordOf("adopted-idle-pushed").adopted).toMatchObject({ from: "orphan" })
       expect(recordOf("adopted-idle-pushed").adopted?.busy).toBeUndefined()
+      expect(recordOf("adopted-kept").adopted).toMatchObject({ from: "orphan" })
       expect(recordOf("adopted-busy").adopted).toMatchObject({ from: "orphan", busy: true })
 
       host.boxd.fake.update((state) => { state.log = [] })
@@ -672,6 +678,7 @@ describe("the plugin on OpenCode 2.4.1", () => {
       const savedIds = (harvested.output as { results: Array<{ state: string; workId?: string }> }).results.filter((item) => item.state === "saved").map((item) => item.workId)
       expect(savedIds.sort()).toEqual(["adopted-idle-pushed", "adopted-idle-unpushed"])
       expect(recordOf("adopted-idle-unpushed").saved).toBeDefined()
+      expect(recordOf("adopted-kept").saved).toBeUndefined()
       expect(recordOf("adopted-busy").saved).toBeUndefined()
 
       const dropped = await attempt(host, sessionID, "build", "boxd_drop", "reject", { select: "adopted-idle" })
@@ -682,14 +689,17 @@ describe("the plugin on OpenCode 2.4.1", () => {
       expect(droppedByWork.get("adopted-idle-pushed")).toMatchObject({ state: "dropped" })
       expect(droppedByWork.get("adopted-idle-unpushed")).toMatchObject({ state: "refused", error: "UNPUSHED" })
       expect(droppedByWork.get("adopted-idle-unpushed")?.next).toContain("git push")
+      expect(droppedByWork.has("adopted-kept")).toBe(false)
       expect(droppedByWork.has("adopted-busy")).toBe(false)
 
       const machines = new Map(host.boxd.machines().map((machine) => [machine.name, machine]))
       expect(machines.get("oc-adopted-idle-pushed")?.status).toBe("destroyed")
       expect(machines.get("oc-adopted-idle-unpushed")?.status).toBe("running")
+      expect(machines.get("oc-adopted-kept")?.status).toBe("running")
       expect(machines.get("oc-adopted-busy")?.status).toBe("running")
       expect(recordOf("adopted-idle-pushed").state).toBe("closed")
       expect(recordOf("adopted-idle-unpushed").state).toBe("open")
+      expect(recordOf("adopted-kept").state).toBe("open")
       expect(recordOf("adopted-busy").state).toBe("open")
       // The busy orphan was never selected: no harvest or drop action reached it, and its session kept its transcript.
       // A background read of its phase is not a selection.
@@ -710,6 +720,7 @@ describe("the plugin on OpenCode 2.4.1", () => {
       })
       expect(report).toContain("adopted-idle-unpushed adopted")
       expect(report).not.toContain("adopted-busy adopted")
+      expect(report).not.toContain("adopted-kept adopted")
     } finally {
       await host.close()
     }
@@ -840,10 +851,16 @@ describe("the plugin on OpenCode 2.4.1", () => {
         const list = (await rpc.call({ rpcID: "boxd", method: "status", input: { sessionID, input: { list: "works" } }, location: host.location })).output
         return (list as { data: { items: Array<{ id: string; text: string }> } }).data.items
       }
-      const rows = await until("the works list shows three rows on the shared machine", async () => {
+      const rows = await until("the works list shows the three works' phases on the shared machine", async () => {
         const onMachine = (await works()).filter((item) => item.text.endsWith("on oc-shared-common"))
-        return onMachine.length === 3 ? onMachine : false
-      })
+        const text = new Map(onMachine.map((item) => [item.id, item.text]))
+        return onMachine.length === 3 &&
+          text.get("docs") === "idle, completed on oc-shared-common" &&
+          text.get("review") === "busy on oc-shared-common" &&
+          text.get("build") === "busy on oc-shared-common"
+          ? onMachine
+          : false
+      }, 90_000)
       expect(rows.map((row) => row.id).sort()).toEqual([...workIds].sort())
       const texts = new Map(rows.map((row) => [row.id, row.text]))
       expect(texts.get("docs")).toBe("idle, completed on oc-shared-common")

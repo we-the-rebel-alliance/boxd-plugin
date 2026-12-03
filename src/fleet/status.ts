@@ -51,8 +51,8 @@ import {
 } from "../results.js"
 import type { FleetServices } from "../services.js"
 import { watchHandle, type WatchHandle } from "../watch.js"
-import { codeOf, doneOf, notRead, observe, observeFailure, outcomeOf, phaseOf, readGuest, STATUS_TEXT_LIMIT, wantsRead, type Observed } from "./model.js"
-import { classifyMachines, machineSummary, type Classified } from "./orphans.js"
+import { codeOf, doneOf, notRead, observe, observeFailure, outcomeOf, phaseOf, readGuest, rowOf, STATUS_TEXT_LIMIT, wantsRead, type Observed } from "./model.js"
+import { classifyMachines, keptBy, machineSummary, type Classified } from "./orphans.js"
 
 export type StatusView = "attention" | "all" | "counts"
 export type StatusInclude = "credentials" | "cost" | "images" | "closed"
@@ -194,6 +194,8 @@ interface Row {
   readonly observed: Observed | undefined
   readonly saved: WorkBrief["saved"]
   readonly stale: boolean
+  /** Whether a `keep` selector names its machine: the adopted-idle rule leaves such a work alone. */
+  readonly kept: boolean
 }
 
 /** A concrete call, such as `boxd_harvest({ workId: "a" })`. */
@@ -202,7 +204,7 @@ const quoted = (ids: readonly string[]) => ids.map((id) => JSON.stringify(id)).j
 
 /** Why a work needs a decision, worst first, with its code and its one next call; undefined when it needs none. */
 export function attentionOf(row: Row, facts: { readonly now: number; readonly hostVersion: string | null; readonly automation: AutomationState; readonly orphaned: (workId: string) => unknown }): { why: AttentionReason; error?: Code; next: string } | undefined {
-  const { record, phase, observed, saved } = row
+  const { record, phase, observed, saved, kept } = row
   if (record.state !== "open") return undefined
   const id = record.workId
   const outcome = outcomeOf(record, observed)
@@ -246,9 +248,10 @@ export function attentionOf(row: Row, facts: { readonly now: number; readonly ho
   if (facts.orphaned(id) && (phase === "idle" || phase === "ready")) {
     reasons.push({ why: "orphan", next: `${one("boxd_harvest", id)}, then ${one("boxd_sleep", id)}: its coordinator session is gone` })
   }
-  // An orphan this ledger adopted is removed by rule once it is idle; a busy or waiting one is left running.
+  // An orphan this ledger adopted is removed by rule once it is idle, unless a keep selector names its machine; a busy
+  // or waiting one is left running.
   const adoptedWaiting = observed ? observed.needsInput : record.adopted?.needsInput
-  if (record.adopted?.from === "orphan" && (phase === "idle" || phase === "ready" || phase === "asleep") && !adoptedWaiting) {
+  if (record.adopted?.from === "orphan" && (phase === "idle" || phase === "ready" || phase === "asleep") && !adoptedWaiting && !kept) {
     reasons.push({ why: "adopted", next: `${one("boxd_harvest", id)}, then ${one("boxd_drop", id)}: an adopted orphan stays until drop's guard passes` })
   }
   if (observed?.guestVersion && facts.hostVersion && observed.guestVersion !== facts.hostVersion && unsaved && phase !== "busy") {
@@ -481,7 +484,15 @@ export async function fleetStatus(services: FleetServices, input: StatusInput, c
 
   const rows: Row[] = [...open, ...closed].map((record) => {
     const observed = handle?.observed(record.workId)
-    return { record, phase: phaseOf(record, listing, observed), observed, saved: services.ledger.saved(record), stale: stale.has(record.workId) || (!listing && record.state === "open") }
+    const machine = rowOf(record, listing)
+    return {
+      record,
+      phase: phaseOf(record, listing, observed),
+      observed,
+      saved: services.ledger.saved(record),
+      stale: stale.has(record.workId) || (!listing && record.state === "open"),
+      kept: machine !== undefined && keptBy(machine.labels, services.options.keep),
+    }
   })
 
   // The cursor, and the works that changed since the caller's.

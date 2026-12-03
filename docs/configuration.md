@@ -105,8 +105,10 @@ whose `describe` fails is skipped with its error.
 
 An adopted orphan is removed by rule: `boxd_harvest` with `select: "adopted-idle"` saves every adopted orphan whose
 sessions are idle or absent and that waits on no person, then `boxd_drop` with the same select removes each that passes
-drop's whole guard. A busy or waiting adopted orphan is never selected. One that fails the guard stays, with its refusal
-and the next step in the drop answer, and `/boxd` lists it in attention.
+drop's whole guard. A busy or waiting adopted orphan is never selected. A work whose machine matches a `keep` selector
+is left out, even after this ledger adopted it: `keep` names machines owned elsewhere, so `/boxd` gives it no `adopted`
+attention line. One that fails the guard stays, with its refusal and the next step in the drop answer, and `/boxd` lists
+it in attention.
 
 ## Examples
 

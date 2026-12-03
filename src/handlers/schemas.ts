@@ -208,7 +208,7 @@ export const HARVEST_INPUT = listable(
   "an object like the single form",
   selector(
     ["unsaved-finished", "adopted-idle"],
-    '"unsaved-finished" is every finished work, running or asleep, that is not saved; "adopted-idle" is every orphan this ledger adopted whose sessions are idle or absent and that waits on no person',
+    '"unsaved-finished" is every finished work, running or asleep, that is not saved; "adopted-idle" is every orphan this ledger adopted whose sessions are idle or absent, that waits on no person, and that no keep selector names',
   ),
   true,
 )
@@ -263,7 +263,7 @@ export const DROP_INPUT = listable(
   "an object like the single form",
   selector(
     ["saved-finished", "adopted-idle"],
-    '"saved-finished" is every work, running or asleep, that is saved and whose last run completed; "adopted-idle" is every orphan this ledger adopted whose sessions are idle or absent and that waits on no person; each still passes the whole guard',
+    '"saved-finished" is every work, running or asleep, that is saved and whose last run completed; "adopted-idle" is every orphan this ledger adopted whose sessions are idle or absent, that waits on no person, and that no keep selector names; each still passes the whole guard',
   ),
   true,
 )
