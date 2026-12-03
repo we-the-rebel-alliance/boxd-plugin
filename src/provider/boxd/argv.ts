@@ -1,5 +1,5 @@
 /**
- * Argv for the laptop boxd CLI (0.3.8), one builder per verb: never a shell string, `--region` on every machine,
+ * Argv for the laptop boxd CLI (0.3.10), one builder per verb: never a shell string, `--region` on every machine,
  * snapshot and list verb, a machine id wherever the CLI takes "machine name or ID", and never `--shared` or
  * `--isolated`. Its recorded `--help` is `test/fixtures/boxd-cli-help.json`. Pure, so `test/unit/boxd-argv.test.ts`
  * pins each one.
@@ -212,6 +212,13 @@ export function usageArgs(since: string, until?: string): string[] {
   if (!USAGE_TIME.test(since)) throw invalid(`"${since}" is not a boxd --since value.`)
   if (until !== undefined && !USAGE_TIME.test(until)) throw invalid(`"${until}" is not a boxd --until value.`)
   return ["manage", "usage", "--since", since, ...(until === undefined ? [] : ["--until", until]), "--json"]
+}
+
+/** `manage billing activity`: a closed period, and `--all` because a day settles more than the default limit of 50. */
+export function billingActivityArgs(since: string, until: string): string[] {
+  if (!USAGE_TIME.test(since)) throw invalid(`"${since}" is not a boxd --since value.`)
+  if (!USAGE_TIME.test(until)) throw invalid(`"${until}" is not a boxd --until value.`)
+  return ["manage", "billing", "activity", "--since", since, "--until", until, "--all", "--json"]
 }
 
 export const snapshotsArgs = () => ["snapshots", "list", "--region", "all", "--json"]

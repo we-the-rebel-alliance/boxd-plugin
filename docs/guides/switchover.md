@@ -37,8 +37,8 @@ The rule throughout: no running work loses its session, and the host never stops
 | Placeholders only | `boxd env list` | `GH_TOKEN` and each model key are secrets bound to their hosts |
 | The release | `git ls-remote https://github.com/we-the-rebel-alliance/boxd-plugin refs/tags/v0.1.3` | one line |
 
-If the release that carries the in-place takeover is not cut yet, stop here and use it when it is. The steps below
-name `v0.1.3`. Use the newest 0.1.x tag that carries the takeover.
+`v0.1.3` is the newest tag that carries the in-place takeover: the first release after v0.1.2. Do not use v0.1.2 or
+earlier, which skip the old works. If that release is not cut yet, stop here and use it when it is.
 
 Write down, from service A: its plugin entry and options, every automation that calls `tools.boxd.*` (with its
 trigger and code), and the count of open works in `/boxd`.

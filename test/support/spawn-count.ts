@@ -29,6 +29,7 @@ export type Verb =
   | "machine config"
   | "manage machine-limit"
   | "manage usage"
+  | "manage billing activity"
   | "snapshots list"
   | "snapshots save"
   | "snapshots rm"
@@ -83,6 +84,8 @@ export function verbOf(bin: "boxd" | "opencode", argv: readonly string[]): Verb 
     return "other"
   }
   if (argv.length === 1 && argv[0] === "--help") return "help"
+  const triple = `${words[0] ?? ""} ${words[1] ?? ""} ${words[2] ?? ""}`
+  if (triple === "manage billing activity") return "manage billing activity"
   const pair = `${words[0] ?? ""} ${words[1] ?? ""}`
   const known: readonly Verb[] = [
     "machine list",
@@ -100,6 +103,7 @@ export function verbOf(bin: "boxd" | "opencode", argv: readonly string[]): Verb 
     "machine config",
     "manage machine-limit",
     "manage usage",
+    "manage billing activity",
     "snapshots list",
     "snapshots save",
     "snapshots rm",

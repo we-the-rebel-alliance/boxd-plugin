@@ -7,7 +7,7 @@ Every method, source, action and bus event the manifest declares.
 
 | Method | Class | Accounts | Operations |
 |---|---|---|---|
-| `status` | read | none | `boxd.machine.list`, `boxd.manage.machine-limit`, `boxd.manage.usage`, `boxd.env.list`, `boxd.snapshots.list`, `boxd.machine.exec`, `boxd.local.ledger.read` |
+| `status` | read | none | `boxd.machine.list`, `boxd.manage.machine-limit`, `boxd.manage.usage`, `boxd.manage.billing-activity`, `boxd.env.list`, `boxd.snapshots.list`, `boxd.machine.exec`, `boxd.local.ledger.read` |
 | `events_list` | read | none | `boxd.local.ledger.read` |
 | `job` | read | none | `boxd.machine.list`, `boxd.machine.exec`, `boxd.local.ledger.read` |
 | `read` | read | none | `boxd.machine.list`, `boxd.machine.exec` |
@@ -102,10 +102,14 @@ None.
   figures sum to `totals.metered`. The estimate is the watcher's cost event for the day, else the counters' own part of
   it, with closed works included. The metered figure is one `boxd manage usage --since <the day's local midnight>
   --until <the next>` read, matched to works by machine id; a shared machine's cost is split across its slot works in
-  proportion to their estimates, so it is counted once. Without an owner's or admin's sign-in every metered figure is
-  `null`, `unavailable` gives boxd's reason, and the estimate stands alone; `complete` is false while boxd has not
-  marked the day complete. A `day` that is today or later, malformed, or sent without `include: ["cost"]` is an input
-  refusal.
+  proportion to their estimates, so it is counted once. `charged` is what boxd actually charged the organisation for the
+  same window, from one `boxd manage billing activity --since <the day's local midnight> --until <the next> --all` read
+  whose `usage_charge` entries are summed as a positive amount; `totals.chargedDifference` is `metered - charged`.
+  Billing activity settles every 15 minutes, so the day's last settlement can fall just after midnight and a difference
+  of up to one settlement is expected. The product lines stay the metered split, because boxd charges the organisation,
+  not a machine. Without an owner's or admin's sign-in every metered figure and `charged` are `null`, `unavailable` gives
+  boxd's reason, and the estimate stands alone; `complete` is false while boxd has not marked the day complete. A `day`
+  that is today or later, malformed, or sent without `include: ["cost"]` is an input refusal.
 - **Machines against the limit.** The `/boxd` report counts the organisation's machines against boxd's limit from the
   all-region listing and the machine limit the fleet read already takes, with no usage read and no owner's sign-in. Its
   `Machines:` line reads, for example, `1,180 of 1,250 in use (40 running, 12 standby, 1,128 hibernated); 31 are this
@@ -158,11 +162,14 @@ None.
   `ensure` with
   `{ select: "orphans" }` adopts every actionable orphan: it reads the guest's `describe`, writes a record and sets this
   ledger's labels, without setup, clone, upgrade or resize. A busy or waiting orphan is adopted and left running; a
-  hibernated orphan is woken for the read and left running. One whose `describe` fails is skipped with its error. An
-  adopted orphan is then removed by rule: `harvest` with `{ select: "adopted-idle" }` saves every adopted orphan whose
-  sessions are idle or absent and that waits on no person, then `drop` with the same select removes each that passes
-  drop's whole guard. A busy or waiting adopted orphan is never selected. One that fails the guard stays, with its
-  refusal and the next step in the drop answer, and the fleet status lists it in `attention`.
+  hibernated orphan is woken for the read and left running. One whose `describe` fails is skipped with its error. A
+  machine the build before the rebuild started (a session with another `owner` and no `ledger` label) is taken over
+  first: the plugin's helper adopts its running server's password, so the same session continues, and a stub fences
+  the old build off before the labels and the record are written. An adopted orphan is then removed by rule:
+  `harvest` with `{ select: "adopted-idle" }` saves every adopted orphan whose sessions are idle or absent and that
+  waits on no person, then `drop` with the same select removes each that passes drop's whole guard. A busy or waiting
+  adopted orphan is never selected. One that fails the guard stays, with its refusal and the next step in the drop
+  answer, and the fleet status lists it in `attention`.
 - **`exec`** is class `admin` with `effect: "ask"`: it asks even at `access: "all"`. It runs one command on the guest and
   can print a secret that is not host-bound.
 - **`drop`** is class `delete`. It refuses unless the work is saved, its git tree is known, every untracked or ignored

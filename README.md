@@ -32,7 +32,7 @@ child sessions its subagents start. This machine is the source of truth; the wor
   report) and `SHA256SUMS`; and the docs site. It is not published to npm.
 - **Consumes:** `plugin-contract` 0.1.1, pinned in `package-lock.json` at tag `v0.1.1` (commit
   `a6d5e94509995a05c24724564a5beebfc176fad0`); OpenCode's public plugin API 2.4.1 (`>=2.4.1 <2.5.0`); and the signed-in
-  `boxd` CLI (0.3.8) on the host's `PATH`, which the operator installs. The plugin has no runtime dependency.
+  `boxd` CLI (0.3.10) on the host's `PATH`, which the operator installs. The plugin has no runtime dependency.
 - **Run by:** the OpenCode hosts that install it: the managed host built from `app` and a person's own OpenCode.
   `deploy` does not run it.
 
@@ -105,7 +105,7 @@ The plugin's contract surface, generated from `package.json`.
 
 | Method | Class | Accounts | Operations |
 |---|---|---|---|
-| `status` | read | none | `boxd.machine.list`, `boxd.manage.machine-limit`, `boxd.manage.usage`, `boxd.env.list`, `boxd.snapshots.list`, `boxd.machine.exec`, `boxd.local.ledger.read` |
+| `status` | read | none | `boxd.machine.list`, `boxd.manage.machine-limit`, `boxd.manage.usage`, `boxd.manage.billing-activity`, `boxd.env.list`, `boxd.snapshots.list`, `boxd.machine.exec`, `boxd.local.ledger.read` |
 | `events_list` | read | none | `boxd.local.ledger.read` |
 | `job` | read | none | `boxd.machine.list`, `boxd.machine.exec`, `boxd.local.ledger.read` |
 | `read` | read | none | `boxd.machine.list`, `boxd.machine.exec` |

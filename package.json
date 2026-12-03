@@ -402,6 +402,7 @@
           "boxd.machine.list",
           "boxd.manage.machine-limit",
           "boxd.manage.usage",
+          "boxd.manage.billing-activity",
           "boxd.env.list",
           "boxd.snapshots.list",
           "boxd.machine.exec",

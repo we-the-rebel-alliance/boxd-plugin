@@ -183,6 +183,25 @@ export type Usage =
     }
   | { readonly available: false; readonly reason: string }
 
+/** One entry of `manage billing activity --json`: what changed the organisation's balance, and when. */
+export interface BillingEntry {
+  /** `usage_charge`, `topup`, `grant`, or another kind boxd adds. */
+  readonly kind: string
+  /** Signed in the organisation's currency: a charge is negative, a credit positive. */
+  readonly amount: number
+  /** When boxd recorded it, ISO 8601. */
+  readonly createdAt: string
+}
+
+/** Billing activity from `manage billing activity --json`: what boxd actually charged; owners and admins only. */
+export type BillingActivity =
+  | {
+      readonly available: true
+      readonly currency: string
+      readonly entries: readonly BillingEntry[]
+    }
+  | { readonly available: false; readonly reason: string }
+
 /**
  * How the stderr table (`src/provider/boxd/errors-table.ts`) reads a failed CLI call. Only an exact pattern pinned by a fixture
  * makes `missing`; a not-found answer that names another region is `elsewhere`; anything else is `unknown`, which is
@@ -473,6 +492,8 @@ export interface BoxdPort {
   machineLimit(context: OpContext): Promise<MachineLimit>
   /** `manage usage` for a period: `until` closes it, or the read runs to now. */
   usage(since: string, until: string | undefined, context: OpContext): Promise<Usage>
+  /** `manage billing activity` for a closed period, every entry: what boxd actually charged. */
+  billingActivity(since: string, until: string, context: OpContext): Promise<BillingActivity>
   /** `snapshots list --region all --json`, cached for 5 minutes. */
   snapshots(context: OpContext): Promise<readonly SnapshotRow[]>
   saveSnapshot(builder: ChangeTarget, name: string, context: OpContext): Promise<void>
@@ -709,6 +730,16 @@ export interface ReleaseAnswer {
   readonly removed: readonly string[]
 }
 
+/** `legacy`: what the old build left on the machine, whether its server's password is this helper's now, and the fence. */
+export interface LegacyAnswer {
+  /** Whether the machine has the old build's helper folder at all. */
+  readonly legacy: boolean
+  /** `adopted` when this call took the old server's sign-in over, `kept` when this helper had its own, `none` otherwise. */
+  readonly takeover: "adopted" | "kept" | "none"
+  /** Whether a stub stands in front of the old build's helper, so the old build can no longer drive the work. */
+  readonly fenced: boolean
+}
+
 /** `stop`: the slot's server was stopped, and its slot and work folders stay. */
 export interface StopAnswer {
   readonly slot: string
@@ -751,6 +782,8 @@ export interface GuestPort {
   stop(target: ChangeTarget, input: { readonly slot: string }, context: OpContext): Promise<StopAnswer>
   /** The golden build's last step on the builder (design §2.3). */
   scrub(target: ChangeTarget, context: OpContext): Promise<ScrubAnswer>
+  /** Takes the machine's one home over from the build before the rebuild: adopt its server, then fence the old helper off. */
+  legacy(target: ChangeTarget, input: { readonly step: "adopt" | "fence" }, context: OpContext): Promise<LegacyAnswer>
 }
 
 /** The laptop's own OpenCode, which harvest imports into: delete, then import (F1). Runs in the import pool. */
