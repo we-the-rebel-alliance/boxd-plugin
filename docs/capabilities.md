@@ -135,9 +135,13 @@ None.
   `feature` is the feature it serves, as a tracker reference such as `boxd-plugin/59`; and `task` is the task it does,
   such as `boxd-plugin/130`. An ensure that passes labels replaces them; one that omits them keeps the recorded ones. A
   work on its own machine carries them as the boxd labels `work.product`, `work.role`, `work.feature` and `work.task`;
-  a slot on a shared machine records them in the ledger only. A rebuild through `boxd_resume` keeps them on the new
-  machine. `boxd_job` and the status works list return them, and an adopted orphan's `work.*` labels are read back into
-  its record.
+  a slot on a shared machine records them in the ledger only. An item that carries only `workId` and `labels` relabels
+  an open work and nothing else: it records the labels, sets `work.*` on a machine of the work's own and sets none on a
+  shared machine, and it never wakes the machine, checks the budget, resizes, runs setup, mints secrets, renews the lease
+  or waits. Its answer carries the work's current phase and `relabelled: true`. That is how works started, or adopted,
+  without labels are labelled without waking them. A rebuild through `boxd_resume` keeps them on the new machine.
+  `boxd_job` and the status works list return them, and an adopted orphan's `work.*` labels are read back into its
+  record.
 - **The registry.** The watcher keeps a durable copy of the ledger on `oc-reg-<ledgerId>`, made on first need in the
   first work's region with daily disk backups. It copies the `ledger-id` file, records, exports, patches and
   `untracked/` sets whose digest changed, never locks. `/boxd` shows the machine, the time of the last complete copy,
