@@ -1,6 +1,6 @@
 // `boxd_status` by label: the watcher's snapshot alone answers awake, busy, asleep, open, cost per hour and today's
-// running hours for each product, role, feature or task; `where` narrows the count, and the group cost follows the
-// fleet's own figure, including its split of a shared machine.
+// running hours for each product, role, feature or task; today's cost comes from the ledger, closed works included;
+// `where` narrows the count, and the group cost follows the fleet's own figure, including its split of a shared machine.
 import { afterEach, describe, expect, test } from "bun:test"
 import { figures, labelGroups } from "../../src/cost/fleet.js"
 import { PUBLIC_RATES } from "../../src/cost/rates.js"
@@ -32,6 +32,23 @@ const hoursToday = (seconds: number) => ({
   at: T0.toISOString(),
 })
 
+/** Counters for `day` alone, costing `todayCost` that day and at rest when read. */
+const metered = (day: Date, todayCost: number) => ({
+  existedSeconds: 3_600,
+  runningSeconds: 3_600,
+  asleepSeconds: 0,
+  todayExistedSeconds: 3_600,
+  todayRunningSeconds: 3_600,
+  todayAsleepSeconds: 0,
+  cost: todayCost,
+  todayCost,
+  currency: "EUR",
+  ratesSource: "usage" as const,
+  day: localDay(day),
+  phase: "idle" as const,
+  at: day.toISOString(),
+})
+
 /** Two products, one unlabelled work, one asleep work and two slot works on one shared machine. */
 const fleet = (): WorkSnapshot[] => [
   work("lane", { labels: { product: "alpha", role: "lane" }, phase: "busy", hours: hoursToday(1_800) }),
@@ -45,7 +62,7 @@ const fleet = (): WorkSnapshot[] => [
 describe("labelGroups", () => {
   test("between them the groups carry every work, with a shared machine counted as the fleet counts it", () => {
     const works = fleet()
-    const answer = labelGroups(works, EUR, "product", undefined, T0)
+    const answer = labelGroups(works, [], EUR, "product", undefined, T0)
     expect(answer.by).toBe("product")
     expect(answer.groups.map(({ label, awake, busy, asleep, open, hours }) => ({ label, awake, busy, asleep, open, hours }))).toEqual([
       { label: "alpha", awake: 4, busy: 2, asleep: 0, open: 4, hours: 0.75 },
@@ -58,7 +75,7 @@ describe("labelGroups", () => {
   })
 
   test("where narrows every count to works that carry those labels", () => {
-    const answer = labelGroups(fleet(), EUR, "product", { role: "lane" }, T0)
+    const answer = labelGroups(fleet(), [], EUR, "product", { role: "lane" }, T0)
     expect(answer.where).toEqual({ role: "lane" })
     expect(answer.groups.map(({ label, awake, busy, asleep, open, hours }) => ({ label, awake, busy, asleep, open, hours }))).toEqual([
       { label: "alpha", awake: 3, busy: 1, asleep: 0, open: 3, hours: 0.75 },
@@ -66,12 +83,71 @@ describe("labelGroups", () => {
   })
 
   test("a role or feature groups the same way", () => {
-    const roles = labelGroups(fleet(), EUR, "role", undefined, T0)
+    const roles = labelGroups(fleet(), [], EUR, "role", undefined, T0)
     expect(roles.groups.map((group) => [group.label, group.open])).toEqual([
       ["lane", 3],
       ["review", 2],
       ["unlabelled", 1],
     ])
+  })
+})
+
+describe("todayCost", () => {
+  test("adds today's ledger estimate, a work closed today, and nothing from an earlier day", async () => {
+    const world = await startWorld({ cost: "real" })
+    try {
+      const at = world.clock.now
+      const yesterday = new Date(at.getTime() - 24 * 60 * 60_000)
+      await world.bulk([
+        { workId: "lane", labels: { product: "alpha", role: "lane" }, hours: metered(at, 0.3) },
+        { workId: "plain" },
+        { workId: "old", labels: { product: "beta", role: "lane" }, hours: metered(yesterday, 7) },
+        { workId: "closed", labels: { product: "gamma", role: "review" }, hours: metered(at, 0.2) },
+      ])
+      await world.record("old", (record) => ({ ...record, state: "closed", closed: { at: yesterday.toISOString(), how: "dropped" } }))
+      await world.record("closed", (record) => ({ ...record, state: "closed", closed: { at: at.toISOString(), how: "dropped" } }))
+      await world.watcher.tick()
+      const answer = await fleetStatus(world.services, statusInput({ by: "product" }), { tag, guestReads: false })
+      const groups = answer.labelGroups?.groups ?? []
+      // `old` carries yesterday's counters: it adds nothing to today, so beta is not a group.
+      expect(groups.map(({ label, open, todayCost }) => ({ label, open, todayCost }))).toEqual([
+        { label: "alpha", open: 1, todayCost: 0.3 },
+        { label: "gamma", open: 0, todayCost: 0.2 },
+        { label: "unlabelled", open: 1, todayCost: 0 },
+      ])
+      // The ledger's own today estimate counts the same records, closed works included.
+      expect(answer.cost.hours.today.estimate.amount).toBe(0.5)
+      expect(groups.reduce((sum, group) => sum + group.todayCost, 0)).toBe(answer.cost.hours.today.estimate.amount)
+      // where narrows today's cost as it narrows the count; the closed yesterday work still adds nothing.
+      const narrowed = await fleetStatus(world.services, statusInput({ by: "product", where: { role: "lane" } }), { tag, guestReads: false })
+      expect((narrowed.labelGroups?.groups ?? []).map(({ label, open, todayCost }) => ({ label, open, todayCost }))).toEqual([{ label: "alpha", open: 1, todayCost: 0.3 }])
+    } finally {
+      await world.dispose()
+    }
+  })
+
+  test("rounds each group to cents, and the largest group, not the first, takes the remainder so the groups add up to the day's estimate", async () => {
+    const world = await startWorld({ cost: "real" })
+    try {
+      const at = world.clock.now
+      await world.bulk([
+        { workId: "a", labels: { product: "alpha" }, hours: metered(at, 0.004) },
+        { workId: "b", labels: { product: "beta" }, hours: metered(at, 0.004) },
+        { workId: "c", labels: { product: "gamma" }, hours: metered(at, 0.0045) },
+      ])
+      await world.watcher.tick()
+      const answer = await fleetStatus(world.services, statusInput({ by: "product" }), { tag, guestReads: false })
+      const groups = answer.labelGroups?.groups ?? []
+      // Each rounds to zero; the day is 0.0125, so one cent remains and belongs to gamma, the largest, not alpha, the first.
+      expect(groups.map(({ label, todayCost }) => [label, todayCost])).toEqual([
+        ["alpha", 0],
+        ["beta", 0],
+        ["gamma", 0.01],
+      ])
+      expect(groups.reduce((sum, group) => sum + group.todayCost, 0)).toBe(Math.round(answer.cost.hours.today.estimate.amount * 100) / 100)
+    } finally {
+      await world.dispose()
+    }
   })
 })
 

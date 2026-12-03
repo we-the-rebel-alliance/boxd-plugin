@@ -14,7 +14,7 @@ child sessions its subagents start. This machine is the source of truth; the wor
 - Runs many OpenCode sessions in parallel, each on its own private boxd machine or in a slot on a shared one.
 - Starts a work from its repository's warm image, so the checkout, the toolchain and the dependencies are already there.
 - Submits prompts and steers a running session, then reads its phase, last message, cost and done report.
-- Groups the fleet by product, role, feature or task, with awake, asleep and cost per hour for each value.
+- Groups the fleet by product, role, feature or task, with awake, asleep, cost per hour and today's cost for each value.
 - Harvests a work's transcript, files and git back into this machine's OpenCode.
 - Sleeps, resumes and drops works; `drop` refuses a machine whose commits are not on a remote.
 

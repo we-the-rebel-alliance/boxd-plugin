@@ -382,6 +382,8 @@ export interface LabelGroup {
   readonly perHour: number
   /** Today's running machine-hours from the ledger's counters, to two decimals. */
   readonly hours: number
+  /** Today's estimated machine cost from the ledger's counters, to two decimals; works closed today count. */
+  readonly todayCost: number
 }
 
 /** The fleet grouped by one work label. The groups' `perHour` adds up to `perHour`. */

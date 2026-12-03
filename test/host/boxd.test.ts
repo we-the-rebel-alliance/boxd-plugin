@@ -325,13 +325,13 @@ describe("the plugin on OpenCode 2.4.1", () => {
       const answer = await until("status answers a product group", async () => {
         const status = await attempt(host, sessionID, "build", "boxd_status", "reject", { by: "product" })
         if (!status.ok) return false
-        const groups = (status.output as { groups?: Array<{ label: string; open: number; awake: number }> }).groups
-        return groups?.some((group) => group.label === "checkout" && group.open === 1 && group.awake === 1) ? status : false
+        const groups = (status.output as { groups?: Array<{ label: string; open: number; awake: number; todayCost: number }> }).groups
+        return groups?.some((group) => group.label === "checkout" && group.open === 1 && group.awake === 1 && group.todayCost >= 0) ? status : false
       })
       expect(answer.output).toMatchObject({
         state: "ok",
         by: "product",
-        groups: [expect.objectContaining({ label: "checkout", open: 1, awake: 1 })],
+        groups: [expect.objectContaining({ label: "checkout", open: 1, awake: 1, todayCost: expect.any(Number) })],
       })
     } finally {
       await host.close()

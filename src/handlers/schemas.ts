@@ -93,7 +93,7 @@ export const PROBE_INPUT: JsonSchema = object({
 const WORK_LABEL = (description: string): JsonSchema => ({ type: "string", pattern: "^[A-Za-z0-9._/@:-]{0,63}$", description })
 
 export const STATUS_INPUT: JsonSchema = object({
-  by: choice([...WORK_LABEL_KEYS], 'Group the fleet by one work label instead of only counting it: "product", "role", "feature" or "task". The answer carries groups with awake, busy, asleep, open, cost per hour and today\'s running hours for each value.'),
+  by: choice([...WORK_LABEL_KEYS], 'Group the fleet by one work label instead of only counting it: "product", "role", "feature" or "task". The answer carries groups with awake, busy, asleep, open, cost per hour, today\'s running hours and today\'s estimated machine cost for each value; a work closed today still adds its cost.'),
   where: {
     type: "object",
     description: 'Only count works that carry these labels, for example { role: "lane" }. Needs by.',
