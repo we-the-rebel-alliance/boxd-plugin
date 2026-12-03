@@ -1,8 +1,8 @@
 # Upgrading
 
-## From 0.0.0 to 0.1.2
+## From 0.0.0 to 0.1.3
 
-Change the plugin entry's tag from `v0.0.0` to `v0.1.2`, then run `opencode reload` or restart OpenCode. No option is
+Change the plugin entry's tag from `v0.0.0` to `v0.1.3`, then run `opencode reload` or restart OpenCode. No option is
 renamed or removed, and the ledger at `~/.local/share/boxd-plugin/v1` is read as it is: there is no migration. Running
 works keep running and stay in the ledger. Read the `Upgrading` heading of the 0.1.0 section in
 [CHANGELOG.md](https://github.com/we-the-rebel-alliance/boxd-plugin/blob/master/CHANGELOG.md) first: a work's machine
@@ -28,7 +28,7 @@ submit to it, read it or harvest it any more.
 
 ### 2. Move OpenCode to 2.4.1
 
-The old build runs on OpenCode `>=2.2.3 <2.4.0`; 0.1.2 runs on `>=2.4.1 <2.5.0` and is tested on 2.4.1. Install
+The old build runs on OpenCode `>=2.2.3 <2.4.0`; 0.1.3 runs on `>=2.4.1 <2.5.0` and is tested on 2.4.1. Install
 OpenCode 2.4.1. Do not set `allowUntestedHost` to keep either build running outside its range.
 
 ### 3. Change the plugin entry
@@ -39,7 +39,7 @@ In `opencode.json`, replace the old entry's package:
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.1.2",
+      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.1.3",
       "options": {}
     }
   ]
@@ -47,14 +47,14 @@ In `opencode.json`, replace the old entry's package:
 ```
 
 That is, `"package": "github:joe-broadhead/opencode-boxd#v0.1.2"` becomes
-`"package": "github:we-the-rebel-alliance/boxd-plugin#v0.1.2"`. A Git install does not update by itself, so remove the
+`"package": "github:we-the-rebel-alliance/boxd-plugin#v0.1.3"`. A Git install does not update by itself, so remove the
 old entry rather than adding a second one beside it. Then run `opencode reload`, or restart OpenCode, and run `/boxd`.
 
 ### 4. Keep the options, with these notes
 
 None of these options is renamed or removed. Every one keeps its name, its values and its default:
 
-| Option | In 0.1.2 |
+| Option | In 0.1.3 |
 |---|---|
 | `size` | Unchanged: `1x4`, `2x8`, `4x16` or `8x32`, `2x8` by default. |
 | `region` | Unchanged values (`auto`, `fra` or `nyc`), but a named region must now be listed in the new option `regions`, which lists both by default. |
@@ -67,18 +67,18 @@ None of these options is renamed or removed. Every one keeps its name, its value
 | `automation` | Unchanged: `auto`, `on` or `off`. |
 
 The old build's `costContext` and `idleCheck` options are gone: an entry that still sets either stops the plugin with
-`OPTIONS_INVALID`, so remove them if they are there. Every other 0.1.2 option is new and optional; see
+`OPTIONS_INVALID`, so remove them if they are there. Every other 0.1.3 option is new and optional; see
 [configuration.md](../configuration.md). `keep`, `regions`, `slotsPerMachine`, `workSecrets`, `warm` and `budget` are the
 ones a host that spins up many works usually sets.
 
 ### 5. The ledger is not migrated
 
-0.1.2 keeps its ledger at `~/.local/share/boxd-plugin/v1` and starts it empty. It does not read, import, migrate or
+0.1.3 keeps its ledger at `~/.local/share/boxd-plugin/v1` and starts it empty. It does not read, import, migrate or
 change `~/.local/share/opencode-boxd/v1`, nor the older `~/.local/share/opencode-boxd/works`. That folder stays as the
 archive of what the old build harvested; delete it yourself once nothing in it is needed.
 
 Nothing carries over from the old ledger: its records, its cost history and its events. An events cursor saved from the
-old build means nothing to 0.1.2, so an automation that reads events must start again from the beginning, on the
+old build means nothing to 0.1.3, so an automation that reads events must start again from the beginning, on the
 `boxd.works` source with RPC id `boxd`. The old build's `/boxd-cleanup` command and its terminal view are gone; `/boxd`
 reports the fleet, the cost and one next step.
 
