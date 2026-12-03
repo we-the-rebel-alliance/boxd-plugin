@@ -2,12 +2,19 @@
 
 ## 0.1.3 (2026-12-03)
 
+- `boxd_ensure` with only `{ workId, labels }` on an open work relabels it: it records the labels and sets `work.*` on
+  a machine of its own, and never wakes a hibernated or standby machine, checks the budget, resizes, runs setup, mints
+  secrets, renews the lease or waits. The answer carries the work's current phase and `relabelled: true`, so an operator
+  can label the factory's existing works without waking every one.
 - `boxd_ensure({ select: "registry" })` restores each `untracked/` set at its own path, and the registry copy no longer
   nests a set inside another `untracked/`. The next sweep after an upgrade rewrites a copy that v0.1.0 to v0.1.2 made.
 - A nightly warm rebuild keeps at most `WARM_BUILD_CONCURRENCY` builders running in each region, including after the
   call's bound: a build a call leaves running keeps its slot, a repository that has not started is in `building` and
   starts on a later call only when a slot is free, and a second call made while builds run starts no more than the free
   slots (boxd-plugin#210).
+- `boxd_status` with `by` answers today's estimated machine cost for each label group in `todayCost`, in the cost
+  block's currency to two decimals, beside today's running machine-hours; a work closed today still adds its cost, so
+  the groups' figures add up to the ledger's own `hours.today` estimate.
 
 ## 0.1.2 (2026-12-01)
 

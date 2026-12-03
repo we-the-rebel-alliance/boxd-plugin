@@ -52,7 +52,7 @@ A work carries four labels for the fleet. `product` is the product it serves; `r
 
 `tools.boxd.ensure({ workId, labels: { product: "checkout", role: "lane", feature: "boxd-plugin/59", task: "boxd-plugin/130" } })`
 
-A later ensure that passes `labels` replaces them; one that omits the field keeps the recorded ones. A work on its own machine also carries them as boxd labels `work.product`, `work.role`, `work.feature` and `work.task`; a slot on a shared machine records them in the ledger only. A rebuild through `resume` keeps them on the new machine. `job` and the status works list return them.
+A later ensure that passes `labels` replaces them; one that omits the field keeps the recorded ones. An ensure whose item carries only `workId` and `labels` relabels an open work without waking it: it records the labels and sets `work.*` on a machine of its own, and its answer carries the work's current phase and `relabelled: true`. Use it to label works that were started, or adopted, without labels. A work on its own machine also carries them as boxd labels `work.product`, `work.role`, `work.feature` and `work.task`; a slot on a shared machine records them in the ledger only. A rebuild through `resume` keeps them on the new machine. `job` and the status works list return them.
 
 ## Many works at once
 
@@ -124,9 +124,9 @@ event also says `product:<value>` and the rest; an automation can then sum a pro
 without reading status on a timer.
 
 `tools.boxd.status({ by: "product" })` groups the open works by product, role, feature or task: `groups` has each
-value's awake, busy, asleep and open count, its cost per hour and today's running machine-hours. Add `where` to count
-only works that carry labels, for example `{ by: "product", where: { role: "lane" } }`; works without the label are
-`unlabelled`.
+value's awake, busy, asleep and open count, its cost per hour, today's running machine-hours and today's estimated
+machine cost in `todayCost`. A work closed today still adds its cost. Add `where` to count only works that carry
+labels, for example `{ by: "product", where: { role: "lane" } }`; works without the label are `unlabelled`.
 
 A `budget` may cap today's machine cost (`daily`) and today's running hours for this ledger's works (`machineHours`).
 `budget.labels` adds caps for the works that carry one label, such as `{ match: "product=alpha", machines: 6 }`, with

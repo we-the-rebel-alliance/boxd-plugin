@@ -382,6 +382,8 @@ export interface LabelGroup {
   readonly perHour: number
   /** Today's running machine-hours from the ledger's counters, to two decimals. */
   readonly hours: number
+  /** Today's estimated machine cost from the ledger's counters, to two decimals; works closed today count. */
+  readonly todayCost: number
 }
 
 /** The fleet grouped by one work label. The groups' `perHour` adds up to `perHour`. */
@@ -481,7 +483,8 @@ export type ReadResult =
 // ── Changes ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export interface EnsureResult extends WorkFields, Next {
-  readonly state: "ready" | "starting" | "creating"
+  /** The work's phase: `ready`, `starting` or `creating` after a converge; its current phase after a relabel. */
+  readonly state: Phase
   readonly region: Region
   readonly machineId: MachineId | null
   readonly size: Size
@@ -496,6 +499,8 @@ export interface EnsureResult extends WorkFields, Next {
   readonly adopted?: boolean
   readonly upgraded?: boolean
   readonly rebooted?: boolean
+  /** True when the item carried only a workId and labels: the labels changed, and nothing was woken, set up or waited for. */
+  readonly relabelled?: true
 }
 
 export interface SubmitResult extends Next {

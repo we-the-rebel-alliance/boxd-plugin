@@ -507,7 +507,9 @@ export async function fleetStatus(services: FleetServices, input: StatusInput, c
 
   const at = now().getTime()
   const rates = ratesOf(services.cost)
-  const byLabel = input.by === undefined ? undefined : labelGroups(services.watch.snapshot().works, rates, input.by, input.where, new Date(at))
+  // Groups carry today's ledger estimate, which includes a work closed today: the watcher's snapshot holds open works only.
+  const labelRecords = input.by === undefined ? [] : await services.ledger.list({ closed: true }, op())
+  const byLabel = input.by === undefined ? undefined : labelGroups(services.watch.snapshot().works, labelRecords, rates, input.by, input.where, new Date(at))
   const costOf = new Map<string, WorkCost>((costs.cost.works ?? []).map((work) => [work.workId, { machine: work.machine, model: work.model }]))
   const withCost = input.include.includes("cost")
   const workCost = (row: Row): WorkCost | undefined => {

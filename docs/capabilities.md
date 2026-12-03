@@ -55,12 +55,14 @@ None.
 - **The works list.** `status` with `{ list: "works" }` answers the `boxd.works.list` snapshot: at most 50 works, newest
   activity first, as the contract's `list` output.
 - **By label.** `status` with `{ by: "product" }` groups the open works by one of `product`, `role`, `feature` or `task`,
-  and answers `groups`: for each value, `awake`, `busy`, `asleep` and `open`, the estimated `perHour`, and today's
-  running machine-hours in `hours`; works without the label are `unlabelled`. `where` narrows every count to works that
-  carry those labels, for example `{ by: "product", where: { role: "lane" } }`. The figures come from the watcher's
-  snapshot alone, with no CLI call and no guest read; the groups use the fleet's own per-hour figures, so they add up
-  to the fleet's estimate, including its split of a shared machine across its slot works. `/boxd` shows one line per
-  product: awake, asleep and cost per hour.
+  and answers `groups`: for each value, `awake`, `busy`, `asleep` and `open`, the estimated `perHour`, today's running
+  machine-hours in `hours`, and today's estimated machine cost in `todayCost`, in the cost block's currency to two
+  decimals; works without the label are `unlabelled`. `where` narrows every count to works that carry those labels, for
+  example `{ by: "product", where: { role: "lane" } }`. The counts and per-hour figures come from the watcher's
+  snapshot, with no CLI call and no guest read; the groups use the fleet's own per-hour figures, so they add up to the
+  fleet's estimate, including its split of a shared machine across its slot works. `todayCost` is the ledger's own
+  estimate and includes a work closed today, because a machine removed this morning still cost money today. `/boxd`
+  shows one line per product: awake, asleep and cost per hour.
 - **Shared machines.** `ensure` with `machine: "<name>"` puts a work in a slot on `oc-shared-<name>` instead of a
   machine of its own: the first work that names it creates it at that work's region and size, later works join it, and
   the option `slotsPerMachine` caps its open works. Each slot has its own folder, password, OpenCode server, logs and
@@ -135,9 +137,13 @@ None.
   `feature` is the feature it serves, as a tracker reference such as `boxd-plugin/59`; and `task` is the task it does,
   such as `boxd-plugin/130`. An ensure that passes labels replaces them; one that omits them keeps the recorded ones. A
   work on its own machine carries them as the boxd labels `work.product`, `work.role`, `work.feature` and `work.task`;
-  a slot on a shared machine records them in the ledger only. A rebuild through `boxd_resume` keeps them on the new
-  machine. `boxd_job` and the status works list return them, and an adopted orphan's `work.*` labels are read back into
-  its record.
+  a slot on a shared machine records them in the ledger only. An item that carries only `workId` and `labels` relabels
+  an open work and nothing else: it records the labels, sets `work.*` on a machine of the work's own and sets none on a
+  shared machine, and it never wakes the machine, checks the budget, resizes, runs setup, mints secrets, renews the lease
+  or waits. Its answer carries the work's current phase and `relabelled: true`. That is how works started, or adopted,
+  without labels are labelled without waking them. A rebuild through `boxd_resume` keeps them on the new machine.
+  `boxd_job` and the status works list return them, and an adopted orphan's `work.*` labels are read back into its
+  record.
 - **The registry.** The watcher keeps a durable copy of the ledger on `oc-reg-<ledgerId>`, made on first need in the
   first work's region with daily disk backups. It copies the `ledger-id` file, records, exports, patches and
   `untracked/` sets whose digest changed, never locks. `/boxd` shows the machine, the time of the last complete copy,

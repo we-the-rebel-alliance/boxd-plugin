@@ -1,8 +1,8 @@
 # AGENTS.md: boxd plugin (`boxd`)
 
 For agents working in this repository. Read it fully before changing anything. The plugin follows
-[the plugin standard](https://github.com/we-the-rebel-alliance/plugin-contract/blob/master/docs/plugin-standard.md) and
-[the contract](https://github.com/we-the-rebel-alliance/plugin-contract/blob/master/docs/contract.md); where this file is
+[the plugin standard](https://github.com/we-the-rebel-alliance/plugin-contract/blob/master/docs/reference/plugin-standard.md) and
+[the contract](https://github.com/we-the-rebel-alliance/plugin-contract/blob/master/docs/reference/contract.md); where this file is
 silent, they decide.
 
 ## What this plugin is
@@ -27,7 +27,8 @@ local machine identity.
 | Command | Does |
 |---|---|
 | `npm ci` | installs dev tooling only; there are no runtime dependencies |
-| `npm run check` | everything CI runs: lint, typecheck, bundle, unit, conformance, host, pack, actionlint, `plugin-kit check` (T0/T1, docs, forbidden) |
+| `npm run check` | everything CI runs: lint, typecheck, bundle, unit, prover, conformance, host, pack, actionlint, `plugin-kit check` (T0/T1, docs, forbidden) |
+| `npm run prover` | the stock host test, on the OpenCode binary `OPENCODE_BIN_2_4_1` names |
 | `npm run bundle` | builds `dist/index.js` from `src/index.ts`; `dist/` is committed |
 | `python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt` | installs the docs site's pinned dependencies |
 | `.venv/bin/mkdocs build --strict` | builds the docs site as the `docs` job does |
