@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.3 (2026-12-03)
 
 - `boxd_ensure({ select: "registry" })` restores each `untracked/` set at its own path, and the registry copy no longer
   nests a set inside another `untracked/`. The next sweep after an upgrade rewrites a copy that v0.1.0 to v0.1.2 made.

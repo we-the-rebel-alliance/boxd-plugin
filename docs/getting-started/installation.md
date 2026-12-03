@@ -12,7 +12,7 @@
 Install from a release tag:
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.1.2
+opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.1.3
 opencode reload
 ```
 
