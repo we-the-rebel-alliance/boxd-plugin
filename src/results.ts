@@ -562,7 +562,11 @@ export interface GoldenResult {
   readonly removed?: readonly GoldenImage[]
   /** A warm rebuild's failed repositories and regions; one failure does not stop the others. */
   readonly failures?: readonly GoldenFailure[]
-  /** Warm images still building when the call's bound came; they go on, and the next call joins them. */
+  /**
+   * Warm images still building when the call's bound came, or not started because their region already had
+   * `WARM_BUILD_CONCURRENCY` builds in flight; the next call joins the running builds and starts the waiting ones when a
+   * slot is free.
+   */
   readonly building?: readonly GoldenImage[]
   readonly warning?: WarningCode
   readonly next?: string
