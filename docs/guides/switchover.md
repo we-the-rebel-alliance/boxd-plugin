@@ -236,3 +236,6 @@ On throwaway machines, with OpenCode 2.4.1 and the current guest helper:
   those variables and the basics. The same session then made a signed commit through GitHub's API, opened draft pull
   request as the app, closed it, deleted its branch and still knew the codeword.
 - Two OpenCode 2.4.1 services ran on one host with separate XDG folders and ports.
+- The plugin's own path is a host test (`test/host/boxd.test.ts`): with the fake boxd CLI and the real guest helper, an
+  orphan the earlier build started is adopted with its busy root session, the old server's password moves, the old
+  helper answers `WORK_MOVED`, and a second call adopts nothing.
