@@ -97,8 +97,10 @@ clone, upgrade or resize. A busy orphan, or one waiting on a person, is adopted 
 woken for the read and left running. An orphan whose `describe` fails is skipped with its error. An adopted orphan is
 then removed by rule: `tools.boxd.harvest({ select: "adopted-idle" })` saves every adopted orphan whose sessions are
 idle or absent and that waits on no person, then `tools.boxd.drop({ select: "adopted-idle" })` removes each that
-passes drop's whole guard. A busy or waiting adopted orphan is never selected. One that fails the guard stays, with its
-refusal and the next step in the drop answer, and the fleet status lists it in attention. The `keep` option takes
+passes drop's whole guard. A busy or waiting adopted orphan is never selected. A work whose machine matches a `keep`
+selector is left out, even after this ledger adopted it: `keep` names machines owned elsewhere, so the fleet status
+gives it no `adopted` attention line. One that fails the guard stays, with its refusal and the next step in the drop
+answer, and the fleet status lists it in attention. The `keep` option takes
 label selectors (`key=value`, or a bare key) for machines owned elsewhere, so they are never listed as orphans of this
 ledger.
 

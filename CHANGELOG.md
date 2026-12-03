@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `boxd_harvest` and `boxd_drop` with `select: "adopted-idle"` leave out an adopted work whose machine matches a
+  selector in the `keep` option, and `boxd_status` gives it no `adopted` attention line. `keep` names machines owned
+  elsewhere, so only the rule leaves such a work alone; it stays a work in this ledger and is driven as before.
+
 ## 0.1.3 (2026-12-03)
 
 - `boxd_ensure` with only `{ workId, labels }` on an open work relabels it: it records the labels and sets `work.*` on

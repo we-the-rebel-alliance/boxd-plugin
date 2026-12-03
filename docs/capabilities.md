@@ -171,8 +171,9 @@ None.
   the old build off before the labels and the record are written. An adopted orphan is then removed by rule:
   `harvest` with `{ select: "adopted-idle" }` saves every adopted orphan whose sessions are idle or absent and that
   waits on no person, then `drop` with the same select removes each that passes drop's whole guard. A busy or waiting
-  adopted orphan is never selected. One that fails the guard stays, with its refusal and the next step in the drop
-  answer, and the fleet status lists it in `attention`.
+  adopted orphan is never selected. A work whose machine matches a `keep` selector is left out, even after this ledger
+  adopted it: `keep` names machines owned elsewhere, so only the rule leaves it alone. One that fails the guard stays,
+  with its refusal and the next step in the drop answer, and the fleet status lists it in `attention`.
 - **`exec`** is class `admin` with `effect: "ask"`: it asks even at `access: "all"`. It runs one command on the guest and
   can print a secret that is not host-bound.
 - **`drop`** is class `delete`. It refuses unless the work is saved, its git tree is known, every untracked or ignored

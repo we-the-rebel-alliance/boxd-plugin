@@ -1182,6 +1182,30 @@ describe("selectors and dryRun (§C.4)", () => {
     expect(await selectors.boxd_drop("adopted-idle", call())).toEqual(expected)
   })
 
+  test("adopted-idle leaves out an adopted work a keep selector names", async () => {
+    const adopted = { at: new Date().toISOString(), from: "orphan" as const }
+    const kept = await openWork("adopted-kept")
+    const keptRecord = (await record("adopted-kept"))!
+    await ledger.update(
+      ["adopted-kept"],
+      async () => ({ write: [{ ...keptRecord, session: { rootId: sid("adopted-kept") }, adopted }], value: undefined }),
+      op(),
+    )
+    await openWork("adopted-left")
+    const leftRecord = (await record("adopted-left"))!
+    await ledger.update(
+      ["adopted-left"],
+      async () => ({ write: [{ ...leftRecord, session: { rootId: sid("adopted-left") }, adopted }], value: undefined }),
+      op(),
+    )
+    // The operator's keep selector names the lead after adoption, as #87 labels lead machines.
+    await setMachine(kept, (item) => { item.labels.team = "lead" })
+    services = { ...services, options: parseOptions({ keep: ["team=lead"] }) }
+    ;({ runs, selectors, actions } = sessionRuns(services))
+    expect(await selectors.boxd_harvest("adopted-idle", call())).toEqual(["adopted-left"])
+    expect(await selectors.boxd_drop("adopted-idle", call())).toEqual(["adopted-left"])
+  })
+
   test("adopted-idle leaves out a session the watcher read idle while it waits on a person", async () => {
     const adopted = { at: new Date().toISOString(), from: "orphan" as const }
     const machine = await openWork("adopted-watched-waiting")
