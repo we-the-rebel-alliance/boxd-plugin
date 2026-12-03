@@ -1,6 +1,7 @@
 {
   "name": "@we-the-rebel-alliance/boxd-plugin",
   "version": "0.1.2",
+  "private": true,
   "description": "Run OpenCode sessions on private boxd machines, one work per machine, and bring the transcripts and git back here",
   "keywords": [
     "opencode",
@@ -605,13 +606,14 @@
     "lint": "biome check .",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "unit": "bun test ./test/unit",
+    "prover": "bun test ./test/unit/prover.test.ts",
     "host": "bun test ./test/host",
     "pack": "bun test ./test/pack",
     "docs": "plugin-kit docs",
     "conformance": "plugin-kit conformance",
     "record:check": "plugin-kit record --check",
     "check": "node scripts/check.mjs",
-    "test": "npm run unit"
+    "test": "bun test ./test/unit --path-ignore-patterns='**/prover.test.ts'"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
@@ -620,7 +622,7 @@
     "@opencode/sdk": "2.4.1",
     "@types/bun": "1.4.4",
     "@types/node": "24.19.2",
-    "@we-the-rebel-alliance/plugin-contract": "github:we-the-rebel-alliance/plugin-contract#v0.1.1",
+    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.1.1",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "yaml": "2.9.1"

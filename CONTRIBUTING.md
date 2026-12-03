@@ -1,6 +1,6 @@
 # Contributing
 
-The plugin follows [the plugin standard](https://github.com/we-the-rebel-alliance/plugin-contract/blob/master/docs/plugin-standard.md).
+The plugin follows [the plugin standard](https://github.com/we-the-rebel-alliance/plugin-contract/blob/master/docs/reference/plugin-standard.md).
 Read [AGENTS.md](AGENTS.md) for the layout and the rules.
 
 ```sh

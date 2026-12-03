@@ -11,7 +11,9 @@ const stages = {
   lint: () => run("biome", ["check", "."]),
   typecheck: () => run("tsc", ["--noEmit", "-p", "tsconfig.json"]),
   bundle: () => run("npm", ["run", "bundle"]),
-  unit: () => run("bun", ["test", "./test/unit"]),
+  unit: () => run("bun", ["test", "./test/unit", "--path-ignore-patterns=**/prover.test.ts"]),
+  // The one unit test that starts the stock host, and fails when the host it was given is missing.
+  prover: () => run("bun", ["test", "./test/unit/prover.test.ts"]),
   // The contract's whole gate: T0, the declaration, the recordings, T1 on the real 2.4.1 host, docs drift, forbidden
   // patterns and the bundled-kit check.
   conformance: () => run("bun", ["test", "./test/conformance"]),
