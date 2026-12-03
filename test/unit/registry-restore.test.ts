@@ -51,7 +51,9 @@ describe("boxd_ensure select registry", () => {
     const untracked = join(w.root, "v1", "works", "first", "untracked", "src", "new.ts")
     mkdirSync(join(w.root, "v1", "works", "first", "untracked", "src"), { recursive: true })
     writeFileSync(untracked, "export const value = 1\n")
-    const { ledgerId } = await copied(w, ["first"])
+    const { ledgerId, registry } = await copied(w, ["first"])
+    expect(readFileSync(remote(w, registry, ledgerId, "v1/works/first/untracked/src/new.ts"), "utf8")).toBe("export const value = 1\n")
+    expect(existsSync(remote(w, registry, ledgerId, "v1/works/first/untracked/untracked"))).toBe(false)
     await w.work("later")
     rmSync(w.root, { recursive: true, force: true })
 
@@ -62,6 +64,7 @@ describe("boxd_ensure select registry", () => {
     expect((await w.ledger.list({ closed: true }, w.context("list"))).map((record) => record.workId).sort()).toEqual(["first", "later"])
     expect(await w.ledger.currentId(w.context("id"))).toBe(ledgerId)
     expect(readFileSync(untracked, "utf8")).toBe("export const value = 1\n")
+    expect(existsSync(join(w.root, "v1", "works", "first", "untracked", "untracked"))).toBe(false)
   })
 
   test("refuses two registries without a ledger id, and restores the one it names", async () => {

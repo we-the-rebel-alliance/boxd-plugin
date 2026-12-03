@@ -26,7 +26,10 @@ export const REGISTRY_BACKUPS = "24h"
 export const REGISTRY_LAG_MS = 60_000
 /** The local cache of what the registry holds; not part of the ledger itself. */
 const STATE_FILE = "registry.json"
-const STATE_FORMAT = 1
+/** The local state's format; a bump copies the whole ledger again, which rewrites an older copy's layout. */
+const STATE_FORMAT = 2
+/** The manifest's format, which a rebuilt operator's restore reads. */
+const MANIFEST_FORMAT = 1
 const WORK_ID = /^[a-z][a-z0-9-]{0,24}$/
 const EXPORT = /^ses_[A-Za-z0-9_-]{1,80}\.json$/
 
@@ -229,7 +232,8 @@ export function createRegistry(core: RegistryCore): Registry {
     try {
       for (const entry of changed) {
         const stage = `${stageRoot}/${entry.key}`
-        if (entry.stamp.folder) await core.boxd.copyTree(target, entry.source, stage, context)
+        // boxd nests a copied folder under the path it is given, so a set is uploaded to its parent to land at its key.
+        if (entry.stamp.folder) await core.boxd.copyTree(target, entry.source, dirname(stage), context)
         else await core.boxd.copyTo(target, entry.source, stage, context)
         directories.add(inHome(dirname(`${root}/${entry.key}`)))
       }
@@ -290,7 +294,7 @@ export function createRegistry(core: RegistryCore): Registry {
     if (changed.length) {
       const manifest = join(core.ledgerRoot, `.registry-manifest.${randomBytes(6).toString("hex")}.tmp`)
       try {
-        await writeJsonAtomic(manifest, { format: STATE_FORMAT, ledgerId, at, works, files: Object.fromEntries(found.map((entry) => [entry.key, entry.stamp])) })
+        await writeJsonAtomic(manifest, { format: MANIFEST_FORMAT, ledgerId, at, works, files: Object.fromEntries(found.map((entry) => [entry.key, entry.stamp])) })
         await core.runner.withMachineLock({ id: ensured.target.machineId }, context, () => stageAndSwap(ensured.target, ledgerId, changed, manifest, context))
       } finally {
         await remove(manifest)

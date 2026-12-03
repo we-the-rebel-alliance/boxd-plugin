@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `boxd_ensure({ select: "registry" })` restores each `untracked/` set at its own path, and the registry copy no longer
+  nests a set inside another `untracked/`. The next sweep after an upgrade rewrites a copy that v0.1.0 to v0.1.2 made.
+
 ## 0.1.2 (2026-12-01)
 
 - Every call appends one `plugin.read`, `plugin.plan`, `plugin.commit` or `plugin.refused` event to the plugin's local
