@@ -798,13 +798,17 @@ describe("the plugin on OpenCode 2.4.1", () => {
       const remoteLedger = join(host.boxd.fake.disk(registry), "home/boxd/.boxd-plugin/registry", ledgerId)
       const localClosed = join(ledgerRoot, "v1", "works", closedId)
       const localAsleep = join(ledgerRoot, "v1", "works", asleepId)
+      const untracked = join(localClosed, "untracked", "notes", "kept.txt")
+      mkdirSync(join(localClosed, "untracked", "notes"), { recursive: true })
+      writeFileSync(untracked, "kept\n")
       await until(
         "the registry copy holds the closed and asleep works",
         async () => {
           try {
             return (
               readFileSync(join(remoteLedger, "v1", "works", closedId, "work.json")).equals(readFileSync(join(localClosed, "work.json"))) &&
-              readFileSync(join(remoteLedger, "v1", "works", asleepId, "work.json")).equals(readFileSync(join(localAsleep, "work.json")))
+              readFileSync(join(remoteLedger, "v1", "works", asleepId, "work.json")).equals(readFileSync(join(localAsleep, "work.json"))) &&
+              readFileSync(join(remoteLedger, "v1", "works", closedId, "untracked", "notes", "kept.txt"), "utf8") === "kept\n"
             )
           } catch {
             return false
@@ -812,6 +816,7 @@ describe("the plugin on OpenCode 2.4.1", () => {
         },
         90_000,
       )
+      expect(existsSync(join(remoteLedger, "v1", "works", closedId, "untracked", "untracked"))).toBe(false)
       const exportsBefore = readdirSync(join(localClosed, "exports")).filter((name) => name.endsWith(".json"))
       expect(exportsBefore.length).toBeGreaterThan(0)
       const exportBytes = exportsBefore.map((name) => readFileSync(join(localClosed, "exports", name)))
@@ -854,6 +859,8 @@ describe("the plugin on OpenCode 2.4.1", () => {
         expect(readFileSync(join(localClosed, "exports", name))).toEqual(remoteExports[index])
         expect(readFileSync(join(localClosed, "exports", name))).toEqual(exportBytes[index])
       }
+      expect(readFileSync(untracked, "utf8")).toBe("kept\n")
+      expect(existsSync(join(localClosed, "untracked", "untracked"))).toBe(false)
 
       // The works list shows all three, with the closed work's saved state.
       const jobs = await attempt(host, sessionID, "build", "boxd_job", "reject", { works: [closedId, asleepId, laterId] })
