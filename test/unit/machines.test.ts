@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { Database } from "bun:sqlite"
 import { createHash } from "node:crypto"
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { parseImageName, WARM_BUILD_CONCURRENCY } from "../../src/fleet/golden.js"
 import { classifyMachines, machineSummary } from "../../src/fleet/orphans.js"
@@ -599,6 +599,32 @@ describe("boxd_ensure select orphans", () => {
     return machine
   }
 
+  /** A work the build before the rebuild started: its labels, its old helper folder and its busy root session. */
+  function oldBuildOrphan(k: Kit, workId: string) {
+    const machine = k.counter.fake.machine({ name: `oc-${workId}`, region: "fra", labels: { owner: "opencode-boxd", role: "session", work: workId } })
+    const disk = k.counter.fake.disk(machine)
+    const directory = join(disk, "home/boxd/work", workId)
+    mkdirSync(directory, { recursive: true })
+    Bun.spawnSync(["git", "-C", directory, "init", "--quiet"])
+    writeFileSync(join(directory, "README.md"), `# ${workId}\n`)
+    Bun.spawnSync(["git", "-C", directory, "add", "."])
+    Bun.spawnSync(["git", "-C", directory, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "init"])
+    const legacyHome = join(disk, "home/boxd/.opencode-boxd")
+    mkdirSync(legacyHome, { recursive: true })
+    writeFileSync(join(legacyHome, "guest.py"), "# the old build's helper\n")
+    writeFileSync(join(legacyHome, "password"), "old-server-password\n")
+    writeFileSync(join(legacyHome, "server.pid"), "4242\n")
+    const session = `ses_${workId}`
+    k.guest.sessions.set(session, { id: session, busy: true, directory: `/home/boxd/work/${workId}`, messages: [], inbox: [], updated: Date.now() })
+    const store = join(disk, "home/boxd/.local/share/opencode")
+    mkdirSync(store, { recursive: true })
+    const db = new Database(join(store, "opencode.db"))
+    db.run("create table session_v2 (id text, parent_id text, directory text, time_busy integer, time_idle integer)")
+    db.run("insert into session_v2 values (?, ?, ?, ?, ?)", [session, null, `/home/boxd/work/${workId}`, 2, null])
+    db.close()
+    return { machine, disk, legacyHome }
+  }
+
   test("adopts the busy and idle orphans only, with their records and labels, and touches neither tree nor server", async () => {
     const k = await kit({ options: { keep: ["team=lead"] } })
     const busy = await seeded(k, "busy", { owner: "boxd", role: "session", work: "busy" }, { remote: "https://github.com/o/busy", session: { busy: true } })
@@ -695,6 +721,47 @@ describe("boxd_ensure select orphans", () => {
     expect(JSON.parse(stub.stdout.toString())).toMatchObject({ ok: false, protocol: 1, error: "WORK_MOVED" })
     const ledger = await k.services.ledger.id({ call: { callId: "id", source: "boxd_ensure" } })
     expect(k.counter.fake.read().machines.find((entry) => entry.id === machine.id)?.labels).toMatchObject({ owner: "boxd", role: "session", work: "old", ledger })
+  })
+
+  test("a failed legacy step skips the orphan with its reason, and the next call takes it over", async () => {
+    const k = await kit()
+    const adopt = oldBuildOrphan(k, "old-adopt")
+    const fence = oldBuildOrphan(k, "old-fence")
+    // The old server's sign-in cannot be copied: the target path is a folder.
+    mkdirSync(join(adopt.disk, "home/boxd/.boxd-plugin/password"), { recursive: true })
+    // The fence cannot put its stub at the old helper's path: that path is a folder, so adopt and describe succeed first.
+    rmSync(join(fence.legacyHome, "guest.py"), { force: true })
+    mkdirSync(join(fence.legacyHome, "guest.py"), { recursive: true })
+
+    const first = (await k.runs.boxd_ensure({ select: "orphans" }, k.call())) as ListResult<OrphanResult>
+    const skipped = new Map(first.results.map((item) => [(item as OrphanResult).workId, item as OrphanResult]))
+    expect(skipped.get("old-adopt")).toMatchObject({ state: "skipped", machine: "oc-old-adopt", error: "GUEST_FAILED" })
+    expect(skipped.get("old-adopt")?.why).toContain("its old server was not taken over")
+    expect(skipped.get("old-adopt")?.next).toBe('boxd_ensure({ select: "orphans" }) tries again')
+    expect(skipped.get("old-fence")).toMatchObject({ state: "skipped", machine: "oc-old-fence", error: "GUEST_FAILED" })
+    expect(skipped.get("old-fence")?.why).toContain("the old build was not fenced off")
+    expect(skipped.get("old-fence")?.next).toBe('boxd_ensure({ select: "orphans" }) tries again')
+    const before = new Map(k.counter.fake.read().machines.map((entry) => [entry.id, entry.labels]))
+    expect(before.get(adopt.machine.id)).toEqual({ owner: "opencode-boxd", role: "session", work: "old-adopt" })
+    expect(before.get(fence.machine.id)).toEqual({ owner: "opencode-boxd", role: "session", work: "old-fence" })
+    expect(await k.record("old-adopt")).toBeUndefined()
+    expect(await k.record("old-fence")).toBeUndefined()
+    expect(k.calls().some((call) => call.startsWith("machine label"))).toBe(false)
+
+    // Clear each failure: the next call adopts both, with the labels and records the first call never wrote.
+    rmSync(join(adopt.disk, "home/boxd/.boxd-plugin/password"), { recursive: true, force: true })
+    rmSync(join(fence.legacyHome, "guest.py"), { recursive: true, force: true })
+    rmSync(join(fence.legacyHome, "guest.py.moved"), { force: true })
+    writeFileSync(join(fence.legacyHome, "guest.py"), "# the old build's helper\n")
+    const second = (await k.runs.boxd_ensure({ select: "orphans" }, k.call())) as ListResult<OrphanResult>
+    expect(second.results.filter((item) => item.state === "adopted").map((item) => (item as OrphanResult).workId).sort()).toEqual(["old-adopt", "old-fence"])
+    const ledger = await k.services.ledger.id({ call: { callId: "id", source: "boxd_ensure" } })
+    const after = new Map(k.counter.fake.read().machines.map((entry) => [entry.id, entry.labels]))
+    for (const [machine, workId] of [[adopt.machine, "old-adopt"], [fence.machine, "old-fence"]] as const) {
+      expect(after.get(machine.id)).toMatchObject({ owner: "boxd", role: "session", work: workId, ledger })
+      expect(await k.record(workId)).toMatchObject({ state: "open", machineId: machine.id, session: { rootId: `ses_${workId}` }, adopted: { from: "orphan", busy: true } })
+    }
+    expect(readFileSync(join(fence.legacyHome, "guest.py.moved"), "utf8")).toBe("# the old build's helper\n")
   })
 
   test("adoption keeps what describe said of a root session waiting on a person", async () => {
