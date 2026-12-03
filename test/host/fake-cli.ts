@@ -60,6 +60,7 @@ export interface FakeState {
   limits?: Partial<Record<FakeRegion | "org", number>>
   limitShape?: "regions" | "org"
   usage?: unknown
+  billing?: unknown
   secrets?: unknown[]
   /** Variables the guest's helper sees, beside the ones the fake keeps out of it (tokens, keys and secrets). */
   guestEnv?: Record<string, string>

@@ -15,6 +15,9 @@
 - `boxd_status` with `by` answers today's estimated machine cost for each label group in `todayCost`, in the cost
   block's currency to two decimals, beside today's running machine-hours; a work closed today still adds its cost, so
   the groups' figures add up to the ledger's own `hours.today` estimate.
+- `boxd_status` with `include: ["cost"]` and `day` now answers `cost.reconcile.charged`, what boxd actually charged the
+  organisation for that day from its billing activity (`usage_charge` entries only), and `totals.chargedDifference`,
+  `metered - charged`; both are `null` without an owner's or admin's sign-in.
 
 ## 0.1.2 (2026-12-01)
 

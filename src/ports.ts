@@ -183,6 +183,25 @@ export type Usage =
     }
   | { readonly available: false; readonly reason: string }
 
+/** One entry of `manage billing activity --json`: what changed the organisation's balance, and when. */
+export interface BillingEntry {
+  /** `usage_charge`, `topup`, `grant`, or another kind boxd adds. */
+  readonly kind: string
+  /** Signed in the organisation's currency: a charge is negative, a credit positive. */
+  readonly amount: number
+  /** When boxd recorded it, ISO 8601. */
+  readonly createdAt: string
+}
+
+/** Billing activity from `manage billing activity --json`: what boxd actually charged; owners and admins only. */
+export type BillingActivity =
+  | {
+      readonly available: true
+      readonly currency: string
+      readonly entries: readonly BillingEntry[]
+    }
+  | { readonly available: false; readonly reason: string }
+
 /**
  * How the stderr table (`src/provider/boxd/errors-table.ts`) reads a failed CLI call. Only an exact pattern pinned by a fixture
  * makes `missing`; a not-found answer that names another region is `elsewhere`; anything else is `unknown`, which is
@@ -473,6 +492,8 @@ export interface BoxdPort {
   machineLimit(context: OpContext): Promise<MachineLimit>
   /** `manage usage` for a period: `until` closes it, or the read runs to now. */
   usage(since: string, until: string | undefined, context: OpContext): Promise<Usage>
+  /** `manage billing activity` for a closed period, every entry: what boxd actually charged. */
+  billingActivity(since: string, until: string, context: OpContext): Promise<BillingActivity>
   /** `snapshots list --region all --json`, cached for 5 minutes. */
   snapshots(context: OpContext): Promise<readonly SnapshotRow[]>
   saveSnapshot(builder: ChangeTarget, name: string, context: OpContext): Promise<void>

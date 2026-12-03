@@ -11,7 +11,7 @@ import { contractCodeOf } from "../../src/handlers/refusals.js"
 import { statusHandler } from "../../src/handlers/status.js"
 import { localDay } from "../../src/ledger/hours.js"
 import type { MeteredHours } from "../../src/ledger/types.js"
-import type { MachineId, Usage, WorkEvent } from "../../src/ports.js"
+import type { MachineId, Usage, WorkEvent, BillingActivity } from "../../src/ports.js"
 import { fakes, RATES_EUR, record, T0, type Fakes } from "../support/cost-fakes.js"
 import { startWorld } from "../support/fleet-world.js"
 
@@ -93,6 +93,20 @@ const usage: Usage = {
   ],
 }
 
+/** boxd's billing activity for the same window: two usage charges, a top-up and a grant, so only the charges count. */
+const billing: BillingActivity = {
+  available: true,
+  currency: "EUR",
+  entries: [
+    { kind: "usage_charge", amount: -1.6, createdAt: "2026-11-15T23:45:00.000Z" },
+    { kind: "usage_charge", amount: -1, createdAt: "2026-11-15T23:30:00.000Z" },
+    { kind: "topup", amount: 20, createdAt: "2026-11-15T10:00:00.000Z" },
+    { kind: "grant", amount: 5, createdAt: "2026-11-15T09:00:00.000Z" },
+  ],
+}
+const billingRefused: BillingActivity = { available: false, reason: "boxd's billing activity is for organisation owners and admins." }
+const billingEmpty: BillingActivity = { available: true, currency: "EUR", entries: [] }
+
 let open: Fakes[] = []
 const make = (input: Parameters<typeof fakes>[0] = {}) => {
   const value = fakes(input)
@@ -106,12 +120,13 @@ afterEach(() => {
 
 describe("a day's cost by product", () => {
   test("two products, an unlabelled work, a work closed that day, two slot works and an outside machine: the metered rows sum to boxd's total", async () => {
-    const f = make({ records, usage })
+    const f = make({ records, usage, billing })
     const block = await f.services.cost.block({ works: false, limit: 0, day }, tag)
     expect(block.reconcile).toEqual({
       day,
       currency: "EUR",
       complete: true,
+      charged: 2.6,
       lines: [
         { product: "shop", works: 1, estimate: 0.9024, metered: 1, difference: -0.0976 },
         // The shared machine's €0.80 is split across its two slot works, each €0.40, so it is counted once.
@@ -119,27 +134,45 @@ describe("a day's cost by product", () => {
         { product: "unlabelled", works: 1, estimate: 0.3, metered: 0.35, difference: -0.05 },
         { product: null, works: 0, estimate: 0, metered: 0.5, difference: -0.5 },
       ],
-      totals: { estimate: 2.1048, metered: 2.65, difference: -0.5452 },
+      totals: { estimate: 2.1048, metered: 2.65, difference: -0.5452, chargedDifference: 0.05 },
     })
     const lines = block.reconcile!.lines
     expect(lines.reduce((sum, line) => sum + (line.metered ?? 0), 0)).toBeCloseTo(2.65, 10)
-    // One usage read for the day's local midnight to the next, with --until.
+    // One usage read for the day's local midnight to the next, with --until, and the same window's billing activity.
     const bounds = dayBounds(day)
     expect(f.calls).toContain(`usage ${bounds.since} ${bounds.until}`)
+    expect(f.calls).toContain(`billing ${bounds.since} ${bounds.until}`)
   })
 
-  test("a member: the estimate stands alone, the metered column is null with boxd's reason, and the day is not complete", async () => {
-    const f = make({ records, usage: { available: false, reason: "boxd's machine usage is for organisation owners and admins." } })
+  test("charged is the day's usage charges as a positive amount; a top-up and a grant are left out", async () => {
+    const f = make({ records, usage, billing })
+    const block = await f.services.cost.block({ works: false, limit: 0, day }, tag)
+    expect(block.reconcile?.charged).toBe(2.6)
+    expect(block.reconcile?.totals.chargedDifference).toBe(0.05)
+  })
+
+  test("a member: the estimate stands alone, the metered and charged columns are null with boxd's reason, and the day is not complete", async () => {
+    const f = make({ records, usage: { available: false, reason: "boxd's machine usage is for organisation owners and admins." }, billing: billingRefused })
     const block = await f.services.cost.block({ works: false, limit: 0, day }, tag)
     const reconcile = block.reconcile!
     expect(reconcile.complete).toBe(false)
     expect(reconcile.unavailable).toContain("owners and admins")
+    expect(reconcile.charged).toBeNull()
     expect(reconcile.lines.map((line) => [line.product, line.estimate, line.metered, line.difference])).toEqual([
       ["shop", 0.9024, null, null],
       ["widgets", 0.9024, null, null],
       ["unlabelled", 0.3, null, null],
     ])
-    expect(reconcile.totals).toEqual({ estimate: 2.1048, metered: null, difference: null })
+    expect(reconcile.totals).toEqual({ estimate: 2.1048, metered: null, difference: null, chargedDifference: null })
+  })
+
+  test("a refused billing activity leaves charged null with the reason, while the metered figures stand", async () => {
+    const f = make({ records, usage, billing: billingRefused })
+    const block = await f.services.cost.block({ works: false, limit: 0, day }, tag)
+    expect(block.reconcile?.charged).toBeNull()
+    expect(block.reconcile?.unavailable).toContain("billing activity")
+    expect(block.reconcile?.totals.metered).toBe(2.65)
+    expect(block.reconcile?.totals.chargedDifference).toBeNull()
   })
 
   test("a shared machine's metered cost follows the slot works' shares, not an even split", () => {
@@ -160,7 +193,7 @@ describe("a day's cost by product", () => {
       hours: hours({ share: 0.75 }),
     })
     const read: Usage = { ...usage, total: 1, machines: [{ machineId: "vm_shared" as MachineId, cost: 1 }] }
-    const block = reconcileDay({ day, start, end, records: [quarter, three], events: [], usage: read, rates: RATES_EUR })
+    const block = reconcileDay({ day, start, end, records: [quarter, three], events: [], usage: read, billing: billingEmpty, rates: RATES_EUR })
     expect(block.lines).toEqual([
       { product: "p", works: 1, estimate: 0.2256, metered: 0.25, difference: -0.0244 },
       { product: "q", works: 1, estimate: 0.6768, metered: 0.75, difference: -0.0732 },
@@ -183,9 +216,9 @@ describe("a day's cost by product", () => {
       cost: { day, seconds: { existed: 3_600, running: 3_600, asleep: 0 }, amount: 0.25, currency: "EUR", ratesSource: "usage" },
     }
     const member: Usage = { available: false, reason: "owners and admins" }
-    expect(reconcileDay({ day, start, end, records: [moved], events: [event], usage: member, rates: RATES_EUR }).totals.estimate).toBe(0.25)
+    expect(reconcileDay({ day, start, end, records: [moved], events: [event], usage: member, billing: billingRefused, rates: RATES_EUR }).totals.estimate).toBe(0.25)
     // Without the event, the counters that began on the next day cannot answer for this one.
-    expect(reconcileDay({ day, start, end, records: [moved], events: [], usage: member, rates: RATES_EUR }).totals.estimate).toBe(0)
+    expect(reconcileDay({ day, start, end, records: [moved], events: [], usage: member, billing: billingRefused, rates: RATES_EUR }).totals.estimate).toBe(0)
   })
 
   test("a work closed before the day, or created after it, is not counted", () => {
@@ -197,7 +230,7 @@ describe("a day's cost by product", () => {
     })
     const after = record("after", { createdAt: new Date(2026, 10, 16, 9, 0, 0).toISOString(), hours: hours({ day: "2026-11-16" }) })
     const member: Usage = { available: false, reason: "owners and admins" }
-    const block = reconcileDay({ day, start, end, records: [before, after], events: [], usage: member, rates: PUBLIC_RATES.EUR })
+    const block = reconcileDay({ day, start, end, records: [before, after], events: [], usage: member, billing: billingRefused, rates: PUBLIC_RATES.EUR })
     expect(block.lines).toEqual([])
     expect(block.totals.estimate).toBe(0)
   })
@@ -258,6 +291,11 @@ describe("the status read", () => {
           rates: { vcpu_hour_micro: 39000, ram_gib_hour_micro: 12000, disk_gib_hour_micro: 80 },
           machines: [{ id: "vm_bulk_alpha", cost_micro: 2_000_000 }],
         }
+        state.billing = {
+          currency: "EUR",
+          balance_micro: 5_000_000,
+          entries: [{ entry_id: "ba_1", kind: "usage_charge", amount_micro: -2_000_000, created_at: Math.floor(new Date(`${day}T23:45:00Z`).getTime() / 1000) }],
+        }
       })
       const answer = await fleetStatus(world.services, statusInput({ view: "all", include: ["cost"], day }, world.clock.now), {
         tag: { callId: "reconcile", source: "boxd_status" },
@@ -267,9 +305,11 @@ describe("the status read", () => {
         { product: "shop", works: 1, estimate: 0.9024, metered: 2, difference: -1.0976 },
         { product: null, works: 0, estimate: 0, metered: 0, difference: 0 },
       ])
-      expect(answer.cost.reconcile?.totals).toEqual({ estimate: 0.9024, metered: 2, difference: -1.0976 })
+      expect(answer.cost.reconcile?.charged).toBe(2)
+      expect(answer.cost.reconcile?.totals).toEqual({ estimate: 0.9024, metered: 2, difference: -1.0976, chargedDifference: 0 })
       const bounds = dayBounds(day)
       expect(world.counter.fake.calls()).toContain(`manage usage --since ${bounds.since} --until ${bounds.until} --json`)
+      expect(world.counter.fake.calls()).toContain(`manage billing activity --since ${bounds.since} --until ${bounds.until} --all --json`)
 
       // The status tool takes the same call: include cost with a past day answers cost.reconcile.
       const handler = statusHandler({

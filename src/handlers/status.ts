@@ -109,6 +109,7 @@ const RECONCILE: JsonSchema = {
     currency: { type: "string", minLength: 1 },
     complete: { type: "boolean" },
     unavailable: { type: "string" },
+    charged: { anyOf: [{ type: "number" }, { type: "null" }] },
     lines: { type: "array", items: RECONCILE_LINE },
     totals: {
       type: "object",
@@ -116,12 +117,13 @@ const RECONCILE: JsonSchema = {
         estimate: { type: "number" },
         metered: { anyOf: [{ type: "number" }, { type: "null" }] },
         difference: { anyOf: [{ type: "number" }, { type: "null" }] },
+        chargedDifference: { anyOf: [{ type: "number" }, { type: "null" }] },
       },
-      required: ["estimate", "metered", "difference"],
+      required: ["estimate", "metered", "difference", "chargedDifference"],
       additionalProperties: false,
     },
   },
-  required: ["day", "currency", "complete", "lines", "totals"],
+  required: ["day", "currency", "complete", "charged", "lines", "totals"],
   additionalProperties: false,
 }
 
@@ -219,7 +221,7 @@ const COST_OUTPUT: JsonSchema = {
 const OUTPUT: JsonSchema = { anyOf: [STATUS_SCHEMA, LIST, LABEL_GROUPS, COST_OUTPUT] }
 
 const DESCRIPTION =
-  "The plugin's own state: its host range, its problems, the agents that lack its access rules, and the one next step. It holds no account or credential; sign in with the boxd CLI, and use probe for the local machine identity. It never reads a guest, so it never wakes a machine. Pass by with product, role, feature or task to group the open works by that label: the answer carries groups with awake, busy, asleep, open, cost per hour, today's running hours and today's estimated machine cost for each value, and where narrows the count to works carrying those labels. A work closed today still adds its cost. Pass include: [\"cost\"] for the cost block, and with day, a past local YYYY-MM-DD, reconcile that day's machine cost by product with boxd's metered usage: the answer then carries cost.reconcile with its lines, totals and complete. Pass list: \"works\" for the works list (id, phase and whether the work is done) a consumer binds as the boxd.works.list snapshot. For the fleet's counts, cost and per-work next calls, a person runs /boxd and an agent uses boxd_job or boxd_events_list."
+  "The plugin's own state: its host range, its problems, the agents that lack its access rules, and the one next step. It holds no account or credential; sign in with the boxd CLI, and use probe for the local machine identity. It never reads a guest, so it never wakes a machine. Pass by with product, role, feature or task to group the open works by that label: the answer carries groups with awake, busy, asleep, open, cost per hour, today's running hours and today's estimated machine cost for each value, and where narrows the count to works carrying those labels. A work closed today still adds its cost. Pass include: [\"cost\"] for the cost block, and with day, a past local YYYY-MM-DD, reconcile that day's machine cost by product with boxd's metered usage and what it charged: the answer then carries cost.reconcile with its lines, charged, totals and complete. Pass list: \"works\" for the works list (id, phase and whether the work is done) a consumer binds as the boxd.works.list snapshot. For the fleet's counts, cost and per-work next calls, a person runs /boxd and an agent uses boxd_job or boxd_events_list."
 
 /** The status handler. */
 export function statusHandler(deps: StatusDeps): MethodHandler {

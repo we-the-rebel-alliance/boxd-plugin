@@ -7,13 +7,14 @@
  * marked the period complete (up to 25 minutes), the estimate for the last 25 minutes is added. The rates come from the
  * same read, and are kept for a day; a member, who cannot read usage, gets boxd's public rates, marked `public`. The
  * machine counts reuse the all-region listing status already took; `budget.daily` alone never reads usage when it is
- * unset, and the machine caps never need an owner's sign-in.
+ * unset, and the machine caps never need an owner's sign-in. A past day's reconciliation adds one billing activity read
+ * for the same window, whose `usage_charge` entries are what boxd charged.
  */
 import { boxdError } from "../errors.js"
 import { hoursAt, localDay } from "../ledger/hours.js"
 import type { WorkRecord } from "../ledger/types.js"
 import { budgetLabelMatch, type Budget, type BudgetLabel } from "../options.js"
-import { TIMEOUTS, type CallTag, type FleetWatch, type Listing, type OpContext, type Rates, type Usage, type WorkSnapshot } from "../ports.js"
+import { TIMEOUTS, type BillingActivity, type CallTag, type FleetWatch, type Listing, type OpContext, type Rates, type Usage, type WorkSnapshot } from "../ports.js"
 import type { BudgetLabelState, BudgetState, CleanupAction, CostBlock, CostHours } from "../results.js"
 import type { CoreServices, CostPort } from "../services.js"
 import { figures, sharesOf, suggestions, workPerHour } from "./fleet.js"
@@ -129,6 +130,18 @@ export function createCost(core: CostCore): CostInternals {
       // The same read refreshes the rates the ledger's estimate is labelled with.
       if (value.available) rates = { at: now().getTime(), value: value.rates }
       return value
+    })
+  }
+
+  /** One `manage billing activity` read for the same closed period, shared by concurrent callers. */
+  async function dayBilling(day: string, call: CallTag): Promise<BillingActivity> {
+    const bounds = dayBounds(day)
+    return core.runner.singleFlight(`cost:billing:${day}`, async () => {
+      try {
+        return await core.boxd.billingActivity(bounds.since, bounds.until, op(call))
+      } catch (error) {
+        return { available: false, reason: `boxd manage billing activity failed: ${error instanceof Error ? error.message.split("\n")[0]!.slice(0, 160) : String(error)}` } as const
+      }
     })
   }
 
@@ -356,12 +369,21 @@ export function createCost(core: CostCore): CostInternals {
       }
       if (options.day !== undefined) {
         const bounds = dayBounds(options.day)
-        const usage = await dayUsage(options.day, call)
+        const [usage, billing] = await Promise.all([dayUsage(options.day, call), dayBilling(options.day, call)])
         const records = await core.ledger.list({ closed: true }, op(call))
         const page = await core.ledger.eventsSince(0, op(call))
         block = {
           ...block,
-          reconcile: reconcileDay({ day: options.day, start: bounds.start, end: bounds.end, records, events: page.events, usage, rates: currentRates() }),
+          reconcile: reconcileDay({
+            day: options.day,
+            start: bounds.start,
+            end: bounds.end,
+            records,
+            events: page.events,
+            usage,
+            billing,
+            rates: currentRates(),
+          }),
         }
       }
       if (!options.works) return block
