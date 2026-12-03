@@ -108,7 +108,8 @@ export interface Golden {
   images(context: OpContext): Promise<readonly SnapshotRow[]>
   /**
    * Builds `name` in `region` at `size`, or joins the build already running. Answers the image, or `STILL_BUILDING`
-   * once `until` passes; a Stop throws `CANCELLED` and stops the build when no other call waits for it.
+   * once `until` passes; a warm build waits for a free builder slot in its region and stays unstarted at the bound. A
+   * Stop throws `CANCELLED` and stops the build when no other call waits for it.
    */
   build(input: BuildInput, wait: { readonly signal: AbortSignal; readonly until: number }): Promise<GoldenImage | typeof STILL_BUILDING>
   /** `boxd_golden`. */
@@ -129,8 +130,71 @@ export function createGolden(services: FleetServices, settings: { readonly bound
   const { boxd, guest, runner, options } = services
   const now = settings.now ?? Date.now
   const flights = new Map<string, Flight>()
+  /** Calls waiting for a warm builder slot in a region; each is woken when a flight there settles. */
+  const slotWaiters = new Map<Region, Set<() => void>>()
 
   const images = (context: OpContext) => boxd.snapshots(context)
+
+  /** How many builds are in flight in `region`, whichever call started them. */
+  function inFlight(region: Region): number {
+    let count = 0
+    for (const key of flights.keys()) if (key.startsWith(`${region}:`)) count += 1
+    return count
+  }
+
+  /** Wakes every call waiting for a warm builder slot in `region`: one flight there has settled. */
+  function wakeWaiters(region: Region): void {
+    const waiters = slotWaiters.get(region)
+    if (!waiters) return
+    slotWaiters.delete(region)
+    for (const wake of waiters) wake()
+  }
+
+  /**
+   * Waits until a build in `region` settles, answering false at the bound and rejecting `CANCELLED` on a Stop. A call
+   * that has not started a build by its bound leaves it unstarted, for a later call.
+   */
+  function waitForSlot(region: Region, wait: { readonly signal: AbortSignal; readonly until: number }): Promise<boolean> {
+    return new Promise((resolve, reject) => {
+      const stopped = boxdError("CANCELLED", "The call was stopped while it waited for a warm builder slot.", { uncertain: false })
+      if (wait.signal.aborted) {
+        reject(stopped)
+        return
+      }
+      const left = wait.until - now()
+      if (left <= 0) {
+        resolve(false)
+        return
+      }
+      const waiters = slotWaiters.get(region) ?? new Set<() => void>()
+      slotWaiters.set(region, waiters)
+      let done = false
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const cleanup = () => {
+        if (timer !== undefined) clearTimeout(timer)
+        wait.signal.removeEventListener("abort", onAbort)
+        waiters.delete(wake)
+        if (waiters.size === 0 && slotWaiters.get(region) === waiters) slotWaiters.delete(region)
+      }
+      const finish = (value: boolean) => {
+        if (done) return
+        done = true
+        cleanup()
+        resolve(value)
+      }
+      const wake = () => finish(true)
+      const onAbort = () => {
+        if (done) return
+        done = true
+        cleanup()
+        reject(stopped)
+      }
+      waiters.add(wake)
+      timer = setTimeout(() => finish(false), left)
+      timer.unref?.()
+      wait.signal.addEventListener("abort", onAbort, { once: true })
+    })
+  }
 
   /** Runs `step`; once, when boxd's VM agent does not answer on a machine the build made or resized, reboots and retries. */
   async function withAgent<T>(target: ChangeTarget, context: OpContext, step: () => Promise<T>): Promise<T> {
@@ -238,18 +302,32 @@ export function createGolden(services: FleetServices, settings: { readonly bound
     }
   }
 
-  function build(input: BuildInput, wait: { readonly signal: AbortSignal; readonly until: number }): Promise<GoldenImage | typeof STILL_BUILDING> {
-    if (wait.signal.aborted) return Promise.reject(boxdError("CANCELLED", "The call was stopped before the golden build started.", { uncertain: false }))
+  async function build(input: BuildInput, wait: { readonly signal: AbortSignal; readonly until: number }): Promise<GoldenImage | typeof STILL_BUILDING> {
+    if (wait.signal.aborted) throw boxdError("CANCELLED", "The call was stopped before the golden build started.", { uncertain: false })
     const key = `${input.region}:${input.name}`
     let flight = flights.get(key)
+    if (!flight && input.warm !== undefined) {
+      // A warm build takes a builder slot in its region. The cap counts every build in flight there, including one a
+      // previous call left running after its bound, so the next call joins that one or waits. It never starts a build
+      // once its bound has come: that target stays unstarted for a later call.
+      for (;;) {
+        flight = flights.get(key)
+        if (flight) break
+        if (now() >= wait.until) return STILL_BUILDING
+        if (inFlight(input.region) < WARM_BUILD_CONCURRENCY) break
+        if (!(await waitForSlot(input.region, wait))) return STILL_BUILDING
+      }
+    }
     if (!flight) {
       const controller = new AbortController()
       const context: OpContext = { call: { callId: `golden-${input.region}-${input.size}-${randomBytes(4).toString("hex")}`, source: "boxd_golden" }, signal: controller.signal }
       const created: Flight = { controller, joiners: 0, promise: recipe(input.region, input.size, input.base, input.name, context, input.warm) }
-      created.promise.then(
-        () => flights.get(key) === created && flights.delete(key),
-        () => flights.get(key) === created && flights.delete(key),
-      )
+      const settled = () => {
+        if (flights.get(key) !== created) return
+        flights.delete(key)
+        wakeWaiters(input.region)
+      }
+      created.promise.then(settled, settled)
       flights.set(key, created)
       flight = created
     }
@@ -353,6 +431,7 @@ export function createGolden(services: FleetServices, settings: { readonly bound
       if (base === STILL_BUILDING) return { image, state: "building" }
     }
     const built = await build({ region, size, base: versionName, name, warm }, { signal, until })
+    // Still building, or not started because the region's builders are at their cap: the next call joins or starts it.
     if (built === STILL_BUILDING) return { image, state: "building" }
     return { image: built, state: "built" }
   }
@@ -475,7 +554,7 @@ export function createGolden(services: FleetServices, settings: { readonly bound
         return {
           state,
           images,
-          ...(building.length ? { building, next: 'The builds in building are still running; call boxd_golden({ warm: "all", rebuild: true }) again to join them.' } : {}),
+          ...(building.length ? { building, next: 'The entries in building are still running, or wait for a free builder in their region; call boxd_golden({ warm: "all", rebuild: true }) again to join and start them.' } : {}),
           ...(warning ? { warning, next: "Give works a model key: a sealed, host-bound boxd env secret, a separately named secret per provider, or opencode auth login on one work's own machine." } : {}),
           ...(failures.length ? { failures, next: 'Read each failure, fix its setup script, then call boxd_golden({ warm: "all", rebuild: true }) again.' } : {}),
         }
@@ -503,7 +582,7 @@ export function createGolden(services: FleetServices, settings: { readonly bound
         return {
           state: images.length > 0 ? (built > 0 ? "built" : "present") : building.length > 0 ? "building" : "present",
           images,
-          ...(building.length ? { building, next: "The builds in building are still running; call the same boxd_golden call again to join them." } : {}),
+          ...(building.length ? { building, next: "The entries in building are still running, or wait for a free builder in their region; call the same boxd_golden call again to join and start them." } : {}),
           ...(warning ? { warning, next: "Give works a model key: a sealed, host-bound boxd env secret, a separately named secret per provider, or opencode auth login on one work's own machine." } : {}),
         }
       }

@@ -1100,6 +1100,75 @@ describe("boxd_golden (design §2.3, §3.11)", () => {
     expect(second.images).toHaveLength(repos.length)
   })
 
+  test("a warm rebuild keeps WARM_BUILD_CONCURRENCY builders per region after its bound, and a second call starts only free slots", async () => {
+    let bound = 300
+    const repos = ["one", "two", "three", "four", "five", "six"].map((name) => `https://github.com/we-the-rebel-alliance/${name}`)
+    const k = await kit({
+      warmDelayMs: 1500,
+      seam: { boundMs: () => bound },
+      options: { regions: ["fra"] },
+      optionsFor: () => ({ warm: repos.map((repo) => ({ repo })) }),
+    })
+    k.counter.fake.snapshot({ region: "fra", name: IMAGE })
+    const builders = () => k.calls().filter((entry) => entry.startsWith("machine new oc-gb-"))
+    // A build outlives the bound: the first call starts two builders and leaves the other four unstarted, in building.
+    const first = (await k.runs.boxd_golden({ warm: "all", rebuild: true }, k.call())) as GoldenResult
+    expect(first.state).toBe("building")
+    expect(first.failures).toBeUndefined()
+    expect(first.building?.map((image) => image.repo).sort()).toEqual([...repos].sort())
+    // Both builds reach the guest's warm step; a slow machine gets a moment before the peak is read.
+    for (let waited = 0; waited < 300 && k.warmPeak() < WARM_BUILD_CONCURRENCY; waited += 1) await Bun.sleep(10)
+    expect(builders()).toHaveLength(WARM_BUILD_CONCURRENCY)
+    expect(k.warmPeak()).toBe(WARM_BUILD_CONCURRENCY)
+    // A second call while both builds run joins them and starts no third builder.
+    const second = (await k.runs.boxd_golden({ warm: "all", rebuild: true }, k.call())) as GoldenResult
+    expect(second.state).toBe("building")
+    expect(builders()).toHaveLength(WARM_BUILD_CONCURRENCY)
+    expect(k.warmPeak()).toBe(WARM_BUILD_CONCURRENCY)
+    // With time, a repeated call joins the running builds and starts the unstarted ones as their slots free.
+    bound = 10_000
+    let result = second
+    for (let attempt = 0; result.state !== "built" && attempt < 3; attempt += 1) {
+      result = (await k.runs.boxd_golden({ warm: "all", rebuild: true }, k.call())) as GoldenResult
+      expect(k.warmPeak()).toBeLessThanOrEqual(WARM_BUILD_CONCURRENCY)
+    }
+    expect(result.state).toBe("built")
+    expect(result.images).toHaveLength(repos.length)
+    expect(k.warmPeak()).toBe(WARM_BUILD_CONCURRENCY)
+  })
+
+  test("a single-repository call while the region is full waits for a slot, and starts its build when one frees", async () => {
+    let bound = 300
+    const repos = ["one", "two", "three", "four", "five", "six"].map((name) => `https://github.com/we-the-rebel-alliance/${name}`)
+    const k = await kit({
+      warmDelayMs: 1500,
+      seam: { boundMs: () => bound },
+      options: { regions: ["fra"] },
+      optionsFor: () => ({ warm: repos.map((repo) => ({ repo })) }),
+    })
+    k.counter.fake.snapshot({ region: "fra", name: IMAGE })
+    const builders = () => k.calls().filter((entry) => entry.startsWith("machine new oc-gb-"))
+    // The nightly call leaves two builds running and four repositories unstarted.
+    const first = (await k.runs.boxd_golden({ warm: "all", rebuild: true }, k.call())) as GoldenResult
+    expect(first.state).toBe("building")
+    for (let waited = 0; waited < 300 && k.warmPeak() < WARM_BUILD_CONCURRENCY; waited += 1) await Bun.sleep(10)
+    expect(builders()).toHaveLength(WARM_BUILD_CONCURRENCY)
+    expect(k.warmPeak()).toBe(WARM_BUILD_CONCURRENCY)
+    // A repository that is not in flight gets no builder while the region is full: the call waits, then answers building.
+    const five = repos[4]!
+    const noSlot = (await k.runs.boxd_golden({ repo: five, rebuild: true }, k.call())) as GoldenResult
+    expect(noSlot.state).toBe("building")
+    expect(noSlot.building?.map((image) => image.repo)).toEqual([five])
+    expect(builders()).toHaveLength(WARM_BUILD_CONCURRENCY)
+    expect(k.warmPeak()).toBe(WARM_BUILD_CONCURRENCY)
+    // With time, it starts as soon as one of the running builds frees its slot, and never exceeds the cap.
+    bound = 6000
+    const withSlot = (await k.runs.boxd_golden({ repo: five, rebuild: true }, k.call())) as GoldenResult
+    expect(withSlot.state).toBe("built")
+    expect(withSlot.images.map((image) => image.repo)).toEqual([five])
+    expect(k.warmPeak()).toBeLessThanOrEqual(WARM_BUILD_CONCURRENCY)
+  })
+
   test("prune removes warm images of unlisted repositories and other versions, but keeps one an open work records", async () => {
     const listed = "https://github.com/we-the-rebel-alliance/listed"
     const unlisted = "https://github.com/we-the-rebel-alliance/unlisted"

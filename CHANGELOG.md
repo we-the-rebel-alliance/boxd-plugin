@@ -4,6 +4,10 @@
 
 - `boxd_ensure({ select: "registry" })` restores each `untracked/` set at its own path, and the registry copy no longer
   nests a set inside another `untracked/`. The next sweep after an upgrade rewrites a copy that v0.1.0 to v0.1.2 made.
+- A nightly warm rebuild keeps at most `WARM_BUILD_CONCURRENCY` builders running in each region, including after the
+  call's bound: a build a call leaves running keeps its slot, a repository that has not started is in `building` and
+  starts on a later call only when a slot is free, and a second call made while builds run starts no more than the free
+  slots (boxd-plugin#210).
 
 ## 0.1.2 (2026-12-01)
 
