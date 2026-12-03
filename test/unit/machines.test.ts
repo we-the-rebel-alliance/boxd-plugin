@@ -1297,6 +1297,85 @@ describe("boxd_golden (design §2.3, §3.11)", () => {
     expect(k.warmPeak()).toBe(WARM_BUILD_CONCURRENCY)
   })
 
+  test("warm all leaves out a region the organisation has not enabled, and skips it instead of failing each repository", async () => {
+    const one = "https://github.com/we-the-rebel-alliance/one"
+    const two = "https://github.com/we-the-rebel-alliance/two"
+    const k = await kit({ optionsFor: () => ({ warm: [{ repo: one }, { repo: two }] }) })
+    k.counter.fake.update((state) => { state.disabledRegions = ["nyc"] })
+    const result = (await k.runs.boxd_golden({ warm: "all", rebuild: true }, k.call())) as GoldenResult
+    expect(result.state).toBe("built")
+    expect(result.images.map((image) => `${image.repo} ${image.region}`).sort()).toEqual([`${one} fra`, `${two} fra`].sort())
+    expect(result.failures).toBeUndefined()
+    expect(result.skipped).toEqual([{ region: "nyc", error: "REGION_DISABLED" }])
+    const state = k.counter.fake.read()
+    expect(state.machines.filter((machine) => machine.region === "nyc")).toEqual([])
+    expect(state.snapshots.filter((snapshot) => snapshot.region === "nyc")).toEqual([])
+  })
+
+  test("a warm setup that fails is still a failure when a disabled region is skipped", async () => {
+    const good = "https://github.com/we-the-rebel-alliance/good"
+    const bad = "https://github.com/we-the-rebel-alliance/bad"
+    const k = await kit({
+      optionsFor: (project) => {
+        writeFileSync(join(project, "fail.sh"), "exit 9\n")
+        return { warm: [{ repo: good }, { repo: bad, setup: join(project, "fail.sh") }] }
+      },
+    })
+    k.counter.fake.update((state) => { state.disabledRegions = ["nyc"] })
+    const result = (await k.runs.boxd_golden({ warm: "all", rebuild: true }, k.call())) as GoldenResult
+    expect(result.state).toBe("partial")
+    expect(result.images.map((image) => `${image.repo} ${image.region}`)).toEqual([`${good} fra`])
+    expect(result.failures?.map((failure) => `${failure.repo} ${failure.region} ${failure.error}`)).toEqual([`${bad} fra GOLDEN_BUILD_FAILED`])
+    expect(result.skipped).toEqual([{ region: "nyc", error: "REGION_DISABLED" }])
+  })
+
+  test("warm all builds no target in a region already ruled out, and makes no builder there", async () => {
+    const k = await kit({ optionsFor: () => ({ warm: [{ repo: REPO }] }) })
+    k.counter.fake.update((state) => { state.disabledRegions = ["nyc"] })
+    expect(await errorOf(k.runs.boxd_golden({ region: "nyc" }, k.call()))).toMatchObject({ code: "REGION_DISABLED", details: { region: "nyc" } })
+    k.reset()
+    const result = (await k.runs.boxd_golden({ warm: "all", rebuild: true }, k.call())) as GoldenResult
+    expect(result).toMatchObject({ state: "built", images: [{ region: "fra" }], skipped: [{ region: "nyc", error: "REGION_DISABLED" }] })
+    expect(k.calls().filter((entry) => entry.includes("--region nyc"))).toEqual([])
+  })
+
+  test("warm all starts no further builder in a region refused during the call", async () => {
+    const repos = ["one", "two", "three", "four"].map((name) => `https://github.com/we-the-rebel-alliance/${name}`)
+    const k = await kit({ optionsFor: () => ({ warm: repos.map((repo) => ({ repo })) }) })
+    // The version image is already in nyc, so every target that starts would make its own builder there.
+    k.counter.fake.snapshot({ region: "nyc", name: IMAGE })
+    k.counter.fake.update((state) => { state.disabledRegions = ["nyc"] })
+    const result = (await k.runs.boxd_golden({ warm: "all", rebuild: true }, k.call())) as GoldenResult
+    expect(result.failures).toBeUndefined()
+    expect(result.skipped).toEqual([{ region: "nyc", error: "REGION_DISABLED" }])
+    // nyc is not known when the call starts: the first WARM_BUILD_CONCURRENCY targets try a builder, then the
+    // refusal rules the region out and the targets that have not started are skipped.
+    const nycBuilders = k.calls().filter((entry) => entry.startsWith("machine new oc-gb-nyc-"))
+    expect(nycBuilders).toHaveLength(WARM_BUILD_CONCURRENCY)
+    expect(nycBuilders.length).toBeLessThan(repos.length)
+    expect(result.images.map((image) => image.region)).toEqual(["fra", "fra", "fra", "fra"])
+  })
+
+  test("golden with repo leaves out a disabled region, and a named region still answers REGION_DISABLED", async () => {
+    const k = await kit({ optionsFor: () => ({ warm: [{ repo: REPO }] }) })
+    k.counter.fake.update((state) => { state.disabledRegions = ["nyc"] })
+    const result = (await k.runs.boxd_golden({ repo: REPO, rebuild: true }, k.call())) as GoldenResult
+    expect(result.state).toBe("built")
+    expect(result.images.map((image) => `${image.region} ${image.name}`)).toEqual([`fra ${WARM}`])
+    expect(result.skipped).toEqual([{ region: "nyc", error: "REGION_DISABLED" }])
+    expect(await errorOf(k.runs.boxd_golden({ repo: REPO, region: "nyc" }, k.call()))).toMatchObject({ code: "REGION_DISABLED", details: { region: "nyc" } })
+  })
+
+  test("a version image build leaves out a disabled region, and a named region still answers REGION_DISABLED", async () => {
+    const k = await kit()
+    k.counter.fake.update((state) => { state.disabledRegions = ["nyc"] })
+    const result = (await k.runs.boxd_golden({}, k.call())) as GoldenResult
+    expect(result.state).toBe("built")
+    expect(result.images.map((image) => image.region)).toEqual(["fra"])
+    expect(result.skipped).toEqual([{ region: "nyc", error: "REGION_DISABLED" }])
+    expect(await errorOf(k.runs.boxd_golden({ region: "nyc" }, k.call()))).toMatchObject({ code: "REGION_DISABLED", details: { region: "nyc" } })
+  })
+
   test("a warm build still running at the bound is building, not a failure, and the next call joins it", async () => {
     let bound = 300
     const repos = ["one", "two"].map((name) => `https://github.com/we-the-rebel-alliance/${name}`)
