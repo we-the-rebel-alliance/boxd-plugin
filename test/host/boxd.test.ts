@@ -378,6 +378,63 @@ describe("the plugin on OpenCode 2.4.1", () => {
     }
   })
 
+  test("boxd_ensure select orphans takes over a work the pre-rebuild build started, and fences its old helper", async () => {
+    const host = await startHost()
+    try {
+      const sessionID = await session(host, "build")
+      // A machine the build before the rebuild started: its own labels, its own helper folder, and no ledger. Its id
+      // is unique, so a disk another host test used cannot stand in for this machine's.
+      const machine = host.boxd.seed("oc-old", { id: "vm_legacy", region: "fra", status: "running", labels: { owner: "opencode-boxd", role: "session", work: "old" } })
+      const disk = host.boxd.fake.disk(machine)
+      const directory = join(disk, "home/boxd/work/old")
+      mkdirSync(directory, { recursive: true })
+      Bun.spawnSync(["git", "-C", directory, "init", "--quiet"])
+      writeFileSync(join(directory, "README.md"), "# old\n")
+      Bun.spawnSync(["git", "-C", directory, "add", "."])
+      Bun.spawnSync(["git", "-C", directory, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "init"])
+      const old = join(disk, "home/boxd/.opencode-boxd")
+      mkdirSync(old, { recursive: true })
+      writeFileSync(join(old, "guest.py"), "# the old build's helper\n")
+      writeFileSync(join(old, "password"), "old-server-password\n")
+      writeFileSync(join(old, "server.pid"), "4242\n")
+      host.guest.sessions.set("ses_old", { id: "ses_old", busy: true, directory: "/home/boxd/work/old", messages: [], inbox: [], updated: Date.now() })
+      const store = join(disk, "home/boxd/.local/share/opencode")
+      mkdirSync(store, { recursive: true })
+      const db = new Database(join(store, "opencode.db"))
+      db.run("create table session_v2 (id text, parent_id text, directory text, time_busy integer, time_idle integer)")
+      db.run("insert into session_v2 values (?, ?, ?, ?, ?)", ["ses_old", null, "/home/boxd/work/old", 2, null])
+      db.close()
+
+      host.boxd.fake.update((state) => { state.log = [] })
+      const started = Date.now()
+      const result = await attempt(host, sessionID, "build", "boxd_ensure", "reject", { select: "orphans" })
+      expect(result.ok, String(result.error)).toBe(true)
+      const output = result.output as { select?: string; results: Array<{ state: string; machine?: string; workId?: string; why: string }> }
+      expect(output.select).toBe("orphans")
+      expect(output.results).toEqual([expect.objectContaining({ state: "adopted", machine: "oc-old", workId: "old", why: "busy; adopted and left running" })])
+
+      // Its record keeps the old server's root session, and the machine now carries this ledger's labels.
+      const record = JSON.parse(readFileSync(join(host.ledger, "v1", "works", "old", "work.json"), "utf8")) as Record<string, unknown>
+      expect(record).toMatchObject({ state: "open", machineId: machine.id, guestDirectory: "/home/boxd/work/old", session: { rootId: "ses_old" }, adopted: { from: "orphan", busy: true } })
+      const labels = host.boxd.machines().find((entry) => entry.id === machine.id)!.labels
+      expect(labels).toMatchObject({ owner: "boxd", role: "session", work: "old" })
+      expect(labels.ledger).toMatch(/^[0-9a-f]{10}$/)
+
+      // The old server's password and pid are this helper's now, and nothing was started, set up or prompted.
+      expect(readFileSync(join(disk, "home/boxd/.boxd-plugin/password"), "utf8")).toBe("old-server-password\n")
+      expect(readFileSync(join(disk, "home/boxd/.boxd-plugin/server.pid"), "utf8")).toBe("4242\n")
+      expect(host.boxd.fake.spawns().filter((spawn) => spawn.startedAt >= started && spawn.action).map((spawn) => spawn.action)).toEqual(["legacy", "legacy", "describe", "legacy"])
+
+      // The old helper is kept beside a stub that refuses every call from the old build.
+      expect(readFileSync(join(old, "guest.py.moved"), "utf8")).toBe("# the old build's helper\n")
+      const stub = Bun.spawnSync(["python3", join(old, "guest.py")], { stdin: new Blob(['{"action":"phase"}']) })
+      expect(stub.exitCode).toBe(1)
+      expect(JSON.parse(stub.stdout.toString())).toMatchObject({ ok: false, protocol: 1, error: "WORK_MOVED" })
+    } finally {
+      await host.close()
+    }
+  })
+
   test("boxd_harvest and boxd_drop with select adopted-idle save and remove only the idle adopted orphans", async () => {
     const host = await startHost()
     try {
