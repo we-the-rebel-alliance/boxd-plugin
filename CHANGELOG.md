@@ -15,6 +15,10 @@
 - `boxd_status` with `by` answers today's estimated machine cost for each label group in `todayCost`, in the cost
   block's currency to two decimals, beside today's running machine-hours; a work closed today still adds its cost, so
   the groups' figures add up to the ledger's own `hours.today` estimate.
+- **The works of a build before the rebuild are taken over in place.** `boxd_ensure({ select: "orphans" })` adopts a
+  machine the old build started with its running OpenCode server and its root session, so the same conversation
+  continues, and fences the old build off with a stub that answers `WORK_MOVED`. The guest helper gains the `legacy`
+  change action. See [docs/guides/upgrading.md](docs/guides/upgrading.md).
 
 ## 0.1.2 (2026-12-01)
 
