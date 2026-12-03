@@ -146,35 +146,51 @@ describe("repository style", () => {
     for (const target of targets) expect({ target, exists: exists(join("docs", target)) }).toEqual({ target, exists: true })
   })
 
-  test("CI builds the docs and the code in their own jobs, and ci fails closed", () => {
+  test("CI calls the org's reusable plugin check, keeps the extra gate and ci fails closed", () => {
     const workflow = parse(read(".github/workflows/ci.yml"))
-    expect(workflow.jobs.docs["runs-on"]).toBe("boxd-public")
-    expect(JSON.stringify(workflow.jobs.docs.steps)).toContain("mkdocs build --strict")
-    expect(workflow.jobs.check["runs-on"]).toBe("boxd-public")
-    expect(JSON.stringify(workflow.jobs.check.steps)).toContain("npm run check")
+    const plugin = workflow.jobs.plugin
+    expect(plugin.uses).toBe(
+      "we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@494b0603415be54b4028b4c33e4f64b1a3d98266",
+    )
+    expect(plugin.with).toEqual({ runner: "boxd-public", install: true })
+
+    const contract = workflow.jobs.contract
+    expect(contract["runs-on"]).toBe("boxd-public")
+    expect(JSON.stringify(contract.steps)).toContain("node scripts/check.mjs conformance record prover host pack")
 
     const aggregate = workflow.jobs.ci
     const needs = Array.isArray(aggregate.needs) ? aggregate.needs : [aggregate.needs]
-    expect([...needs].sort()).toEqual(["check", "docs"])
+    expect([...needs].sort()).toEqual(["contract", "plugin"])
     // Without this condition a failed needed job skips ci, and a skipped required check passes.
     expect(aggregate.if).toBe("always()")
     const steps = JSON.stringify(aggregate.steps)
-    expect(steps).toContain("needs.docs.result")
-    expect(steps).toContain("needs.check.result")
+    expect(steps).toContain("needs.plugin.result")
+    expect(steps).toContain("needs.contract.result")
     expect(steps).toContain("exit 1")
+
+    const triggers = workflow.on as
+      | { pull_request?: unknown; push?: { branches?: string[] }; merge_group?: unknown }
+      | undefined
+    expect(triggers?.pull_request).toBeDefined()
+    expect(triggers?.push?.branches).toContain("master")
+    expect(triggers?.merge_group).toBeDefined()
+    expect(workflow.concurrency.group).toBe("ci-${{ github.workflow }}-${{ github.ref }}")
+    expect(workflow.concurrency["cancel-in-progress"]).toBe("${{ github.ref != 'refs/heads/master' }}")
   })
 
-  test("a second workflow publishes the site to GitHub Pages on a push to master", () => {
+  test("a second workflow publishes the site through the org's reusable workflow", () => {
     const workflow = parse(read(".github/workflows/docs.yml"))
-    expect(workflow.jobs.build["runs-on"]).toBe("boxd-public")
-    expect(JSON.stringify(workflow.jobs.build.steps)).toContain("mkdocs build --strict")
-    expect(JSON.stringify(workflow.jobs.build.steps)).toContain("upload-pages-artifact")
-    const needs = Array.isArray(workflow.jobs.deploy.needs) ? workflow.jobs.deploy.needs : [workflow.jobs.deploy.needs]
-    expect(needs).toContain("build")
-    // A manual run from another branch builds the site; it must not publish it.
-    expect(workflow.jobs.deploy.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/master'")
-    const triggers = workflow.on as { push?: { branches?: string[] } } | undefined
+    const pages = workflow.jobs.pages
+    expect(pages.uses).toBe(
+      "we-the-rebel-alliance/.github/.github/workflows/reusable-docs-publish.yml@494b0603415be54b4028b4c33e4f64b1a3d98266",
+    )
+    expect(pages.with).toEqual({ runner: "boxd-public" })
+    // A job-level permissions block sets every scope it does not name to none, and a called workflow can only
+    // narrow its caller's token. reusable-docs-publish.yml declares contents: read, so the caller must grant it.
+    expect(pages.permissions).toEqual({ contents: "read", pages: "write", "id-token": "write" })
+    const triggers = workflow.on as { push?: { branches?: string[] }; workflow_dispatch?: unknown } | undefined
     expect(triggers?.push?.branches).toContain("master")
+    expect(triggers?.workflow_dispatch).toBeDefined()
   })
 
   test("the Release's SHA256SUMS names bare files, so sha256sum -c passes on a download", () => {

@@ -1,46 +1,43 @@
 name: CI
 
-# The org ruleset requires a check named ci, and ci fails closed. The docs job builds the MkDocs site and the check
-# job runs the code gate; ci needs both, runs with if: always(), and fails unless each one succeeded. A failed or
-# skipped job therefore fails the required check, instead of skipping it green.
+# The organisation's reusable plugin CI runs the code gate, the docs build and actionlint, pinned to the commit this
+# repository reviewed. It reports its checks as `plugin / check`, `plugin / docs`, `plugin / actionlint` and
+# `plugin / ci`, so the calling job is named `plugin`; the required check is the top-level `ci`, which needs every job
+# and fails closed.
 #
-# The check job runs the whole code gate, so the required check covers typecheck, bundle drift, tests, the pack check,
-# conformance, docs drift and the forbidden scan.
+# The reusable `check` runs lint, typecheck, the committed bundle, `npm test`, `plugin-kit check` and the generated docs
+# check. Four local stages are not in it: the bun conformance test, the recorded-fixture check, the host suite and the
+# pack test. They run in `contract`, which `ci` needs as well.
 #
 # It runs locally too: npm ci --ignore-scripts && npm run check
 #
-# Public repository: the jobs run on the org's `boxd-public` runner, named directly. A pull request from a fork waits
-# for approval before it runs.
+# Public repository: every job asks for the org's public runner, `boxd-public`, by name. A pull request from a fork
+# waits for approval before it runs there, so it never reaches the runner unreviewed.
 
 on:
   pull_request:
   push:
     branches:
       - master
+  merge_group:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 jobs:
-  docs:
-    name: docs
-    runs-on: boxd-public
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install docs dependencies
-        run: python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt
-      - name: Build the docs site
-        run: .venv/bin/mkdocs build --strict
+  plugin:
+    name: plugin
+    uses: we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@494b0603415be54b4028b4c33e4f64b1a3d98266
+    with:
+      runner: boxd-public
+      install: true
 
-  check:
-    name: check
+  contract:
+    name: contract
     runs-on: boxd-public
     timeout-minutes: 30
     steps:
@@ -55,26 +52,7 @@ jobs:
         with:
           bun-version: 1.4.4
           no-cache: true
-      - name: Fetch the contract over HTTPS
-        # The contract is a public repository, and npm records its GitHub dependency over ssh. A runner has no key.
-        run: git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
       - run: npm ci --ignore-scripts
-      - run: npm run lint
-      - name: The committed bundle is current
-        run: npm run bundle && git diff --exit-code dist/
-      - name: actionlint
-        run: |
-          set -euo pipefail
-          version=1.7.12
-          base="https://github.com/rhysd/actionlint/releases/download/v${version}"
-          curl -sSfLO --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 20 "${base}/actionlint_${version}_linux_amd64.tar.gz"
-          curl -sSfLO --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 20 "${base}/actionlint_${version}_checksums.txt"
-          grep " actionlint_${version}_linux_amd64.tar.gz$" "actionlint_${version}_checksums.txt" | sha256sum -c -
-          tar xzf "actionlint_${version}_linux_amd64.tar.gz" actionlint
-          mkdir -p "$RUNNER_TEMP/bin"
-          mv actionlint "$RUNNER_TEMP/bin/actionlint"
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/bin/actionlint" -color .github/workflows/ci.yml .github/workflows/docs.yml .github/workflows/release.yml
       - name: The stock OpenCode the pack test installs from
         run: |
           platform="$(node -p 'process.platform')-$(node -p 'process.arch')"
@@ -82,33 +60,29 @@ jobs:
           mkdir -p "$dir"
           (cd "$dir" && npm init -y >/dev/null && npm install "@opencode/cli@2.4.1" "@opencode/cli-$platform@2.4.1" --omit=optional --ignore-scripts --no-audit --no-fund)
           echo "OPENCODE_BIN_2_4_1=$dir/node_modules/@opencode/cli-$platform/bin/opencode" >> "$GITHUB_ENV"
-      - name: The git-tag install the release uses
-        env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          set -euo pipefail
-          H="$(mktemp -d)"
-          HOME="$H" XDG_CONFIG_HOME="$H/c" XDG_CACHE_HOME="$H/k" XDG_DATA_HOME="$H/d" XDG_STATE_HOME="$H/s" \
-            "$OPENCODE_BIN_2_4_1" plugin add "github:we-the-rebel-alliance/boxd-plugin#$HEAD_SHA"
-          find "$H/k/opencode/npm" -path '*/node_modules/@we-the-rebel-alliance/boxd-plugin/dist/index.js' -print -quit | grep -q .
-      - run: npm run check
+      - name: The stages the reusable check does not run
+        run: node scripts/check.mjs conformance record prover host pack
 
+  # The one check the branch rule requires (`ci`): it passes only when every job above passed.
   ci:
     name: ci
-    # Fail closed: a skipped job is not a pass for a required check, so the aggregate always runs and compares the
-    # result of each job it needs.
     if: always()
-    needs: [docs, check]
+    needs: [plugin, contract]
     runs-on: boxd-public
     timeout-minutes: 5
     steps:
-      - name: Both jobs passed
+      - name: Every job passed
         env:
-          DOCS_RESULT: ${{ needs.docs.result }}
-          CHECK_RESULT: ${{ needs.check.result }}
+          PLUGIN: ${{ needs.plugin.result }}
+          CONTRACT: ${{ needs.contract.result }}
         run: |
           set -euo pipefail
-          if [ "$DOCS_RESULT" != "success" ] || [ "$CHECK_RESULT" != "success" ]; then
-            echo "docs is $DOCS_RESULT and check is $CHECK_RESULT; both must succeed"
+          echo "plugin=$PLUGIN contract=$CONTRACT"
+          if [ "$PLUGIN" != "success" ]; then
+            echo "plugin did not pass: $PLUGIN"
+            exit 1
+          fi
+          if [ "$CONTRACT" != "success" ]; then
+            echo "contract did not pass: $CONTRACT"
             exit 1
           fi

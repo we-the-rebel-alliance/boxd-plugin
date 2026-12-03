@@ -1,36 +1,39 @@
 # CI
 
-Every check runs in `.github/workflows/ci.yml` on the organisation's `boxd-public` runner, because the repository is
-public. The `ci` job is the one required check on `master`, and it fails closed.
+Every check runs through the organisation's reusable workflows in `we-the-rebel-alliance/.github`, pinned to the
+commit this repository reviewed, on the organisation's `boxd-public` runner because the repository is public. The `ci`
+job is the one required check on `master`, and it fails closed.
 
 ## The jobs
 
 | Job | What it does |
 |---|---|
-| `docs` | Builds the docs site with `mkdocs build --strict` and the pinned `docs/requirements.txt`. |
-| `check` | Runs `npm run check` and the checks around it. |
-| `ci` | Needs `docs` and `check`, runs with `if: always()`, and fails unless both succeeded. |
+| `plugin` | Calls `reusable-plugin-ci.yml`: `check`, `docs`, `actionlint` and `install`. |
+| `contract` | Runs the stages the reusable `check` does not: the conformance test, the recorded-fixture check, the host suite and the pack test. |
+| `ci` | Needs `plugin` and `contract`, runs with `if: always()`, and fails unless both succeeded. |
 
-A skipped job never passes the required check. The `ci` aggregate always runs and compares each needed job's result, so
-a failed or skipped `docs` or `check` fails `ci` too.
+A called workflow's checks report as `plugin / check`, `plugin / docs`, `plugin / actionlint` and `plugin / ci`; the
+required check is the top-level `ci`. A skipped job never passes it.
 
-The `check` job:
+The reusable `check` runs `npm ci --ignore-scripts`, the lint, the typecheck, a bundle that must leave `dist/`
+unchanged, `npm test`, `npx plugin-kit check` and `npx plugin-kit docs --check`. Its `install` job proves the pushed
+commit installs in OpenCode 2.4.1, and its `docs` job builds the site with `mkdocs build --strict` and the pinned
+`docs/requirements.txt`. `npm test` leaves out `test/unit/prover.test.ts`, because that test starts the stock host it
+is given.
 
-- checks out the repository and installs Node 24 and Bun 1.4.4;
-- points the contract's Git dependency at HTTPS, because a runner has no SSH key;
-- runs `npm ci --ignore-scripts`, the lint, and a bundle that must leave `dist/` unchanged;
-- installs actionlint by version and checksum, and lints every workflow;
-- installs the stock OpenCode 2.4.1 binary and proves that a Git-tag install of this repository loads;
-- runs `npm run check`, which is the whole local gate.
+The `contract` job installs Node 24, Bun 1.4.4 and the stock OpenCode 2.4.1 the pack test starts, then runs
+`node scripts/check.mjs conformance record prover host pack`. Each of those stages is in the local `npm run check` gate
+too.
 
-A pull request from a fork waits for approval before the jobs run.
+The workflow runs on `pull_request`, on a push to `master` and on `merge_group`, so a merge queue waits for the same
+gate. Its concurrency group cancels a superseded pull request run but never a push to `master`.
 
 ## The site
 
-`.github/workflows/docs.yml` builds the site and publishes it to GitHub Pages on a push to `master`. The `deploy` job
-runs only when the event is a push and the ref is `refs/heads/master`; it needs `build` and runs in the `github-pages`
-environment. A manual run from another branch builds the site without publishing it. Pages must be on for the repository,
-which is a repository setting.
+`.github/workflows/docs.yml` calls `reusable-docs-publish.yml`, which builds the site with the pinned
+`docs/requirements.txt` and `mkdocs build --strict`. Its deploy job runs only when the event is a push and the ref is
+`refs/heads/master`; a manual run from another branch builds the site without publishing it. Pages must be on for the
+repository, which is a repository setting.
 
 ## Release
 
