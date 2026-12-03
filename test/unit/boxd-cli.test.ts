@@ -6,7 +6,7 @@
 // read rule's 2 s never depend on how fast the fake CLI's children start on a loaded machine. Every child is still a
 // real process, bounded by the runner's own timeouts, so a test's limit is generous rather than tight.
 import { afterAll, afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test"
-import { writeFileSync } from "node:fs"
+import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { createBoxdCli, isChangeTarget } from "../../src/provider/boxd/cli.js"
 import { BoxdError } from "../../src/errors.js"
@@ -317,6 +317,20 @@ describe("exec and copies", () => {
       `machine cp ${local} oc-a:/home/boxd/up.txt --region fra`,
       `machine cp oc-a:/home/boxd/up.txt ${join(fake.dir, "down.txt")} --region fra`,
     ])
+  })
+
+  test("a tree copy lands under the destination in both directions, as boxd names it", async () => {
+    const machine = fake.machine({ name: "oc-a", region: "fra" })
+    const source = join(fake.dir, "untracked")
+    mkdirSync(join(source, "src"), { recursive: true })
+    writeFileSync(join(source, "src", "new.ts"), "bytes")
+    const remote = "/home/boxd/stage/v1/works/w1"
+    await owned("fra", "oc-a", machine.id, (target) => boxd.copyTree(target, source, remote, context()))
+    expect(await Bun.file(join(fake.disk(machine), "home/boxd/stage/v1/works/w1/untracked/src/new.ts")).text()).toBe("bytes")
+    const down = join(fake.dir, "down")
+    mkdirSync(down, { recursive: true })
+    await owned("fra", "oc-a", machine.id, (target) => boxd.copyTreeFrom(target, `${remote}/untracked`, down, context()))
+    expect(await Bun.file(join(down, "untracked", "src", "new.ts")).text()).toBe("bytes")
   })
 })
 

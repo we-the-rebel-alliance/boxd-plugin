@@ -15,7 +15,7 @@
 //   call but `--help`, as one string each.
 import { spawnSync } from "node:child_process"
 import { appendFileSync, chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
-import { dirname, join, normalize } from "node:path"
+import { basename, dirname, join, normalize } from "node:path"
 import { acquire, release } from "./fake-lock.mjs"
 
 const statePath = process.env.BOXD_FAKE_STATE
@@ -506,8 +506,11 @@ function copy() {
     const path = toLocal(state, machine, up.path)
     mkdirSync(dirname(path), { recursive: true })
     if (source === "-") writeFileSync(path, readFileSync(0))
-    else if (flags["-r"]) cpSync(source, path, { recursive: true })
-    else {
+    else if (flags["-r"]) {
+      // boxd names the destination after the directory: a tree lands inside it, never at it.
+      mkdirSync(path, { recursive: true })
+      cpSync(source, join(path, basename(source)), { recursive: true })
+    } else {
       if (!existsSync(source)) fail(`error: ${source}: no such file`)
       copyFileSync(source, path)
     }
@@ -533,8 +536,11 @@ function copy() {
       writeFileSync(target, bytes.subarray(0, Math.floor(bytes.length / 2)))
       fail("error: connection reset during copy")
     }
-    if (flags["-r"]) cpSync(path, target, { recursive: true })
-    else copyFileSync(path, target)
+    if (flags["-r"]) {
+      // boxd names the destination after the directory: a tree lands inside it, never at it.
+      mkdirSync(target, { recursive: true })
+      cpSync(path, join(target, basename(path)), { recursive: true })
+    } else copyFileSync(path, target)
     process.stdout.write(`copied ${source} → ${target}\n`)
     return
   }

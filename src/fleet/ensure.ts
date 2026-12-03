@@ -1697,7 +1697,8 @@ async function downloadRegistry(
     if (!wanted(key)) continue
     const local = join(dir, "files", key)
     await mkdir(dirname(local), { recursive: true })
-    if (stamp.folder) await boxd.copyTreeFrom(target, `${root}/${key}`, local, op)
+    // boxd nests a copied folder under the path it is given, so a set is downloaded to its parent to land at its key.
+    if (stamp.folder) await boxd.copyTreeFrom(target, `${root}/${key}`, dirname(local), op)
     else await boxd.copyFrom(target, `${root}/${key}`, local, op)
     const actual = stamp.folder ? await registryFolderDigest(local) : await digestFile(local)
     if (actual.bytes !== stamp.bytes || actual.sha256 !== stamp.sha256) {

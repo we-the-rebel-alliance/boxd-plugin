@@ -1,11 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.1.3 (2026-12-03)
 
 - **The works of a build before the rebuild are taken over in place.** `boxd_ensure({ select: "orphans" })` adopts a
   machine the old build started with its running OpenCode server and its root session, so the same conversation
   continues, and fences the old build off with a stub that answers `WORK_MOVED`. The guest helper gains the `legacy`
   change action. See [docs/guides/upgrading.md](docs/guides/upgrading.md).
+- `boxd_ensure({ select: "registry" })` restores each `untracked/` set at its own path, and the registry copy no longer
+  nests a set inside another `untracked/`. The next sweep after an upgrade rewrites a copy that v0.1.0 to v0.1.2 made.
 
 ## 0.1.2 (2026-12-01)
 

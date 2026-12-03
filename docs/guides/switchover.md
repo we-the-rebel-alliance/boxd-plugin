@@ -35,10 +35,9 @@ The rule throughout: no running work loses its session, and the host never stops
 | The external boxd CLI | `boxd --help` | the laptop CLI, signed in (`boxd auth` shows the org) |
 | No git integration | `boxd manage integrations` | Git is listed under "Available to connect" |
 | Placeholders only | `boxd env list` | `GH_TOKEN` and each model key are secrets bound to their hosts |
-| The release | `git ls-remote https://github.com/we-the-rebel-alliance/boxd-plugin refs/tags/<release>` | one line |
+| The release | `git ls-remote https://github.com/we-the-rebel-alliance/boxd-plugin refs/tags/v0.1.3` | one line |
 
-`<release>` is the newest tag that carries the in-place takeover: the first release after v0.1.2 or later. Do not use
-v0.1.2 or earlier, which skip the old works. If that release is not cut yet, stop here and use it when it is.
+`v0.1.3` is the first tag that carries the in-place takeover. Do not use v0.1.2 or earlier, which skip the old works.
 
 Write down, from service A: its plugin entry and options, every automation that calls `tools.boxd.*` (with its
 trigger and code), and the count of open works in `/boxd`.
@@ -71,7 +70,7 @@ skills, MCP servers), and this plugin entry:
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/boxd-plugin#<release>",
+      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.1.3",
       "options": {
         "keep": ["owner=opencode-boxd"],
         "automation": "off"
@@ -185,7 +184,7 @@ Then set B's `automation` back to A's value (or remove it for the default).
 ### 7. Switch A's plugin entry
 
 Do this when A's `/boxd` lists no work it can still drive: every work is adopted, finished or dropped. In A's
-`opencode.json`, replace the old entry's `package` with `github:we-the-rebel-alliance/boxd-plugin#<release>`, with the
+`opencode.json`, replace the old entry's `package` with `github:we-the-rebel-alliance/boxd-plugin#v0.1.3`, with the
 same options as B's entry. OpenCode reloads plugins when the file is saved.
 
 - **Check:** in the session that runs the host, `/boxd` shows the same works as B's, because both read

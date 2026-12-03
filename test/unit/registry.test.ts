@@ -3,8 +3,9 @@
 // machine class, and the status warning when it falls behind or fails.
 import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test"
 import { createHash } from "node:crypto"
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { createRegistry } from "../../src/registry/index.js"
 import { fleetStatus, statusInput } from "../../src/fleet/status.js"
 import { classifyMachines, machineSummary } from "../../src/fleet/orphans.js"
 import { machineCounts } from "../../src/cost/machines.js"
@@ -188,6 +189,32 @@ describe("the registry machine's class", () => {
     const machine = registryOf(w)!
     expect(readFileSync(remote(w, machine, ledgerId, "v1/works/first/exports/ses_first.json"), "utf8")).toBe(bytes)
     expect(readFileSync(remote(w, machine, ledgerId, "v1/works/first/untracked/src/new.ts"), "utf8")).toBe("export const value = 1\n")
+    expect(existsSync(remote(w, machine, ledgerId, "v1/works/first/untracked/untracked"))).toBe(false)
     expect(existsSync(join(folder, "exports", "ses_first.json"))).toBe(true)
+  })
+
+  test("a state written by an older build sends the whole ledger again and rewrites a nested set", async () => {
+    world = await startWorld()
+    const w = world
+    await w.work("first")
+    const folder = join(w.root, "v1", "works", "first")
+    mkdirSync(join(folder, "untracked", "src"), { recursive: true })
+    writeFileSync(join(folder, "untracked", "src", "new.ts"), "export const value = 1\n")
+    await w.watcher.tick()
+    const ledgerId = await w.ledger.id(w.context("id"))
+    const machine = registryOf(w)!
+    const workFile = remote(w, machine, ledgerId, "v1/works/first/work.json")
+    const remoteSet = remote(w, machine, ledgerId, "v1/works/first/untracked")
+    // The local state of a v0.1.0 to v0.1.2 operator, and its copy, nested by the old machine cp -r.
+    const statePath = join(w.root, "registry.json")
+    const state = JSON.parse(readFileSync(statePath, "utf8"))
+    writeFileSync(statePath, JSON.stringify({ ...state, format: 1 }))
+    rmSync(workFile)
+    mkdirSync(join(remoteSet, "untracked", "src"), { recursive: true })
+    writeFileSync(join(remoteSet, "untracked", "src", "new.ts"), "old\n")
+    await createRegistry(w.services).sync(w.context("registry"))
+    expect(readFileSync(workFile, "utf8")).toBe(local(w, "v1/works/first/work.json"))
+    expect(readFileSync(join(remoteSet, "src", "new.ts"), "utf8")).toBe("export const value = 1\n")
+    expect(existsSync(join(remoteSet, "untracked"))).toBe(false)
   })
 })
