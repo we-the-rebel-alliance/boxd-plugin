@@ -11,11 +11,12 @@
  * id (H2). A slot work releases only its slot, and its shared machine is removed only when no other open work names it.
  *
  * A work whose machine is gone closes without destroying anything, but only on two checks made in this call: a fresh
- * all-region listing with no `oc-<id>`, and a not-found `machine get <id>` in every region. A work whose create boxd
- * refused as a region the organisation has not enabled has no machine id, and its record marks that refusal: it closes
- * with `confirmGone` from the listing alone, with no get in that region (boxd-plugin#71). A failed or unclear answer
- * keeps the work open (`BOXD_FAILED`); a machine found under another name or region answers `NOT_OURS`. Package C2
- * owns this file.
+ * all-region listing with no `oc-<id>`, and a not-found `machine get <id>` in every region the organisation has enabled.
+ * A region boxd says is not enabled holds no machine, so it is not asked again after the first refusal (boxd-plugin#196).
+ * A work whose create boxd refused as a region the organisation has not enabled has no machine id, and its record marks
+ * that refusal: it closes with `confirmGone` from the listing alone, with no get in that region (boxd-plugin#71). A
+ * failed or unclear answer keeps the work open (`BOXD_FAILED`); a machine found under another name or region answers
+ * `NOT_OURS`. Package C2 owns this file.
  */
 import { join } from "node:path"
 import { BoxdError, boxdError, isBoxdError } from "../errors.js"
@@ -70,6 +71,8 @@ export async function dropWork(services: Services, item: DropItem, context: Work
           try {
             target = (await services.boxd.checkOwned(region, record.machine as MachineName, machineId!, op)).target
           } catch (error) {
+            // A region the organisation has not enabled holds no machine, so the recorded one cannot be there.
+            if (isBoxdError(error, "REGION_DISABLED")) return true
             if (error instanceof BoxdError && error.code === "BOXD_FAILED" && (error.details.kind === "missing" || error.details.kind === "elsewhere")) return true
             throw error
           }
@@ -212,8 +215,9 @@ function sessionsMatch(record: WorkRecord, git: GitAnswer): void {
 
 /**
  * The gone rule (design §3.9, H2), from this call's own reads, never a cache: no `oc-<id>` in a fresh all-region
- * listing, and boxd's exact not-found answer for the recorded id in every region. With no recorded id, only
- * `confirmGone: true` closes the work.
+ * listing, and boxd's exact not-found answer for the recorded id in every region the organisation has enabled. A region
+ * boxd says is not enabled holds no machine, so it is passed over, whether learned before this call or from its own
+ * refusal (boxd-plugin#196). With no recorded id, only `confirmGone: true` closes the work.
  */
 async function assertGone(services: Services, record: WorkRecord, machineId: MachineId | null, confirmGone: boolean, op: OpContext): Promise<void> {
   const listing = await services.boxd.list({ maxAgeMs: 0 }, op)
@@ -228,12 +232,14 @@ async function assertGone(services: Services, record: WorkRecord, machineId: Mac
     }
     return
   }
+  const disabled = services.boxd.notEnabled()
   for (const region of REGIONS) {
+    if (disabled.has(region)) continue
     try {
       const info = await services.boxd.get(region, machineId, op)
       throw boxdError("NOT_OURS", `The recorded machine ${machineId} is ${info.name} in ${region}. Nothing was removed.`)
     } catch (error) {
-      if (notFound(error)) continue
+      if (notFound(error) || isBoxdError(error, "REGION_DISABLED")) continue
       throw error
     }
   }
