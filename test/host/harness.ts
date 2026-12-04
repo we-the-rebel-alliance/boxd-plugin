@@ -242,3 +242,10 @@ export async function statusThroughRpc(host: Host, sessionID: string) {
   const answer = await rpc.call({ rpcID: "boxd", method: "status", input: { sessionID, input: {} }, location: host.location })
   return answer.output
 }
+
+/** The plugin's status RPC with an input of the caller's, as a script's works read passes it. */
+export async function statusInputThroughRpc(host: Host, sessionID: string, input: Record<string, unknown>) {
+  const rpc = host.client.rpc as unknown as { call: (request: object, options?: object) => Promise<{ output: Record<string, unknown> }> }
+  const answer = await rpc.call({ rpcID: "boxd", method: "status", input: { sessionID, input }, location: host.location })
+  return answer.output
+}

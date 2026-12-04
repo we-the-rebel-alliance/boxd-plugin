@@ -96,8 +96,15 @@ export function createBoxdPlugin(seam: BoxdSeam = {}) {
       const cost: CostServices = { ...fleet, actions }
 
       let reads = 0
-      const fleetRead = (input: Record<string, unknown> = {}) =>
-        fleetStatus(fleet, statusInput({ view: "attention", limit: 10, include: [], order: "activity", ...input }), { tag: { callId: `status-${++reads}`, source: "status-command" }, guestReads: false })
+      // The plugin status and the /boxd report want a short attention list, so a call that names neither view nor limit
+      // is cut to 10. A works call takes the schema's own default, which the method's answer documents.
+      const fleetRead = (input: Record<string, unknown> = {}) => {
+        const works = input.view !== undefined || input.limit !== undefined
+        return fleetStatus(fleet, statusInput({ view: "attention", ...(works ? {} : { limit: 10 }), include: [], order: "activity", ...input }), {
+          tag: { callId: `status-${++reads}`, source: "status-command" },
+          guestReads: false,
+        })
+      }
       const worksRead = () =>
         fleetStatus(fleet, { view: "all", limit: 300, include: [], order: "activity" }, { tag: { callId: `list-${++reads}`, source: "status-command" }, guestReads: false })
       const status: StatusDeps = {

@@ -3,6 +3,7 @@
  * method takes one (none do: boxd's one account is the machine's own identity) and validates every door against it.
  */
 import type { JsonSchema } from "@we-the-rebel-alliance/plugin-contract/manifest"
+import { DEFAULT_LIMIT, STATUS_VIEWS } from "../fleet/status.js"
 import { LIST_MAX_ITEMS, REGIONS, SIZES, WORK_LABEL_KEYS } from "../ports.js"
 import { WORK_PATTERN } from "../call.js"
 
@@ -93,6 +94,8 @@ export const PROBE_INPUT: JsonSchema = object({
 const WORK_LABEL = (description: string): JsonSchema => ({ type: "string", pattern: "^[A-Za-z0-9._/@:-]{0,63}$", description })
 
 export const STATUS_INPUT: JsonSchema = object({
+  view: choice([...STATUS_VIEWS], 'What to answer: "attention" (the default) lists the works that need a decision, worst first, each with its reason and one next call, and folds more than three that share a reason and a code into one groups line with its count, work ids and one next call; "all" lists every open work with its labels, region, phase, outcome, saved state, done report, lastActivityAt and machine; "counts" carries only the fleet\'s figures. attention answers at most limit works and says how many more there are in more.'),
+  limit: integer(1, LIST_MAX_ITEMS, `The most attention or all items in the answer, 1 to ${LIST_MAX_ITEMS}; ${DEFAULT_LIMIT} by default. more counts the works it leaves out.`),
   by: choice([...WORK_LABEL_KEYS], 'Group the fleet by one work label instead of only counting it: "product", "role", "feature" or "task". The answer carries groups with awake, busy, asleep, open, cost per hour, today\'s running hours and today\'s estimated machine cost for each value; a work closed today still adds its cost.'),
   where: {
     type: "object",

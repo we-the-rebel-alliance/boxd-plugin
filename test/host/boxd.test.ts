@@ -8,7 +8,8 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { warmImageName } from "../../src/fleet/warm.js"
-import { agentRules, attempt, cleanup, effect, HOST_VERSION, session, startHost, statusThroughRpc, until } from "./harness.js"
+import { DEFAULT_LIMIT } from "../../src/fleet/status.js"
+import { agentRules, attempt, cleanup, effect, HOST_VERSION, session, startHost, statusInputThroughRpc, statusThroughRpc, until } from "./harness.js"
 
 setDefaultTimeout(120_000)
 afterAll(cleanup)
@@ -311,6 +312,66 @@ describe("the plugin on OpenCode 2.4.1", () => {
         "work.feature": "boxd-plugin/59",
         "work.task": "boxd-plugin/130",
       })
+    } finally {
+      await host.close()
+    }
+  })
+
+  test("status over RPC answers the works with their labels and phase, and more when limit cuts the list", async () => {
+    const host = await startHost()
+    try {
+      const sessionID = await session(host, "build")
+      const labels = { product: "checkout", role: "lane", feature: "boxd-plugin/59", task: "boxd-plugin/226" }
+      for (const workId of ["labelled", "second"]) {
+        const ready = await attempt(host, sessionID, "build", "boxd_ensure", "reject", { workId, labels: { ...labels, task: `boxd-plugin/${workId === "labelled" ? 226 : 227}` } })
+        expect(ready.ok, String(ready.error)).toBe(true)
+      }
+      // The issue's own call: every open work with its labels, a consumer's claim from the task label.
+      const all = await statusInputThroughRpc(host, sessionID, { view: "all", limit: 300 })
+      expect(all).toMatchObject({
+        state: "ok",
+        trust: "untrusted",
+        more: 0,
+        counts: { ready: 2 },
+        works: [
+          expect.objectContaining({ workId: "labelled", phase: "ready", labels: { ...labels }, region: "fra" }),
+          expect.objectContaining({ workId: "second", phase: "ready", labels: expect.objectContaining({ task: "boxd-plugin/227" }) }),
+        ],
+      })
+      // A limit inside the view cuts the list and says how many it left out.
+      const one = await statusInputThroughRpc(host, sessionID, { view: "all", limit: 1 })
+      expect(one).toMatchObject({ works: [expect.objectContaining({ workId: "labelled" })], more: 1 })
+      // The schema's bounds are the fleet's: 0 and 301 are refused at the host's own check of the tool input.
+      for (const limit of [0, 301]) {
+        const refused = await statusInputThroughRpc(host, sessionID, { view: "all", limit }).then(
+          () => undefined,
+          (error: unknown) => error,
+        )
+        expect(String(refused)).toContain("limit")
+      }
+    } finally {
+      await host.close()
+    }
+  })
+
+  test("status over RPC without a limit answers the documented default and says how many it left out", async () => {
+    const host = await startHost()
+    try {
+      const sessionID = await session(host, "build")
+      // Thirty open works, more than the schema's default limit, made in one list call.
+      const made = await attempt(host, sessionID, "build", "boxd_ensure", "reject", {
+        works: Array.from({ length: 30 }, (_, index) => ({ workId: `work-${String(index).padStart(2, "0")}` })),
+      })
+      expect(made.ok, String(made.error)).toBe(true)
+      // The call the skill and the next-step sentences send a caller to: no limit, so the schema's default applies.
+      const all = (await statusInputThroughRpc(host, sessionID, { view: "all" })) as {
+        readonly counts: Record<string, number>
+        readonly works: ReadonlyArray<{ workId: string }>
+        readonly more: number
+      }
+      expect(all.counts).toEqual({ ready: 30 })
+      expect(all.works).toHaveLength(DEFAULT_LIMIT)
+      expect(all.more).toBe(30 - DEFAULT_LIMIT)
     } finally {
       await host.close()
     }
