@@ -55,6 +55,8 @@ import { codeOf, doneOf, notRead, observe, observeFailure, outcomeOf, phaseOf, r
 import { classifyMachines, keptBy, machineSummary, type Classified } from "./orphans.js"
 
 export type StatusView = "attention" | "all" | "counts"
+/** The views a status call may ask for, in the order the schema lists them. */
+export const STATUS_VIEWS: readonly StatusView[] = ["attention", "all", "counts"]
 export type StatusInclude = "credentials" | "cost" | "images" | "closed"
 
 export interface StatusInput {
@@ -94,7 +96,6 @@ const STUCK_MS = 10 * 60_000
 /** A `leaseDays` timer ending within this long is `lease-expiring`. */
 const LEASE_WARN_MS = 24 * 60 * 60_000
 const WORK_ID = /^[a-z][a-z0-9-]{0,24}$/
-const VIEWS: readonly StatusView[] = ["attention", "all", "counts"]
 const INCLUDES: readonly StatusInclude[] = ["credentials", "cost", "images", "closed"]
 
 const invalid = (field: string, message: string) => boxdError("NAME_INVALID", message, { field })
@@ -138,7 +139,7 @@ export function workList(works: readonly WorkBrief[], account?: string, asOf = n
 /** The input, checked: a bad field is refused before anything runs. `now` says which day is today. */
 export function statusInput(raw: Record<string, unknown>, now = new Date()): StatusInput {
   const view = raw.view ?? "attention"
-  if (typeof view !== "string" || !(VIEWS as readonly string[]).includes(view)) throw invalid("view", 'view must be "attention", "all" or "counts".')
+  if (typeof view !== "string" || !(STATUS_VIEWS as readonly string[]).includes(view)) throw invalid("view", 'view must be "attention", "all" or "counts".')
   let by: WorkLabelKey | undefined
   if (raw.by !== undefined) {
     if (typeof raw.by !== "string" || !(WORK_LABEL_KEYS as readonly string[]).includes(raw.by)) throw invalid("by", `by must be one of ${WORK_LABEL_KEYS.map((key) => `"${key}"`).join(", ")}.`)

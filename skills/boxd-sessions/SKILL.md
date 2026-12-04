@@ -32,7 +32,8 @@ cache with more CPU. Read a method's description before its first call.
    starts or clears: pass `since` for a first read, then the previous page's `cursor`. Each event names its change in
    one label: `change:started`, `change:waiting`, `change:finished`, `change:failed` or `change:idle`. Wait on the
    `rpc.boxd.changed` bus event and read from the cursor in state; do not poll `status` or `job` for a work's state.
-   `tools.boxd.status({ list: "works" })` lists the works and which are done.
+   `tools.boxd.status({ view: "all", limit: 300 })` lists every open work with its labels, region, phase and whether
+   it is done, and `more` counts what the limit left out.
 4. `tools.boxd.harvest({ workId })` brings the transcript and git back here; `files` brings outputs back, and
    `localDirectory` names another folder to import into. `saved` then reads `fresh`.
 5. `tools.boxd.sleep({ workId })` hibernates; `tools.boxd.drop({ workId })` destroys a finished, saved work;
@@ -53,7 +54,7 @@ A work carries four labels for the fleet. `product` is the product it serves; `r
 
 `tools.boxd.ensure({ workId, labels: { product: "checkout", role: "lane", feature: "boxd-plugin/59", task: "boxd-plugin/130" } })`
 
-A later ensure that passes `labels` replaces them; one that omits the field keeps the recorded ones. An ensure whose item carries only `workId` and `labels` relabels an open work without waking it: it records the labels and sets `work.*` on a machine of its own, and its answer carries the work's current phase and `relabelled: true`. Use it to label works that were started, or adopted, without labels. A work on its own machine also carries them as boxd labels `work.product`, `work.role`, `work.feature` and `work.task`; a slot on a shared machine records them in the ledger only. A rebuild through `resume` keeps them on the new machine. `job` and the status works list return them.
+A later ensure that passes `labels` replaces them; one that omits the field keeps the recorded ones. An ensure whose item carries only `workId` and `labels` relabels an open work without waking it: it records the labels and sets `work.*` on a machine of its own, and its answer carries the work's current phase and `relabelled: true`. Use it to label works that were started, or adopted, without labels. A work on its own machine also carries them as boxd labels `work.product`, `work.role`, `work.feature` and `work.task`; a slot on a shared machine records them in the ledger only. A rebuild through `resume` keeps them on the new machine. `job` and the status works list return them: `tools.boxd.status({ view: "all" })` answers every open work with its `labels`, so a consumer builds a claim from the `task` label.
 
 ## Many works at once
 
