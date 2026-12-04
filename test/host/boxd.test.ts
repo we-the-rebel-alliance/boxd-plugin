@@ -8,6 +8,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { warmImageName } from "../../src/fleet/warm.js"
+import { DEFAULT_LIMIT } from "../../src/fleet/status.js"
 import { agentRules, attempt, cleanup, effect, HOST_VERSION, session, startHost, statusInputThroughRpc, statusThroughRpc, until } from "./harness.js"
 
 setDefaultTimeout(120_000)
@@ -348,6 +349,29 @@ describe("the plugin on OpenCode 2.4.1", () => {
         )
         expect(String(refused)).toContain("limit")
       }
+    } finally {
+      await host.close()
+    }
+  })
+
+  test("status over RPC without a limit answers the documented default and says how many it left out", async () => {
+    const host = await startHost()
+    try {
+      const sessionID = await session(host, "build")
+      // Thirty open works, more than the schema's default limit, made in one list call.
+      const made = await attempt(host, sessionID, "build", "boxd_ensure", "reject", {
+        works: Array.from({ length: 30 }, (_, index) => ({ workId: `work-${String(index).padStart(2, "0")}` })),
+      })
+      expect(made.ok, String(made.error)).toBe(true)
+      // The call the skill and the next-step sentences send a caller to: no limit, so the schema's default applies.
+      const all = (await statusInputThroughRpc(host, sessionID, { view: "all" })) as {
+        readonly counts: Record<string, number>
+        readonly works: ReadonlyArray<{ workId: string }>
+        readonly more: number
+      }
+      expect(all.counts).toEqual({ ready: 30 })
+      expect(all.works).toHaveLength(DEFAULT_LIMIT)
+      expect(all.more).toBe(30 - DEFAULT_LIMIT)
     } finally {
       await host.close()
     }
