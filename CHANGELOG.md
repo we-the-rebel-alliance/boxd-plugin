@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `boxd_status` takes `view` (`attention`, `all` or `counts`) and `limit` (1 to 300). `view: "all"` answers every open
+  work with its labels, region, phase, outcome, saved state, done report, lastActivityAt and machine, and
+  `view: "attention"` the works that need a decision with each why and next call; both say how many works the limit
+  left out in `more`. Without `view` or `limit` the call answers the plugin status as before.
 - `boxd_drop` closes a work whose machine is gone when boxd has not enabled a region: the gone check asks only the
   regions the organisation has enabled, treats a not-enabled answer as no machine there, and also treats a machine
   recorded in such a region as gone (boxd-plugin#196).

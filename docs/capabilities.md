@@ -52,6 +52,12 @@ None.
   `asleep` or `closed`, carries no `change:` label. The existing `phase:`, `outcome:`, `needs:` and `done` labels stay.
 - **Notices.** A work's change reaches its coordinator session once, at most one notice per 60 s. A notice waits while
   that session is running, so it names the phases current when the session reads it, not those from before the run.
+- **Works and attention.** `status` with `{ view: "all", limit: 300 }` answers every open work with its `workId`,
+  `region`, `phase`, `outcome`, `saved`, `lastActivityAt`, `machine` for a slot work, `labels` where the work carries
+  them, and `done` where the guest declared it; `view: "attention"` answers the works that need a decision, each with
+  its `why` and one `next` call; `view: "counts"` answers the figures alone. `limit` bounds `works` and `attention` at
+  1 to 300, and `more` counts the works the limit left out. A call that names neither `view` nor `limit` answers the
+  plugin status, and `list: "works"` the snapshot below.
 - **The works list.** `status` with `{ list: "works" }` answers the `boxd.works.list` snapshot: at most 50 works, newest
   activity first, as the contract's `list` output.
 - **By label.** `status` with `{ by: "product" }` groups the open works by one of `product`, `role`, `feature` or `task`,
