@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `boxd_drop` closes a work whose machine is gone when boxd has not enabled a region: the gone check asks only the
+  regions the organisation has enabled, treats a not-enabled answer as no machine there, and also treats a machine
+  recorded in such a region as gone (boxd-plugin#196).
 - `boxd_harvest` and `boxd_drop` with `select: "adopted-idle"` leave out an adopted work whose machine matches a
   selector in the `keep` option, and `boxd_status` gives it no `adopted` attention line. `keep` names machines owned
   elsewhere, so only the rule leaves such a work alone; it stays a work in this ledger and is driven as before.

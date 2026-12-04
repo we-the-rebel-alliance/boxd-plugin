@@ -744,6 +744,29 @@ describe("boxd_drop", () => {
     expect((await record("flaky"))!.state).toBe("open")
   })
 
+  test("a region the organisation has not enabled is no machine there, so a work gone elsewhere closes (boxd-plugin#196)", async () => {
+    counter.fake.update((state) => { state.disabledRegions = ["nyc"] })
+    const machine = await ranWork("gone-disabled")
+    await setMachine(machine, (item) => { item.status = "destroyed" })
+    expect(await runs.boxd_drop({ workId: "gone-disabled" }, call())).toMatchObject({ state: "closed", workId: "gone-disabled" })
+    expect((await record("gone-disabled"))!.closed?.how).toBe("gone")
+
+    // That call learnt nyc is not enabled: the next one asks only the regions that are, and never asks nyc again.
+    const again = await ranWork("gone-disabled-again")
+    await setMachine(again, (item) => { item.status = "destroyed" })
+    const context = call()
+    expect(await runs.boxd_drop({ workId: "gone-disabled-again" }, context)).toMatchObject({ state: "closed", workId: "gone-disabled-again" })
+    expect(counter.spawns(context.id).filter((spawn) => spawn.argv.join(" ").includes("--region nyc"))).toEqual([])
+    // The name in its region, then the id in the one enabled region.
+    expect(noHelp(countOf(context.id))).toEqual({ "machine get": 2, "machine list": 1 })
+
+    // A machine recorded in the region that is not enabled is gone from every enabled region too.
+    const recorded = await openWork("gone-recorded-disabled", { region: "nyc" })
+    await setMachine(recorded, (item) => { item.region = "nyc"; item.status = "destroyed" })
+    expect(await runs.boxd_drop({ workId: "gone-recorded-disabled" }, call())).toMatchObject({ state: "closed", workId: "gone-recorded-disabled" })
+    expect((await record("gone-recorded-disabled"))!.closed?.how).toBe("gone")
+  })
+
   test("a machine found under another name, or in another region, is NOT_OURS and keeps the work open", async () => {
     const renamed = await ranWork("renamed")
     await setMachine(renamed, (item) => { item.name = "oc-by-hand" })
