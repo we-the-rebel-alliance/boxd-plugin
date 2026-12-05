@@ -1,8 +1,14 @@
-name: Release
+name: release
 
-# A tag v<package.json version> on a master commit whose CI passed creates the GitHub Release. Releases are not
-# published to npm: a consumer pins the tag, github:we-the-rebel-alliance/boxd-plugin#v<version>, and the committed
-# dist/ is checked and packed by this workflow. Only the owner decides a release; an agent never pushes a tag on its own.
+# A tag v<package.json version> on a master commit whose CI passed creates the GitHub Release through the organisation's
+# reusable workflow, pinned to the commit this repository reviewed. Releases are not published to npm: a consumer pins
+# the tag, github:we-the-rebel-alliance/boxd-plugin#v<version>, and the committed dist/ is what that tag installs, with no
+# build. Only the owner decides a release; an agent never pushes a tag on its own.
+#
+# Releases are unsigned by default (decision 0034): no signing key is needed, and `sha256sum -c SHA256SUMS` is the check
+# a person runs. SHA256SUMS names each file by its bare name, so that check passes in the download folder.
+#
+# Public repository: the workflow asks for the org's public runner, `boxd-public`.
 
 on:
   push:
@@ -19,70 +25,8 @@ concurrency:
 jobs:
   release:
     name: release
-    runs-on: boxd-public
-    timeout-minutes: 30
     permissions:
       contents: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          package-manager-cache: false
-      - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
-        with:
-          bun-version: 1.4.4
-          no-cache: true
-      - name: Fetch the contract over HTTPS
-        # The contract is a public repository, and npm records its GitHub dependency over ssh. A runner has no key.
-        run: git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
-      - run: npm ci --ignore-scripts
-      - name: The committed bundle is current
-        run: npm run bundle && git diff --exit-code dist/
-      - name: actionlint
-        run: |
-          set -euo pipefail
-          version=1.7.12
-          base="https://github.com/rhysd/actionlint/releases/download/v${version}"
-          curl -sSfLO --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 20 "${base}/actionlint_${version}_linux_amd64.tar.gz"
-          curl -sSfLO --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 20 "${base}/actionlint_${version}_checksums.txt"
-          grep " actionlint_${version}_linux_amd64.tar.gz$" "actionlint_${version}_checksums.txt" | sha256sum -c -
-          tar xzf "actionlint_${version}_linux_amd64.tar.gz" actionlint
-          mkdir -p "$RUNNER_TEMP/bin"
-          mv actionlint "$RUNNER_TEMP/bin/actionlint"
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/bin/actionlint" -color .github/workflows/ci.yml .github/workflows/docs.yml .github/workflows/release.yml
-      - name: The stock OpenCode the tests run against
-        run: |
-          platform="$(node -p 'process.platform')-$(node -p 'process.arch')"
-          dir="$RUNNER_TEMP/stock-2.4.1"
-          mkdir -p "$dir"
-          (cd "$dir" && npm init -y >/dev/null && npm install "@opencode/cli@2.4.1" "@opencode/cli-$platform@2.4.1" --omit=optional --ignore-scripts --no-audit --no-fund)
-          echo "OPENCODE_BIN_2_4_1=$dir/node_modules/@opencode/cli-$platform/bin/opencode" >> "$GITHUB_ENV"
-      - run: npm run check
-      - name: The tag names this package's version
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          version="$(node -p "require('./package.json').version")"
-          test "v${version}" = "$TAG"
-      - name: Pack the release files
-        run: |
-          set -euo pipefail
-          mkdir -p release
-          npx plugin-kit check --json > release/conformance.json
-          npm pack --pack-destination release
-          (cd release && sha256sum ./*.tgz ./conformance.json > SHA256SUMS)
-      - name: Check the files against SHA256SUMS
-        run: (cd release && sha256sum -c SHA256SUMS)
-      - name: Create the GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-          REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          gh release create "$TAG" release/*.tgz release/conformance.json release/SHA256SUMS --repo "$REPO" --verify-tag --title "$TAG" --generate-notes
+    uses: we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-release.yml@494b0603415be54b4028b4c33e4f64b1a3d98266
+    with:
+      runner: boxd-public
