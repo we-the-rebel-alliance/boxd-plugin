@@ -190,7 +190,7 @@ export async function runReassign(machines: Machines, input: Record<string, unkn
     )
     // Steps 2 and 3, then step 4: ensure's setup and wait for the new id.
     await completeRename(machines, region, from, to, machineId, itemOp)
-    const result = await ensureOne(machines, { ...item, wait: "ready", repair: false, adopt: false }, context, call)
+    const result = await ensureOne(machines, { ...item, wait: "ready", repair: false, adopt: false, relabel: false }, context, call)
     return { ...result, from }
   })
 }

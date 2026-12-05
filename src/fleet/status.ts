@@ -51,10 +51,12 @@ import {
 } from "../results.js"
 import type { FleetServices } from "../services.js"
 import { watchHandle, type WatchHandle } from "../watch.js"
-import { codeOf, doneOf, notRead, observe, observeFailure, outcomeOf, phaseOf, readGuest, STATUS_TEXT_LIMIT, wantsRead, type Observed } from "./model.js"
-import { classifyMachines, machineSummary, type Classified } from "./orphans.js"
+import { codeOf, doneOf, notRead, observe, observeFailure, outcomeOf, phaseOf, readGuest, rowOf, STATUS_TEXT_LIMIT, wantsRead, type Observed } from "./model.js"
+import { classifyMachines, keptBy, machineSummary, type Classified } from "./orphans.js"
 
 export type StatusView = "attention" | "all" | "counts"
+/** The views a status call may ask for, in the order the schema lists them. */
+export const STATUS_VIEWS: readonly StatusView[] = ["attention", "all", "counts"]
 export type StatusInclude = "credentials" | "cost" | "images" | "closed"
 
 export interface StatusInput {
@@ -68,7 +70,7 @@ export interface StatusInput {
   readonly since?: number
   readonly limit: number
   readonly include: readonly StatusInclude[]
-  /** With `cost`: a past local day to reconcile with boxd's metered usage. */
+  /** With `cost`: a past local day to reconcile with boxd's metered usage and billing activity. */
   readonly day?: string
   /**
    * The order `view: "all"` lists works in: by id (the model's status), or newest activity first, which the works list
@@ -94,7 +96,6 @@ const STUCK_MS = 10 * 60_000
 /** A `leaseDays` timer ending within this long is `lease-expiring`. */
 const LEASE_WARN_MS = 24 * 60 * 60_000
 const WORK_ID = /^[a-z][a-z0-9-]{0,24}$/
-const VIEWS: readonly StatusView[] = ["attention", "all", "counts"]
 const INCLUDES: readonly StatusInclude[] = ["credentials", "cost", "images", "closed"]
 
 const invalid = (field: string, message: string) => boxdError("NAME_INVALID", message, { field })
@@ -138,7 +139,7 @@ export function workList(works: readonly WorkBrief[], account?: string, asOf = n
 /** The input, checked: a bad field is refused before anything runs. `now` says which day is today. */
 export function statusInput(raw: Record<string, unknown>, now = new Date()): StatusInput {
   const view = raw.view ?? "attention"
-  if (typeof view !== "string" || !(VIEWS as readonly string[]).includes(view)) throw invalid("view", 'view must be "attention", "all" or "counts".')
+  if (typeof view !== "string" || !(STATUS_VIEWS as readonly string[]).includes(view)) throw invalid("view", 'view must be "attention", "all" or "counts".')
   let by: WorkLabelKey | undefined
   if (raw.by !== undefined) {
     if (typeof raw.by !== "string" || !(WORK_LABEL_KEYS as readonly string[]).includes(raw.by)) throw invalid("by", `by must be one of ${WORK_LABEL_KEYS.map((key) => `"${key}"`).join(", ")}.`)
@@ -194,6 +195,8 @@ interface Row {
   readonly observed: Observed | undefined
   readonly saved: WorkBrief["saved"]
   readonly stale: boolean
+  /** Whether a `keep` selector names its machine: the adopted-idle rule leaves such a work alone. */
+  readonly kept: boolean
 }
 
 /** A concrete call, such as `boxd_harvest({ workId: "a" })`. */
@@ -202,7 +205,7 @@ const quoted = (ids: readonly string[]) => ids.map((id) => JSON.stringify(id)).j
 
 /** Why a work needs a decision, worst first, with its code and its one next call; undefined when it needs none. */
 export function attentionOf(row: Row, facts: { readonly now: number; readonly hostVersion: string | null; readonly automation: AutomationState; readonly orphaned: (workId: string) => unknown }): { why: AttentionReason; error?: Code; next: string } | undefined {
-  const { record, phase, observed, saved } = row
+  const { record, phase, observed, saved, kept } = row
   if (record.state !== "open") return undefined
   const id = record.workId
   const outcome = outcomeOf(record, observed)
@@ -246,9 +249,10 @@ export function attentionOf(row: Row, facts: { readonly now: number; readonly ho
   if (facts.orphaned(id) && (phase === "idle" || phase === "ready")) {
     reasons.push({ why: "orphan", next: `${one("boxd_harvest", id)}, then ${one("boxd_sleep", id)}: its coordinator session is gone` })
   }
-  // An orphan this ledger adopted is removed by rule once it is idle; a busy or waiting one is left running.
+  // An orphan this ledger adopted is removed by rule once it is idle, unless a keep selector names its machine; a busy
+  // or waiting one is left running.
   const adoptedWaiting = observed ? observed.needsInput : record.adopted?.needsInput
-  if (record.adopted?.from === "orphan" && (phase === "idle" || phase === "ready" || phase === "asleep") && !adoptedWaiting) {
+  if (record.adopted?.from === "orphan" && (phase === "idle" || phase === "ready" || phase === "asleep") && !adoptedWaiting && !kept) {
     reasons.push({ why: "adopted", next: `${one("boxd_harvest", id)}, then ${one("boxd_drop", id)}: an adopted orphan stays until drop's guard passes` })
   }
   if (observed?.guestVersion && facts.hostVersion && observed.guestVersion !== facts.hostVersion && unsaved && phase !== "busy") {
@@ -481,7 +485,15 @@ export async function fleetStatus(services: FleetServices, input: StatusInput, c
 
   const rows: Row[] = [...open, ...closed].map((record) => {
     const observed = handle?.observed(record.workId)
-    return { record, phase: phaseOf(record, listing, observed), observed, saved: services.ledger.saved(record), stale: stale.has(record.workId) || (!listing && record.state === "open") }
+    const machine = rowOf(record, listing)
+    return {
+      record,
+      phase: phaseOf(record, listing, observed),
+      observed,
+      saved: services.ledger.saved(record),
+      stale: stale.has(record.workId) || (!listing && record.state === "open"),
+      kept: machine !== undefined && keptBy(machine.labels, services.options.keep),
+    }
   })
 
   // The cursor, and the works that changed since the caller's.
@@ -507,7 +519,9 @@ export async function fleetStatus(services: FleetServices, input: StatusInput, c
 
   const at = now().getTime()
   const rates = ratesOf(services.cost)
-  const byLabel = input.by === undefined ? undefined : labelGroups(services.watch.snapshot().works, rates, input.by, input.where, new Date(at))
+  // Groups carry today's ledger estimate, which includes a work closed today: the watcher's snapshot holds open works only.
+  const labelRecords = input.by === undefined ? [] : await services.ledger.list({ closed: true }, op())
+  const byLabel = input.by === undefined ? undefined : labelGroups(services.watch.snapshot().works, labelRecords, rates, input.by, input.where, new Date(at))
   const costOf = new Map<string, WorkCost>((costs.cost.works ?? []).map((work) => [work.workId, { machine: work.machine, model: work.model }]))
   const withCost = input.include.includes("cost")
   const workCost = (row: Row): WorkCost | undefined => {

@@ -121,11 +121,17 @@ two for the local day that ended: read the fleet status with `include: ["cost"]`
 - `totals.estimate` is the ledger's figure for that day, from the day's cost events with closed works included.
 - `totals.metered` is boxd's own day total, and the lines' `metered` figures sum to it, so a product's line says where
   the estimate and boxd disagree: `difference` is `estimate - metered`.
+- `charged` is what boxd actually charged the organisation for that day, from `boxd manage billing activity`: its
+  `usage_charge` entries summed as a positive amount. Top-ups, grants and every other kind are left out. Billing
+  activity settles every 15 minutes, so the day's last settlement can fall just after midnight and `chargedDifference`
+  can be up to one settlement.
+- `totals.chargedDifference` is `metered - charged`: how far boxd's estimate was from what it charged. The product
+  lines stay the metered split, because boxd charges the organisation, not a machine.
 - The line with `product: null` is the organisation's machines that no work of this ledger held; a large one means the
   invoice covers machines outside this ledger, not that a product is wrong.
-- Without an owner's or admin's sign-in every metered figure is `null` with boxd's reason in `unavailable`; read again
-  with that sign-in before reconciling. While `complete` is false boxd is still metering the day, so wait and read
-  again rather than chasing the difference.
+- Without an owner's or admin's sign-in every metered figure, `charged` and `chargedDifference` are `null` with boxd's
+  reason in `unavailable`; read again with that sign-in before reconciling. While `complete` is false boxd is still
+  metering the day, so wait and read again rather than chasing the difference.
 
 Run the check once a day, after boxd marks the previous day complete, and keep each day's reconciliation beside the
 invoice line it was checked against.
@@ -134,8 +140,8 @@ invoice line it was checked against.
 
 Set the plugin option `warm` to the repositories whose checkouts, toolchains and dependencies a work should find
 already on its machine: one `{ repo, setup }` for each, where `setup` is a script here that installs them inside the
-checkout. The nightly automation rebuilds every warm image in every allowed region at the option `size`, and reports
-each failure in one line:
+checkout. The nightly automation rebuilds every warm image in every allowed region the organisation has enabled, and
+reports each failure in one line; a region the organisation has not enabled is skipped, not failed:
 
 ```ts
 import type { Automation } from "@opencode/plugin"
@@ -149,7 +155,7 @@ export default {
     const building = result.building ?? []
     if (failures.length === 0 && building.length === 0) return { state: { built: result.images.length, building: 0, failed: 0 } }
     const lines = [
-      ...(building.length > 0 ? [`building: ${building.length} (the next run joins them)`] : []),
+      ...(building.length > 0 ? [`building: ${building.length} (the next run joins or starts them)`] : []),
       ...failures.map((failure) => `${failure.repo} (${failure.region}): ${failure.error}: ${failure.message}`),
     ]
     return { state: { built: result.images.length, building: building.length, failed: failures.length }, prompt: lines.join("\n") }
@@ -161,10 +167,14 @@ export default {
   inside the checkout. `ref` warms another branch or tag.
 - A warm image starts from its OpenCode version's golden image in the same region, so the first rebuild also builds
   that image when it is missing.
-- A few builders run in each region at once, so the rebuild stays inside the machine limit beside the lanes.
+- A few builders run in each region at once, counting the builds a previous run left running, so the rebuild stays
+  inside the machine limit beside the lanes.
 - A failed build is one repository and region. The other repositories still rebuild, and `failures` names each one with
-  its code, message and next step.
+  its code, message and next step. A region the organisation has not enabled is not a failure: it appears once in
+  `skipped` with `REGION_DISABLED`, so the nightly report names only a repository whose setup failed.
 - A build still running when the call's bound comes is in `building`, not `failures`: it goes on, and the next run
-  joins it. The recipe reports it as a count, not as a failure.
+  joins it. A repository that has not started by then is in `building` too, and a later run starts it only when its
+  region has a free builder, so a second run made while builds are running starts no more than the free slots. The
+  recipe reports both as a count, not as a failure.
 - A prune removes a warm image whose repository is no longer in `warm`, or whose OpenCode version is not current,
   unless an open work records it. Call `tools.boxd.golden({ prune: true })` after the rebuild when you need it.

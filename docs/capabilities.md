@@ -7,7 +7,7 @@ Every method, source, action and bus event the manifest declares.
 
 | Method | Class | Accounts | Operations |
 |---|---|---|---|
-| `status` | read | none | `boxd.machine.list`, `boxd.manage.machine-limit`, `boxd.manage.usage`, `boxd.env.list`, `boxd.snapshots.list`, `boxd.machine.exec`, `boxd.local.ledger.read` |
+| `status` | read | none | `boxd.machine.list`, `boxd.manage.machine-limit`, `boxd.manage.usage`, `boxd.manage.billing-activity`, `boxd.env.list`, `boxd.snapshots.list`, `boxd.machine.exec`, `boxd.local.ledger.read` |
 | `events_list` | read | none | `boxd.local.ledger.read` |
 | `job` | read | none | `boxd.machine.list`, `boxd.machine.exec`, `boxd.local.ledger.read` |
 | `read` | read | none | `boxd.machine.list`, `boxd.machine.exec` |
@@ -52,15 +52,25 @@ None.
   `asleep` or `closed`, carries no `change:` label. The existing `phase:`, `outcome:`, `needs:` and `done` labels stay.
 - **Notices.** A work's change reaches its coordinator session once, at most one notice per 60 s. A notice waits while
   that session is running, so it names the phases current when the session reads it, not those from before the run.
+- **Works and attention.** `status` with `{ view: "all", limit: 300 }` answers every open work with its `workId`,
+  `region`, `phase`, `outcome`, `saved`, `lastActivityAt`, `machine` for a slot work, `labels` where the work carries
+  them, and `done` where the guest declared it; `view: "attention"` answers the works that need a decision, each with
+  its `why` and one `next` call, and folds more than three that share a reason and a code into one `groups` line with
+  its `count`, `workIds` and one `next` call, so many works that need the same harvest never look like none;
+  `view: "counts"` answers the figures alone. `limit` bounds `attention` or `works` at 1 to 300, and `more` counts
+  the works beyond it. A call that names neither `view` nor `limit` answers the plugin status, and `list: "works"`
+  the snapshot below.
 - **The works list.** `status` with `{ list: "works" }` answers the `boxd.works.list` snapshot: at most 50 works, newest
   activity first, as the contract's `list` output.
 - **By label.** `status` with `{ by: "product" }` groups the open works by one of `product`, `role`, `feature` or `task`,
-  and answers `groups`: for each value, `awake`, `busy`, `asleep` and `open`, the estimated `perHour`, and today's
-  running machine-hours in `hours`; works without the label are `unlabelled`. `where` narrows every count to works that
-  carry those labels, for example `{ by: "product", where: { role: "lane" } }`. The figures come from the watcher's
-  snapshot alone, with no CLI call and no guest read; the groups use the fleet's own per-hour figures, so they add up
-  to the fleet's estimate, including its split of a shared machine across its slot works. `/boxd` shows one line per
-  product: awake, asleep and cost per hour.
+  and answers `groups`: for each value, `awake`, `busy`, `asleep` and `open`, the estimated `perHour`, today's running
+  machine-hours in `hours`, and today's estimated machine cost in `todayCost`, in the cost block's currency to two
+  decimals; works without the label are `unlabelled`. `where` narrows every count to works that carry those labels, for
+  example `{ by: "product", where: { role: "lane" } }`. The counts and per-hour figures come from the watcher's
+  snapshot, with no CLI call and no guest read; the groups use the fleet's own per-hour figures, so they add up to the
+  fleet's estimate, including its split of a shared machine across its slot works. `todayCost` is the ledger's own
+  estimate and includes a work closed today, because a machine removed this morning still cost money today. `/boxd`
+  shows one line per product: awake, asleep and cost per hour.
 - **Shared machines.** `ensure` with `machine: "<name>"` puts a work in a slot on `oc-shared-<name>` instead of a
   machine of its own: the first work that names it creates it at that work's region and size, later works join it, and
   the option `slotsPerMachine` caps its open works. Each slot has its own folder, password, OpenCode server, logs and
@@ -100,10 +110,14 @@ None.
   figures sum to `totals.metered`. The estimate is the watcher's cost event for the day, else the counters' own part of
   it, with closed works included. The metered figure is one `boxd manage usage --since <the day's local midnight>
   --until <the next>` read, matched to works by machine id; a shared machine's cost is split across its slot works in
-  proportion to their estimates, so it is counted once. Without an owner's or admin's sign-in every metered figure is
-  `null`, `unavailable` gives boxd's reason, and the estimate stands alone; `complete` is false while boxd has not
-  marked the day complete. A `day` that is today or later, malformed, or sent without `include: ["cost"]` is an input
-  refusal.
+  proportion to their estimates, so it is counted once. `charged` is what boxd actually charged the organisation for the
+  same window, from one `boxd manage billing activity --since <the day's local midnight> --until <the next> --all` read
+  whose `usage_charge` entries are summed as a positive amount; `totals.chargedDifference` is `metered - charged`.
+  Billing activity settles every 15 minutes, so the day's last settlement can fall just after midnight and a difference
+  of up to one settlement is expected. The product lines stay the metered split, because boxd charges the organisation,
+  not a machine. Without an owner's or admin's sign-in every metered figure and `charged` are `null`, `unavailable` gives
+  boxd's reason, and the estimate stands alone; `complete` is false while boxd has not marked the day complete. A `day`
+  that is today or later, malformed, or sent without `include: ["cost"]` is an input refusal.
 - **Machines against the limit.** The `/boxd` report counts the organisation's machines against boxd's limit from the
   all-region listing and the machine limit the fleet read already takes, with no usage read and no owner's sign-in. Its
   `Machines:` line reads, for example, `1,180 of 1,250 in use (40 running, 12 standby, 1,128 hibernated); 31 are this
@@ -129,15 +143,22 @@ None.
   enabled for the organisation: the refusal rules that region out for the process, the pick counts only the allowed
   regions that are left, and a create refused there is placed again in the same call. The record marks a claim boxd
   refused, so the next `ensure` places it in another region, or `drop` closes it with `confirmGone`, without asking boxd
-  for a machine in that region. A region enabled later is used after OpenCode restarts.
+  for a machine in that region. `golden` follows the same rule: a warm rebuild, a single repository's warm image and a
+  version image leave such a region out, and its answer's `skipped` names each allowed region it did not build in with
+  `REGION_DISABLED`, so a region left out is not a repository whose setup failed. A `region` named explicitly still
+  answers `REGION_DISABLED`. A region enabled later is used after OpenCode restarts.
 - **Labels.** `ensure` takes `labels`, an object with any of `product`, `role`, `feature` and `task`, each a boxd label
   value. `product` is the product a work serves; `role` is what it does for the feature, such as `lane` or `review`;
   `feature` is the feature it serves, as a tracker reference such as `boxd-plugin/59`; and `task` is the task it does,
   such as `boxd-plugin/130`. An ensure that passes labels replaces them; one that omits them keeps the recorded ones. A
   work on its own machine carries them as the boxd labels `work.product`, `work.role`, `work.feature` and `work.task`;
-  a slot on a shared machine records them in the ledger only. A rebuild through `boxd_resume` keeps them on the new
-  machine. `boxd_job` and the status works list return them, and an adopted orphan's `work.*` labels are read back into
-  its record.
+  a slot on a shared machine records them in the ledger only. An item that carries only `workId` and `labels` relabels
+  an open work and nothing else: it records the labels, sets `work.*` on a machine of the work's own and sets none on a
+  shared machine, and it never wakes the machine, checks the budget, resizes, runs setup, mints secrets, renews the lease
+  or waits. Its answer carries the work's current phase and `relabelled: true`. That is how works started, or adopted,
+  without labels are labelled without waking them. A rebuild through `boxd_resume` keeps them on the new machine.
+  `boxd_job` and the status works list return them, and an adopted orphan's `work.*` labels are read back into its
+  record.
 - **The registry.** The watcher keeps a durable copy of the ledger on `oc-reg-<ledgerId>`, made on first need in the
   first work's region with daily disk backups. It copies the `ledger-id` file, records, exports, patches and
   `untracked/` sets whose digest changed, never locks. `/boxd` shows the machine, the time of the last complete copy,
@@ -158,8 +179,9 @@ None.
   the old build off before the labels and the record are written. An adopted orphan is then removed by rule:
   `harvest` with `{ select: "adopted-idle" }` saves every adopted orphan whose sessions are idle or absent and that
   waits on no person, then `drop` with the same select removes each that passes drop's whole guard. A busy or waiting
-  adopted orphan is never selected. One that fails the guard stays, with its refusal and the next step in the drop
-  answer, and the fleet status lists it in `attention`.
+  adopted orphan is never selected. A work whose machine matches a `keep` selector is left out, even after this ledger
+  adopted it: `keep` names machines owned elsewhere, so only the rule leaves it alone. One that fails the guard stays,
+  with its refusal and the next step in the drop answer, and the fleet status lists it in `attention`.
 - **`exec`** is class `admin` with `effect: "ask"`: it asks even at `access: "all"`. It runs one command on the guest and
   can print a secret that is not host-bound.
 - **`drop`** is class `delete`. It refuses unless the work is saved, its git tree is known, every untracked or ignored

@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import {
   backupsArgs,
+  billingActivityArgs,
   copyFromArgs,
   copyToArgs,
   copyTreeArgs,
@@ -67,6 +68,7 @@ const CASES: ReadonlyArray<readonly [string, string, readonly string[]]> = [
   ["copy from", "machine cp", copyFromArgs("fra", "oc-review-api", "/home/boxd/.boxd-plugin/exports/ses_a.json", "x.tmp")],
   ["machine limit", "manage machine-limit", machineLimitArgs()],
   ["usage", "manage usage", usageArgs("24h")],
+  ["billing activity", "manage billing activity", billingActivityArgs("2026-12-01T00:00:00Z", "2026-12-02T00:00:00Z")],
   ["snapshots", "snapshots list", snapshotsArgs()],
   ["snapshot save", "snapshots save", saveSnapshotArgs(target, "oc-golden-2.4.1-2x8")],
   ["snapshot remove", "snapshots rm", removeSnapshotArgs("fra", "oc-golden-2.4.1-2x8")],
@@ -89,7 +91,7 @@ function positionalsOf(help: string): number {
   return [...usage.matchAll(/\[[^\]]*\]|<[^>]*>/g)].map((match) => match[0]).filter((form) => !["[OPTIONS]", "[COMMAND]"].includes(form)).length
 }
 
-const VALUE_FLAGS = new Set(["--region", "--from-snapshot", "--label", "--auto-suspend-timeout", "--auto-hibernate-timeout", "--delete-after", "--vcpu", "--timeout", "--since"])
+const VALUE_FLAGS = new Set(["--region", "--from-snapshot", "--label", "--auto-suspend-timeout", "--auto-hibernate-timeout", "--delete-after", "--vcpu", "--timeout", "--since", "--until"])
 
 /** What an argv says, after the recorded verb: its flags, and how many positionals it passes (a command after `--` is one). */
 function parse(tokens: readonly string[]) {
@@ -131,15 +133,15 @@ describe("the external boxd CLI's recorded help", () => {
   test("the provenance is the laptop CLI's, and the argv builder names the same version", () => {
     expect(fixture.provenance).toMatchObject({
       binary: "boxd",
-      version: "0.3.8",
-      recordedAt: "2026-11-24",
+      version: "0.3.10",
+      recordedAt: "2026-12-03",
       installUrl: "https://boxd.sh/downloads/install.sh",
     })
     expect(fixture.provenance.sha256).toMatch(/^[0-9a-f]{64}$/)
     expect(fixture.provenance.surface).toContain("not the in-VM CLI")
-    expect(Object.keys(HELP)).toHaveLength(19)
+    expect(Object.keys(HELP)).toHaveLength(20)
     const source = readFileSync(fileURLToPath(new URL("../../src/provider/boxd/argv.ts", import.meta.url)), "utf8")
-    expect(source).toContain("laptop boxd CLI (0.3.8)")
+    expect(source).toContain("laptop boxd CLI (0.3.10)")
   })
 
   test.each(CASES)("%s: %s accepts every flag and positional form", (_name, verb, tokens) => {
@@ -151,5 +153,8 @@ describe("the external boxd CLI's recorded help", () => {
     expect(problems([...listArgs(), "--bogus"])).toEqual(["machine list: --bogus is not an option the CLI records"])
     expect(problems(["machine", "rename", "vm_0042", "oc-renamed"]).length).toBe(0)
     expect(problems(["machine", "rename", "vm_0042"])).toContain("machine rename: 1 positional form(s), the recorded usage has 2")
+    expect(problems([...billingActivityArgs("2026-12-01T00:00:00Z", "2026-12-02T00:00:00Z"), "--bogus"])).toEqual([
+      "manage billing activity: --bogus is not an option the CLI records",
+    ])
   })
 })

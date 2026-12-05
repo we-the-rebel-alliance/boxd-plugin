@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { Database } from "bun:sqlite"
 import { createHash } from "node:crypto"
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { parseImageName, WARM_BUILD_CONCURRENCY } from "../../src/fleet/golden.js"
 import { classifyMachines, machineSummary } from "../../src/fleet/orphans.js"
@@ -209,6 +209,108 @@ describe("boxd_ensure: a new work", () => {
       "work.role": "lead",
       "work.feature": "boxd-plugin/59",
     })
+  })
+
+  test("a relabel of a hibernated work sets its record and work.* labels without a wake, budget, setup or guest action", async () => {
+    const k = await kit()
+    const machine = await known(k, "resting", { labels: { product: "before", role: "lane", task: "old-task" } }, { status: "hibernated" })
+    k.counter.fake.update((state) => {
+      const row = state.machines.find((entry) => entry.id === machine.id)
+      if (!row) return
+      row.labels["work.product"] = "before"
+      row.labels["work.role"] = "lane"
+      row.labels["work.task"] = "old-task"
+    })
+    k.reset()
+    // A budget check would refuse here: the relabel path must not make one.
+    k.budgetReached = true
+    const labels = { product: "checkout", role: "review", feature: "boxd-plugin/59" }
+    const result = (await k.runs.boxd_ensure({ workId: "resting", labels }, k.call())) as EnsureResult
+    expect(result).toMatchObject({ state: "asleep", relabelled: true, workId: "resting", created: false })
+    expect((await k.record("resting"))?.labels).toEqual(labels)
+    expect(k.counter.fake.read().machines.find((entry) => entry.id === machine.id)?.labels).toMatchObject({
+      "work.product": "checkout",
+      "work.role": "review",
+      "work.feature": "boxd-plugin/59",
+      "work.task": "",
+    })
+    const calls = k.calls()
+    expect(calls.some((entry) => entry.startsWith("machine wake"))).toBe(false)
+    expect(calls.some((entry) => entry.startsWith("machine exec"))).toBe(false)
+    expect(calls.some((entry) => entry.startsWith("machine cp"))).toBe(false)
+    expect(calls.some((entry) => entry.startsWith("machine config"))).toBe(false)
+    expect(calls.some((entry) => entry.startsWith("machine resize"))).toBe(false)
+    expect(k.guest.sessions.size).toBe(0)
+  })
+
+  test("a relabel of a running work changes its labels and leaves its session untouched", async () => {
+    const k = await kit()
+    await known(k, "awake", { session: { rootId: "ses_awake", notify: "ses_coordinator" } })
+    k.reset()
+    const labels = { product: "checkout", role: "lane" }
+    const result = (await k.runs.boxd_ensure({ workId: "awake", labels }, k.call())) as EnsureResult
+    expect(result).toMatchObject({ state: "ready", relabelled: true })
+    expect((await k.record("awake"))?.labels).toEqual(labels)
+    expect((await k.record("awake"))?.session).toEqual({ rootId: "ses_awake", notify: "ses_coordinator" })
+    expect(k.calls().some((entry) => entry.startsWith("machine wake"))).toBe(false)
+    expect(k.calls().some((entry) => entry.startsWith("machine exec"))).toBe(false)
+    expect(k.guest.sessions.size).toBe(0)
+  })
+
+  test("a relabel of a slot work records the labels and sets no machine label", async () => {
+    const k = await kit()
+    await k.golden("fra")
+    await k.runs.boxd_ensure({ workId: "slot-label", machine: "common", region: "fra" }, k.call())
+    const labelsOf = () => k.counter.fake.read().machines.find((entry) => entry.name === "oc-shared-common")!.labels
+    const before = { ...labelsOf() }
+    k.reset()
+    const labels = { product: "checkout", role: "lane", feature: "boxd-plugin/59" }
+    const result = (await k.runs.boxd_ensure({ workId: "slot-label", labels }, k.call())) as EnsureResult
+    expect(result).toMatchObject({ state: "ready", relabelled: true })
+    expect((await k.record("slot-label"))?.labels).toEqual(labels)
+    expect(labelsOf()).toEqual(before)
+    expect(k.calls().some((entry) => entry.startsWith("machine label"))).toBe(false)
+  })
+
+  test("a relabel list answers each work in input order", async () => {
+    const k = await kit()
+    await known(k, "one", {}, { status: "hibernated" })
+    await known(k, "two")
+    await known(k, "three", {}, { status: "hibernated" })
+    k.reset()
+    const works = [
+      { workId: "one", labels: { product: "alpha" } },
+      { workId: "two", labels: { product: "beta", role: "lane" } },
+      { workId: "three", labels: { product: "alpha", task: "boxd-plugin/204" } },
+    ]
+    const list = (await k.runs.boxd_ensure({ works }, k.call())) as ListResult<EnsureResult>
+    expect(list.state).toBe("done")
+    expect(list.results.map((entry) => [(entry as EnsureResult).workId, entry.state, (entry as EnsureResult).relabelled])).toEqual([
+      ["one", "asleep", true],
+      ["two", "ready", true],
+      ["three", "asleep", true],
+    ])
+    expect((await k.record("one"))?.labels).toEqual({ product: "alpha" })
+    expect((await k.record("two"))?.labels).toEqual({ product: "beta", role: "lane" })
+    expect((await k.record("three"))?.labels).toEqual({ product: "alpha", task: "boxd-plugin/204" })
+  })
+
+  test("a relabel of a work whose record is closed is refused, and nothing is created", async () => {
+    const k = await kit()
+    await k.write(workRecord("closed-work", { state: "closed" }))
+    const error = await errorOf(k.runs.boxd_ensure({ workId: "closed-work", labels: { product: "alpha" } }, k.call()))
+    expect(error).toMatchObject({ code: "NOT_OURS" })
+    expect(k.calls()).toEqual([])
+  })
+
+  test("an item with labels and any other key keeps the full path", async () => {
+    const k = await kit()
+    await known(k, "full-path", {}, { status: "hibernated" })
+    k.reset()
+    const result = (await k.runs.boxd_ensure({ workId: "full-path", labels: { product: "alpha" }, wait: "none" }, k.call())) as EnsureResult
+    expect(result.state).toBe("starting")
+    expect(result.relabelled).toBeUndefined()
+    expect(k.calls().some((entry) => entry.startsWith("machine wake"))).toBe(true)
   })
 
   test("a slot work records its labels, and the shared machine carries none of them", async () => {
@@ -497,6 +599,32 @@ describe("boxd_ensure select orphans", () => {
     return machine
   }
 
+  /** A work the build before the rebuild started: its labels, its old helper folder and its busy root session. */
+  function oldBuildOrphan(k: Kit, workId: string) {
+    const machine = k.counter.fake.machine({ name: `oc-${workId}`, region: "fra", labels: { owner: "opencode-boxd", role: "session", work: workId } })
+    const disk = k.counter.fake.disk(machine)
+    const directory = join(disk, "home/boxd/work", workId)
+    mkdirSync(directory, { recursive: true })
+    Bun.spawnSync(["git", "-C", directory, "init", "--quiet"])
+    writeFileSync(join(directory, "README.md"), `# ${workId}\n`)
+    Bun.spawnSync(["git", "-C", directory, "add", "."])
+    Bun.spawnSync(["git", "-C", directory, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "init"])
+    const legacyHome = join(disk, "home/boxd/.opencode-boxd")
+    mkdirSync(legacyHome, { recursive: true })
+    writeFileSync(join(legacyHome, "guest.py"), "# the old build's helper\n")
+    writeFileSync(join(legacyHome, "password"), "old-server-password\n")
+    writeFileSync(join(legacyHome, "server.pid"), "4242\n")
+    const session = `ses_${workId}`
+    k.guest.sessions.set(session, { id: session, busy: true, directory: `/home/boxd/work/${workId}`, messages: [], inbox: [], updated: Date.now() })
+    const store = join(disk, "home/boxd/.local/share/opencode")
+    mkdirSync(store, { recursive: true })
+    const db = new Database(join(store, "opencode.db"))
+    db.run("create table session_v2 (id text, parent_id text, directory text, time_busy integer, time_idle integer)")
+    db.run("insert into session_v2 values (?, ?, ?, ?, ?)", [session, null, `/home/boxd/work/${workId}`, 2, null])
+    db.close()
+    return { machine, disk, legacyHome }
+  }
+
   test("adopts the busy and idle orphans only, with their records and labels, and touches neither tree nor server", async () => {
     const k = await kit({ options: { keep: ["team=lead"] } })
     const busy = await seeded(k, "busy", { owner: "boxd", role: "session", work: "busy" }, { remote: "https://github.com/o/busy", session: { busy: true } })
@@ -593,6 +721,47 @@ describe("boxd_ensure select orphans", () => {
     expect(JSON.parse(stub.stdout.toString())).toMatchObject({ ok: false, protocol: 1, error: "WORK_MOVED" })
     const ledger = await k.services.ledger.id({ call: { callId: "id", source: "boxd_ensure" } })
     expect(k.counter.fake.read().machines.find((entry) => entry.id === machine.id)?.labels).toMatchObject({ owner: "boxd", role: "session", work: "old", ledger })
+  })
+
+  test("a failed legacy step skips the orphan with its reason, and the next call takes it over", async () => {
+    const k = await kit()
+    const adopt = oldBuildOrphan(k, "old-adopt")
+    const fence = oldBuildOrphan(k, "old-fence")
+    // The old server's sign-in cannot be copied: the target path is a folder.
+    mkdirSync(join(adopt.disk, "home/boxd/.boxd-plugin/password"), { recursive: true })
+    // The fence cannot put its stub at the old helper's path: that path is a folder, so adopt and describe succeed first.
+    rmSync(join(fence.legacyHome, "guest.py"), { force: true })
+    mkdirSync(join(fence.legacyHome, "guest.py"), { recursive: true })
+
+    const first = (await k.runs.boxd_ensure({ select: "orphans" }, k.call())) as ListResult<OrphanResult>
+    const skipped = new Map(first.results.map((item) => [(item as OrphanResult).workId, item as OrphanResult]))
+    expect(skipped.get("old-adopt")).toMatchObject({ state: "skipped", machine: "oc-old-adopt", error: "GUEST_FAILED" })
+    expect(skipped.get("old-adopt")?.why).toContain("its old server was not taken over")
+    expect(skipped.get("old-adopt")?.next).toBe('boxd_ensure({ select: "orphans" }) tries again')
+    expect(skipped.get("old-fence")).toMatchObject({ state: "skipped", machine: "oc-old-fence", error: "GUEST_FAILED" })
+    expect(skipped.get("old-fence")?.why).toContain("the old build was not fenced off")
+    expect(skipped.get("old-fence")?.next).toBe('boxd_ensure({ select: "orphans" }) tries again')
+    const before = new Map(k.counter.fake.read().machines.map((entry) => [entry.id, entry.labels]))
+    expect(before.get(adopt.machine.id)).toEqual({ owner: "opencode-boxd", role: "session", work: "old-adopt" })
+    expect(before.get(fence.machine.id)).toEqual({ owner: "opencode-boxd", role: "session", work: "old-fence" })
+    expect(await k.record("old-adopt")).toBeUndefined()
+    expect(await k.record("old-fence")).toBeUndefined()
+    expect(k.calls().some((call) => call.startsWith("machine label"))).toBe(false)
+
+    // Clear each failure: the next call adopts both, with the labels and records the first call never wrote.
+    rmSync(join(adopt.disk, "home/boxd/.boxd-plugin/password"), { recursive: true, force: true })
+    rmSync(join(fence.legacyHome, "guest.py"), { recursive: true, force: true })
+    rmSync(join(fence.legacyHome, "guest.py.moved"), { force: true })
+    writeFileSync(join(fence.legacyHome, "guest.py"), "# the old build's helper\n")
+    const second = (await k.runs.boxd_ensure({ select: "orphans" }, k.call())) as ListResult<OrphanResult>
+    expect(second.results.filter((item) => item.state === "adopted").map((item) => (item as OrphanResult).workId).sort()).toEqual(["old-adopt", "old-fence"])
+    const ledger = await k.services.ledger.id({ call: { callId: "id", source: "boxd_ensure" } })
+    const after = new Map(k.counter.fake.read().machines.map((entry) => [entry.id, entry.labels]))
+    for (const [machine, workId] of [[adopt.machine, "old-adopt"], [fence.machine, "old-fence"]] as const) {
+      expect(after.get(machine.id)).toMatchObject({ owner: "boxd", role: "session", work: workId, ledger })
+      expect(await k.record(workId)).toMatchObject({ state: "open", machineId: machine.id, session: { rootId: `ses_${workId}` }, adopted: { from: "orphan", busy: true } })
+    }
+    expect(readFileSync(join(fence.legacyHome, "guest.py.moved"), "utf8")).toBe("# the old build's helper\n")
   })
 
   test("adoption keeps what describe said of a root session waiting on a person", async () => {
@@ -1128,6 +1297,85 @@ describe("boxd_golden (design §2.3, §3.11)", () => {
     expect(k.warmPeak()).toBe(WARM_BUILD_CONCURRENCY)
   })
 
+  test("warm all leaves out a region the organisation has not enabled, and skips it instead of failing each repository", async () => {
+    const one = "https://github.com/we-the-rebel-alliance/one"
+    const two = "https://github.com/we-the-rebel-alliance/two"
+    const k = await kit({ optionsFor: () => ({ warm: [{ repo: one }, { repo: two }] }) })
+    k.counter.fake.update((state) => { state.disabledRegions = ["nyc"] })
+    const result = (await k.runs.boxd_golden({ warm: "all", rebuild: true }, k.call())) as GoldenResult
+    expect(result.state).toBe("built")
+    expect(result.images.map((image) => `${image.repo} ${image.region}`).sort()).toEqual([`${one} fra`, `${two} fra`].sort())
+    expect(result.failures).toBeUndefined()
+    expect(result.skipped).toEqual([{ region: "nyc", error: "REGION_DISABLED" }])
+    const state = k.counter.fake.read()
+    expect(state.machines.filter((machine) => machine.region === "nyc")).toEqual([])
+    expect(state.snapshots.filter((snapshot) => snapshot.region === "nyc")).toEqual([])
+  })
+
+  test("a warm setup that fails is still a failure when a disabled region is skipped", async () => {
+    const good = "https://github.com/we-the-rebel-alliance/good"
+    const bad = "https://github.com/we-the-rebel-alliance/bad"
+    const k = await kit({
+      optionsFor: (project) => {
+        writeFileSync(join(project, "fail.sh"), "exit 9\n")
+        return { warm: [{ repo: good }, { repo: bad, setup: join(project, "fail.sh") }] }
+      },
+    })
+    k.counter.fake.update((state) => { state.disabledRegions = ["nyc"] })
+    const result = (await k.runs.boxd_golden({ warm: "all", rebuild: true }, k.call())) as GoldenResult
+    expect(result.state).toBe("partial")
+    expect(result.images.map((image) => `${image.repo} ${image.region}`)).toEqual([`${good} fra`])
+    expect(result.failures?.map((failure) => `${failure.repo} ${failure.region} ${failure.error}`)).toEqual([`${bad} fra GOLDEN_BUILD_FAILED`])
+    expect(result.skipped).toEqual([{ region: "nyc", error: "REGION_DISABLED" }])
+  })
+
+  test("warm all builds no target in a region already ruled out, and makes no builder there", async () => {
+    const k = await kit({ optionsFor: () => ({ warm: [{ repo: REPO }] }) })
+    k.counter.fake.update((state) => { state.disabledRegions = ["nyc"] })
+    expect(await errorOf(k.runs.boxd_golden({ region: "nyc" }, k.call()))).toMatchObject({ code: "REGION_DISABLED", details: { region: "nyc" } })
+    k.reset()
+    const result = (await k.runs.boxd_golden({ warm: "all", rebuild: true }, k.call())) as GoldenResult
+    expect(result).toMatchObject({ state: "built", images: [{ region: "fra" }], skipped: [{ region: "nyc", error: "REGION_DISABLED" }] })
+    expect(k.calls().filter((entry) => entry.includes("--region nyc"))).toEqual([])
+  })
+
+  test("warm all starts no further builder in a region refused during the call", async () => {
+    const repos = ["one", "two", "three", "four"].map((name) => `https://github.com/we-the-rebel-alliance/${name}`)
+    const k = await kit({ optionsFor: () => ({ warm: repos.map((repo) => ({ repo })) }) })
+    // The version image is already in nyc, so every target that starts would make its own builder there.
+    k.counter.fake.snapshot({ region: "nyc", name: IMAGE })
+    k.counter.fake.update((state) => { state.disabledRegions = ["nyc"] })
+    const result = (await k.runs.boxd_golden({ warm: "all", rebuild: true }, k.call())) as GoldenResult
+    expect(result.failures).toBeUndefined()
+    expect(result.skipped).toEqual([{ region: "nyc", error: "REGION_DISABLED" }])
+    // nyc is not known when the call starts: the first WARM_BUILD_CONCURRENCY targets try a builder, then the
+    // refusal rules the region out and the targets that have not started are skipped.
+    const nycBuilders = k.calls().filter((entry) => entry.startsWith("machine new oc-gb-nyc-"))
+    expect(nycBuilders).toHaveLength(WARM_BUILD_CONCURRENCY)
+    expect(nycBuilders.length).toBeLessThan(repos.length)
+    expect(result.images.map((image) => image.region)).toEqual(["fra", "fra", "fra", "fra"])
+  })
+
+  test("golden with repo leaves out a disabled region, and a named region still answers REGION_DISABLED", async () => {
+    const k = await kit({ optionsFor: () => ({ warm: [{ repo: REPO }] }) })
+    k.counter.fake.update((state) => { state.disabledRegions = ["nyc"] })
+    const result = (await k.runs.boxd_golden({ repo: REPO, rebuild: true }, k.call())) as GoldenResult
+    expect(result.state).toBe("built")
+    expect(result.images.map((image) => `${image.region} ${image.name}`)).toEqual([`fra ${WARM}`])
+    expect(result.skipped).toEqual([{ region: "nyc", error: "REGION_DISABLED" }])
+    expect(await errorOf(k.runs.boxd_golden({ repo: REPO, region: "nyc" }, k.call()))).toMatchObject({ code: "REGION_DISABLED", details: { region: "nyc" } })
+  })
+
+  test("a version image build leaves out a disabled region, and a named region still answers REGION_DISABLED", async () => {
+    const k = await kit()
+    k.counter.fake.update((state) => { state.disabledRegions = ["nyc"] })
+    const result = (await k.runs.boxd_golden({}, k.call())) as GoldenResult
+    expect(result.state).toBe("built")
+    expect(result.images.map((image) => image.region)).toEqual(["fra"])
+    expect(result.skipped).toEqual([{ region: "nyc", error: "REGION_DISABLED" }])
+    expect(await errorOf(k.runs.boxd_golden({ region: "nyc" }, k.call()))).toMatchObject({ code: "REGION_DISABLED", details: { region: "nyc" } })
+  })
+
   test("a warm build still running at the bound is building, not a failure, and the next call joins it", async () => {
     let bound = 300
     const repos = ["one", "two"].map((name) => `https://github.com/we-the-rebel-alliance/${name}`)
@@ -1146,6 +1394,75 @@ describe("boxd_golden (design §2.3, §3.11)", () => {
     const second = (await k.runs.boxd_golden({ warm: "all", rebuild: true }, k.call())) as GoldenResult
     expect(second.state).toBe("built")
     expect(second.images).toHaveLength(repos.length)
+  })
+
+  test("a warm rebuild keeps WARM_BUILD_CONCURRENCY builders per region after its bound, and a second call starts only free slots", async () => {
+    let bound = 300
+    const repos = ["one", "two", "three", "four", "five", "six"].map((name) => `https://github.com/we-the-rebel-alliance/${name}`)
+    const k = await kit({
+      warmDelayMs: 1500,
+      seam: { boundMs: () => bound },
+      options: { regions: ["fra"] },
+      optionsFor: () => ({ warm: repos.map((repo) => ({ repo })) }),
+    })
+    k.counter.fake.snapshot({ region: "fra", name: IMAGE })
+    const builders = () => k.calls().filter((entry) => entry.startsWith("machine new oc-gb-"))
+    // A build outlives the bound: the first call starts two builders and leaves the other four unstarted, in building.
+    const first = (await k.runs.boxd_golden({ warm: "all", rebuild: true }, k.call())) as GoldenResult
+    expect(first.state).toBe("building")
+    expect(first.failures).toBeUndefined()
+    expect(first.building?.map((image) => image.repo).sort()).toEqual([...repos].sort())
+    // Both builds reach the guest's warm step; a slow machine gets a moment before the peak is read.
+    for (let waited = 0; waited < 300 && k.warmPeak() < WARM_BUILD_CONCURRENCY; waited += 1) await Bun.sleep(10)
+    expect(builders()).toHaveLength(WARM_BUILD_CONCURRENCY)
+    expect(k.warmPeak()).toBe(WARM_BUILD_CONCURRENCY)
+    // A second call while both builds run joins them and starts no third builder.
+    const second = (await k.runs.boxd_golden({ warm: "all", rebuild: true }, k.call())) as GoldenResult
+    expect(second.state).toBe("building")
+    expect(builders()).toHaveLength(WARM_BUILD_CONCURRENCY)
+    expect(k.warmPeak()).toBe(WARM_BUILD_CONCURRENCY)
+    // With time, a repeated call joins the running builds and starts the unstarted ones as their slots free.
+    bound = 10_000
+    let result = second
+    for (let attempt = 0; result.state !== "built" && attempt < 3; attempt += 1) {
+      result = (await k.runs.boxd_golden({ warm: "all", rebuild: true }, k.call())) as GoldenResult
+      expect(k.warmPeak()).toBeLessThanOrEqual(WARM_BUILD_CONCURRENCY)
+    }
+    expect(result.state).toBe("built")
+    expect(result.images).toHaveLength(repos.length)
+    expect(k.warmPeak()).toBe(WARM_BUILD_CONCURRENCY)
+  })
+
+  test("a single-repository call while the region is full waits for a slot, and starts its build when one frees", async () => {
+    let bound = 300
+    const repos = ["one", "two", "three", "four", "five", "six"].map((name) => `https://github.com/we-the-rebel-alliance/${name}`)
+    const k = await kit({
+      warmDelayMs: 1500,
+      seam: { boundMs: () => bound },
+      options: { regions: ["fra"] },
+      optionsFor: () => ({ warm: repos.map((repo) => ({ repo })) }),
+    })
+    k.counter.fake.snapshot({ region: "fra", name: IMAGE })
+    const builders = () => k.calls().filter((entry) => entry.startsWith("machine new oc-gb-"))
+    // The nightly call leaves two builds running and four repositories unstarted.
+    const first = (await k.runs.boxd_golden({ warm: "all", rebuild: true }, k.call())) as GoldenResult
+    expect(first.state).toBe("building")
+    for (let waited = 0; waited < 300 && k.warmPeak() < WARM_BUILD_CONCURRENCY; waited += 1) await Bun.sleep(10)
+    expect(builders()).toHaveLength(WARM_BUILD_CONCURRENCY)
+    expect(k.warmPeak()).toBe(WARM_BUILD_CONCURRENCY)
+    // A repository that is not in flight gets no builder while the region is full: the call waits, then answers building.
+    const five = repos[4]!
+    const noSlot = (await k.runs.boxd_golden({ repo: five, rebuild: true }, k.call())) as GoldenResult
+    expect(noSlot.state).toBe("building")
+    expect(noSlot.building?.map((image) => image.repo)).toEqual([five])
+    expect(builders()).toHaveLength(WARM_BUILD_CONCURRENCY)
+    expect(k.warmPeak()).toBe(WARM_BUILD_CONCURRENCY)
+    // With time, it starts as soon as one of the running builds frees its slot, and never exceeds the cap.
+    bound = 6000
+    const withSlot = (await k.runs.boxd_golden({ repo: five, rebuild: true }, k.call())) as GoldenResult
+    expect(withSlot.state).toBe("built")
+    expect(withSlot.images.map((image) => image.repo)).toEqual([five])
+    expect(k.warmPeak()).toBeLessThanOrEqual(WARM_BUILD_CONCURRENCY)
   })
 
   test("prune removes warm images of unlisted repositories and other versions, but keeps one an open work records", async () => {

@@ -3,6 +3,7 @@
  * method takes one (none do: boxd's one account is the machine's own identity) and validates every door against it.
  */
 import type { JsonSchema } from "@we-the-rebel-alliance/plugin-contract/manifest"
+import { DEFAULT_LIMIT, STATUS_VIEWS } from "../fleet/status.js"
 import { LIST_MAX_ITEMS, REGIONS, SIZES, WORK_LABEL_KEYS } from "../ports.js"
 import { WORK_PATTERN } from "../call.js"
 
@@ -93,7 +94,9 @@ export const PROBE_INPUT: JsonSchema = object({
 const WORK_LABEL = (description: string): JsonSchema => ({ type: "string", pattern: "^[A-Za-z0-9._/@:-]{0,63}$", description })
 
 export const STATUS_INPUT: JsonSchema = object({
-  by: choice([...WORK_LABEL_KEYS], 'Group the fleet by one work label instead of only counting it: "product", "role", "feature" or "task". The answer carries groups with awake, busy, asleep, open, cost per hour and today\'s running hours for each value.'),
+  view: choice([...STATUS_VIEWS], 'What to answer: "attention" (the default) lists the works that need a decision, worst first, each with its reason and one next call, and folds more than three that share a reason and a code into one groups line with its count, work ids and one next call; "all" lists every open work with its labels, region, phase, outcome, saved state, done report, lastActivityAt and machine; "counts" carries only the fleet\'s figures. attention answers at most limit works and says how many more there are in more.'),
+  limit: integer(1, LIST_MAX_ITEMS, `The most attention or all items in the answer, 1 to ${LIST_MAX_ITEMS}; ${DEFAULT_LIMIT} by default. more counts the works it leaves out.`),
+  by: choice([...WORK_LABEL_KEYS], 'Group the fleet by one work label instead of only counting it: "product", "role", "feature" or "task". The answer carries groups with awake, busy, asleep, open, cost per hour, today\'s running hours and today\'s estimated machine cost for each value; a work closed today still adds its cost.'),
   where: {
     type: "object",
     description: 'Only count works that carry these labels, for example { role: "lane" }. Needs by.',
@@ -108,12 +111,12 @@ export const STATUS_INPUT: JsonSchema = object({
   include: {
     type: "array",
     items: { type: "string", enum: ["cost"] },
-    description: 'The figures to add: "cost" with day reconciles that day against boxd\'s metered usage.',
+    description: 'The figures to add: "cost" with day reconciles that day against boxd\'s metered usage and what it charged.',
   },
   day: {
     type: "string",
     pattern: "^\\d{4}-\\d{2}-\\d{2}$",
-    description: 'With include: ["cost"], a past local day, YYYY-MM-DD, to reconcile against boxd\'s metered usage. Today or a later day is refused.',
+    description: 'With include: ["cost"], a past local day, YYYY-MM-DD, to reconcile against boxd\'s metered usage and billing activity. Today or a later day is refused.',
   },
   list: { type: "string", enum: ["works"], description: 'For a consumer binding the boxd.works.list snapshot: "works" answers the contract\'s list output instead of the plugin status.' },
 })
@@ -208,7 +211,7 @@ export const HARVEST_INPUT = listable(
   "an object like the single form",
   selector(
     ["unsaved-finished", "adopted-idle"],
-    '"unsaved-finished" is every finished work, running or asleep, that is not saved; "adopted-idle" is every orphan this ledger adopted whose sessions are idle or absent and that waits on no person',
+    '"unsaved-finished" is every finished work, running or asleep, that is not saved; "adopted-idle" is every orphan this ledger adopted whose sessions are idle or absent, that waits on no person, and that no keep selector names',
   ),
   true,
 )
@@ -263,7 +266,7 @@ export const DROP_INPUT = listable(
   "an object like the single form",
   selector(
     ["saved-finished", "adopted-idle"],
-    '"saved-finished" is every work, running or asleep, that is saved and whose last run completed; "adopted-idle" is every orphan this ledger adopted whose sessions are idle or absent and that waits on no person; each still passes the whole guard',
+    '"saved-finished" is every work, running or asleep, that is saved and whose last run completed; "adopted-idle" is every orphan this ledger adopted whose sessions are idle or absent, that waits on no person, and that no keep selector names; each still passes the whole guard',
   ),
   true,
 )

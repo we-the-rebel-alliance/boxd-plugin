@@ -68,8 +68,9 @@ const LABEL_GROUP: JsonSchema = {
     open: { type: "integer", minimum: 0 },
     perHour: { type: "number", minimum: 0 },
     hours: { type: "number", minimum: 0 },
+    todayCost: { type: "number", minimum: 0 },
   },
-  required: ["label", "awake", "busy", "asleep", "open", "perHour", "hours"],
+  required: ["label", "awake", "busy", "asleep", "open", "perHour", "hours", "todayCost"],
   additionalProperties: false,
 }
 
@@ -108,6 +109,7 @@ const RECONCILE: JsonSchema = {
     currency: { type: "string", minLength: 1 },
     complete: { type: "boolean" },
     unavailable: { type: "string" },
+    charged: { anyOf: [{ type: "number" }, { type: "null" }] },
     lines: { type: "array", items: RECONCILE_LINE },
     totals: {
       type: "object",
@@ -115,12 +117,13 @@ const RECONCILE: JsonSchema = {
         estimate: { type: "number" },
         metered: { anyOf: [{ type: "number" }, { type: "null" }] },
         difference: { anyOf: [{ type: "number" }, { type: "null" }] },
+        chargedDifference: { anyOf: [{ type: "number" }, { type: "null" }] },
       },
-      required: ["estimate", "metered", "difference"],
+      required: ["estimate", "metered", "difference", "chargedDifference"],
       additionalProperties: false,
     },
   },
-  required: ["day", "currency", "complete", "lines", "totals"],
+  required: ["day", "currency", "complete", "charged", "lines", "totals"],
   additionalProperties: false,
 }
 
@@ -215,10 +218,133 @@ const COST_OUTPUT: JsonSchema = {
   additionalProperties: false,
 }
 
-const OUTPUT: JsonSchema = { anyOf: [STATUS_SCHEMA, LIST, LABEL_GROUPS, COST_OUTPUT] }
+const LABELS: JsonSchema = {
+  type: "object",
+  properties: { product: { type: "string" }, role: { type: "string" }, feature: { type: "string" }, task: { type: "string" } },
+  additionalProperties: false,
+}
+
+/** One work as view: "all" lists it, with everything a consumer needs to choose its next call. */
+const WORK_PROPERTIES: Record<string, JsonSchema> = {
+  workId: { type: "string" },
+  machine: { type: "string" },
+  region: { anyOf: [{ type: "string" }, { type: "null" }] },
+  labels: LABELS,
+  phase: { type: "string" },
+  outcome: { anyOf: [{ type: "string" }, { type: "null" }] },
+  saved: { type: "string" },
+  lastActivityAt: { type: "string" },
+  done: {
+    type: "object",
+    properties: { at: { type: "string" }, summary: { type: "string" }, prs: { type: "array", items: { type: "string" } } },
+    required: ["at", "summary", "prs"],
+    additionalProperties: false,
+  },
+  stale: { type: "boolean", enum: [true] },
+}
+
+const WORK_ITEM_SCHEMA: JsonSchema = {
+  type: "object",
+  properties: WORK_PROPERTIES,
+  required: ["workId", "region", "phase", "outcome", "saved"],
+  additionalProperties: false,
+}
+
+/** One work as view: "attention" lists it: the work plus why it needs a call and that call. */
+const ATTENTION_ITEM_SCHEMA: JsonSchema = {
+  type: "object",
+  properties: {
+    ...WORK_PROPERTIES,
+    why: { type: "string" },
+    error: { type: "string" },
+    lastText: { type: "string" },
+    next: { type: "string" },
+  },
+  required: ["workId", "region", "phase", "outcome", "saved", "why", "next"],
+  additionalProperties: false,
+}
+
+/** One folded group: many works that share a reason and a code, with the one call that serves them all. */
+const GROUP_ITEM_SCHEMA: JsonSchema = {
+  type: "object",
+  properties: {
+    why: { type: "string" },
+    error: { type: "string" },
+    count: { type: "integer", minimum: 1 },
+    workIds: { type: "array", items: { type: "string" } },
+    next: { type: "string" },
+  },
+  required: ["why", "count", "workIds", "next"],
+  additionalProperties: false,
+}
+
+/** The works a status call answers, the plugin's own shape, in three forms: `works` for view: "all", `attention` with its `groups` for "attention", and the counts alone. */
+const WORKS_OUTPUT: JsonSchema = {
+  anyOf: [
+    {
+      type: "object",
+      properties: {
+        state: { type: "string", enum: ["ok"] },
+        asOf: { type: "string", minLength: 1 },
+        counts: { type: "object", additionalProperties: { type: "integer", minimum: 0 } },
+        works: { type: "array", items: WORK_ITEM_SCHEMA },
+        more: { type: "integer", minimum: 0 },
+        trust: { type: "string", enum: ["untrusted"] },
+      },
+      required: ["state", "asOf", "counts", "works", "more", "trust"],
+      additionalProperties: false,
+    },
+    {
+      type: "object",
+      properties: {
+        state: { type: "string", enum: ["ok"] },
+        asOf: { type: "string", minLength: 1 },
+        counts: { type: "object", additionalProperties: { type: "integer", minimum: 0 } },
+        attention: { type: "array", items: ATTENTION_ITEM_SCHEMA },
+        groups: { type: "array", items: GROUP_ITEM_SCHEMA },
+        more: { type: "integer", minimum: 0 },
+        trust: { type: "string", enum: ["untrusted"] },
+      },
+      required: ["state", "asOf", "counts", "attention", "groups", "more", "trust"],
+      additionalProperties: false,
+    },
+    {
+      type: "object",
+      properties: {
+        state: { type: "string", enum: ["ok"] },
+        asOf: { type: "string", minLength: 1 },
+        counts: { type: "object", additionalProperties: { type: "integer", minimum: 0 } },
+        more: { type: "integer", minimum: 0 },
+        trust: { type: "string", enum: ["untrusted"] },
+      },
+      required: ["state", "asOf", "counts", "more", "trust"],
+      additionalProperties: false,
+    },
+  ],
+}
+
+const OUTPUT: JsonSchema = { anyOf: [STATUS_SCHEMA, LIST, LABEL_GROUPS, COST_OUTPUT, WORKS_OUTPUT] }
+
+/**
+ * The works answer: the fleet read's own `works` or `attention` items and `more`, with the counts, for the views that
+ * list them. The items are the plugin's values, already screened and cut where the fleet read builds them. The attention
+ * view also carries `groups`: works that share a reason and a code fold into one line above three, and without it the
+ * per-work list could be empty while many works need a decision.
+ */
+function worksAnswer(fleet: StatusResult): Record<string, unknown> {
+  return {
+    state: "ok",
+    asOf: fleet.asOf,
+    counts: fleet.counts,
+    ...(fleet.works ? { works: fleet.works } : {}),
+    ...(fleet.attention ? { attention: fleet.attention, groups: fleet.groups } : {}),
+    more: fleet.more,
+    trust: "untrusted" as const,
+  }
+}
 
 const DESCRIPTION =
-  "The plugin's own state: its host range, its problems, the agents that lack its access rules, and the one next step. It holds no account or credential; sign in with the boxd CLI, and use probe for the local machine identity. It never reads a guest, so it never wakes a machine. Pass by with product, role, feature or task to group the open works by that label: the answer carries groups with awake, busy, asleep, open, cost per hour and today's running hours for each value, and where narrows the count to works carrying those labels. Pass include: [\"cost\"] for the cost block, and with day, a past local YYYY-MM-DD, reconcile that day's machine cost by product with boxd's metered usage: the answer then carries cost.reconcile with its lines, totals and complete. Pass list: \"works\" for the works list (id, phase and whether the work is done) a consumer binds as the boxd.works.list snapshot. For the fleet's counts, cost and per-work next calls, a person runs /boxd and an agent uses boxd_job or boxd_events_list."
+  "The plugin's own state: its host range, its problems, the agents that lack its access rules, and the one next step. It holds no account or credential; sign in with the boxd CLI, and use probe for the local machine identity. It never reads a guest, so it never wakes a machine. Pass view with attention (the default: the works that need a decision, worst first, each with its why and one next call; more than three that share a reason and a code fold into one groups line with its count, work ids and one next call), all (every open work with its labels, region, phase, outcome, saved state, done report, lastActivityAt and, for a slot work, its shared machine) or counts (the fleet's figures only), and limit (1 to 300) to bound attention or all; more counts the works beyond the limit. A call that names neither view nor limit answers the plugin status. Pass by with product, role, feature or task to group the open works by that label: the answer carries groups with awake, busy, asleep, open, cost per hour, today's running hours and today's estimated machine cost for each value, and where narrows the count to works carrying those labels. A work closed today still adds its cost. Pass include: [\"cost\"] for the cost block, and with day, a past local YYYY-MM-DD, reconcile that day's machine cost by product with boxd's metered usage and what it charged: the answer then carries cost.reconcile with its lines, charged, totals and complete. Pass list: \"works\" for the works list (id, phase and whether the work is done) a consumer binds as the boxd.works.list snapshot. For the fleet's counts, cost and per-work next calls, a person runs /boxd and an agent uses boxd_job or boxd_events_list."
 
 /** The status handler. */
 export function statusHandler(deps: StatusDeps): MethodHandler {
@@ -238,6 +364,9 @@ export function statusHandler(deps: StatusDeps): MethodHandler {
         const includes = Array.isArray(input.include) ? input.include : []
         const wantsCost = includes.includes("cost")
         const wantsLabels = input.by !== undefined || input.where !== undefined
+        // view and limit ask for the fleet's works, a shape of the plugin's own; a status call that names neither by,
+        // where, include nor view answers the contract's plugin status at the end.
+        const wantsWorks = input.view !== undefined || input.limit !== undefined
         const fleet = await deps.fleet(input).then(
           (value) => ({ value }) as const,
           (error: unknown) => ({ error }) as const,
@@ -260,6 +389,10 @@ export function statusHandler(deps: StatusDeps): MethodHandler {
             perHour: groups.perHour,
             groups: groups.groups,
           }
+        }
+        if (wantsWorks) {
+          if ("error" in fleet) throw fleet.error
+          return worksAnswer(fleet.value)
         }
         const problems = [...deps.problems()]
         if ("error" in fleet) problems.push(`the boxd CLI could not answer its machine listing: ${fleet.error instanceof Error ? fleet.error.message.split("\n", 1)[0] : String(fleet.error)}`)

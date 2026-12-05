@@ -73,8 +73,10 @@ so an adopted orphan is selected only when it is idle or absent and waits on no 
 
 The rule for removing an adopted orphan is two calls, in order: `boxd_harvest({ select: "adopted-idle" })` saves every
 adopted orphan that is idle or absent and waits on no person, then `boxd_drop({ select: "adopted-idle" })` removes each
-that passes drop's whole guard. A busy or waiting adopted orphan is never selected. One that fails the guard stays with
-its refusal and next step in the drop answer, and the fleet status lists it in `attention`.
+that passes drop's whole guard. A busy or waiting adopted orphan is never selected. A work whose machine matches a
+`keep` selector is left out, even after adoption: `keep` names machines owned elsewhere, so the fleet status gives it no
+`adopted` attention line. One that fails the guard stays with its refusal and next step in the drop answer, and the
+fleet status lists it in `attention`.
 
 ## What is cached
 

@@ -15,6 +15,7 @@ import { checkDrop, dropWork } from "./drop.js"
 import { checkExec, execWork } from "./exec.js"
 import { checkHarvest, harvestWork } from "./harvest.js"
 import { recordPhase } from "./model.js"
+import { keptBy } from "./orphans.js"
 import { checkRead, readWork } from "./read.js"
 import { listCall, runList } from "./list.js"
 import { assertWorkIdInput, listItems, opOf, stopped, type WorkContext, type Services } from "./sessions-common.js"
@@ -144,6 +145,8 @@ interface Facts {
   readonly outcome: RunOutcome | null
   readonly saved: SavedState
   readonly needsInput: boolean
+  /** Whether a `keep` selector names this work's machine: the adopted-idle rule leaves such a work alone. */
+  readonly kept: boolean
 }
 
 /**
@@ -172,6 +175,7 @@ async function factsOf(services: Services, op: OpContext): Promise<Facts[]> {
       saved: services.ledger.saved(record),
       // A session the describe found waiting on a person keeps that answer until a later read says otherwise.
       needsInput: watched ? Boolean(watched.needsInput) : Boolean(record.adopted?.needsInput),
+      kept: row !== undefined && keptBy(row.labels, services.options.keep),
     }
   })
 }
@@ -218,9 +222,10 @@ function idleBeforePrompt(record: WorkRecord, watched: WorkSnapshot | undefined)
   return !Number.isNaN(idle) && !Number.isNaN(prompt) && prompt > idle
 }
 
-/** An adopted orphan whose sessions are idle, or with no session, and that waits on no person. */
+/** An adopted orphan whose sessions are idle, or with no session, that waits on no person, and that no `keep` selector names. */
 const adoptedIdle = (facts: Facts) =>
   facts.record.adopted?.from === "orphan" &&
+  !facts.kept &&
   (facts.phase === "idle" || facts.phase === "ready" || facts.phase === "asleep") &&
   !facts.needsInput
 

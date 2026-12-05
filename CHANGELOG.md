@@ -1,13 +1,46 @@
 # Changelog
 
+## Unreleased
+
+- `boxd_status` takes `view` (`attention`, `all` or `counts`) and `limit` (1 to 300). `view: "all"` answers every open
+  work with its labels, region, phase, outcome, saved state, done report, lastActivityAt and machine, and
+  `view: "attention"` the works that need a decision with each why and next call, folding more than three that share a
+  reason and a code into one `groups` line with its count, work ids and next call; `attention` answers at most `limit`
+  works and says how many more there are in `more`. Without `view` or `limit` the call answers the plugin status as
+  before.
+- `boxd_drop` closes a work whose machine is gone when boxd has not enabled a region: the gone check asks only the
+  regions the organisation has enabled, treats a not-enabled answer as no machine there, and also treats a machine
+  recorded in such a region as gone (boxd-plugin#196).
+- `boxd_harvest` and `boxd_drop` with `select: "adopted-idle"` leave out an adopted work whose machine matches a
+  selector in the `keep` option, and `boxd_status` gives it no `adopted` attention line. `keep` names machines owned
+  elsewhere, so only the rule leaves such a work alone; it stays a work in this ledger and is driven as before.
+
 ## 0.1.3 (2026-12-03)
 
+- `boxd_ensure` with only `{ workId, labels }` on an open work relabels it: it records the labels and sets `work.*` on
+  a machine of its own, and never wakes a hibernated or standby machine, checks the budget, resizes, runs setup, mints
+  secrets, renews the lease or waits. The answer carries the work's current phase and `relabelled: true`, so an operator
+  can label the factory's existing works without waking every one.
+- `boxd_golden` never builds in a region boxd says the organisation has not enabled. A warm rebuild, a single
+  repository's warm image and a version image leave such a region out, and the answer's `skipped` names it once with
+  `REGION_DISABLED` instead of reporting each repository there as a failure. A region named in `region` still answers
+  `REGION_DISABLED`.
+- `boxd_ensure({ select: "registry" })` restores each `untracked/` set at its own path, and the registry copy no longer
+  nests a set inside another `untracked/`. The next sweep after an upgrade rewrites a copy that v0.1.0 to v0.1.2 made.
+- A nightly warm rebuild keeps at most `WARM_BUILD_CONCURRENCY` builders running in each region, including after the
+  call's bound: a build a call leaves running keeps its slot, a repository that has not started is in `building` and
+  starts on a later call only when a slot is free, and a second call made while builds run starts no more than the free
+  slots (boxd-plugin#210).
+- `boxd_status` with `by` answers today's estimated machine cost for each label group in `todayCost`, in the cost
+  block's currency to two decimals, beside today's running machine-hours; a work closed today still adds its cost, so
+  the groups' figures add up to the ledger's own `hours.today` estimate.
 - **The works of a build before the rebuild are taken over in place.** `boxd_ensure({ select: "orphans" })` adopts a
   machine the old build started with its running OpenCode server and its root session, so the same conversation
   continues, and fences the old build off with a stub that answers `WORK_MOVED`. The guest helper gains the `legacy`
   change action. See [docs/guides/upgrading.md](docs/guides/upgrading.md).
-- `boxd_ensure({ select: "registry" })` restores each `untracked/` set at its own path, and the registry copy no longer
-  nests a set inside another `untracked/`. The next sweep after an upgrade rewrites a copy that v0.1.0 to v0.1.2 made.
+- `boxd_status` with `include: ["cost"]` and `day` now answers `cost.reconcile.charged`, what boxd actually charged the
+  organisation for that day from its billing activity (`usage_charge` entries only), and `totals.chargedDifference`,
+  `metered - charged`; both are `null` without an owner's or admin's sign-in.
 
 ## 0.1.2 (2026-12-01)
 

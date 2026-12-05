@@ -9,6 +9,10 @@
  *   machine lock before anything changes. Asleep: woken (after the budget check). Another size: resized only when the
  *   session is idle (`SESSION_BUSY`). Then `setup`, an upgrade in place when the
  *   guest's OpenCode differs and the session is idle, and the wait.
+ * - **Relabel:** an item that carries only `workId` and `labels` on an open work changes the record's labels and its
+ *   machine's `work.*` labels, under the work's and the machine's locks, and nothing else: no wake, budget check,
+ *   resize, setup, secret, lease or wait. A record this ledger has closed is `NOT_OURS`; an id it has never seen is
+ *   still a new work.
  * - **No machine id yet:** one all-region listing taken in this call. **A work's machine is only ever made in one
  *   region:** the region the listing shows `oc-<id>` in, else the region the record holds (a create that may have
  *   landed, `pendingCreate`), else a new pick that is claimed in the record under the work's lock before anything is
@@ -87,9 +91,10 @@ import type { FleetServices } from "../services.js"
 import type { CallContext } from "../call.js"
 import { imageName, STILL_BUILDING, type Golden } from "./golden.js"
 import { runList, runOne, type ItemContext } from "./list.js"
+import { phaseOf } from "./model.js"
 import { beforeRebuild, classReason, classifyMachines, type Classified } from "./orphans.js"
 import { mintWorkSecrets } from "./secrets.js"
-import { omit, pause, setupInputOf } from "./sessions-common.js"
+import { omit, openRecord, pause, setupInputOf } from "./sessions-common.js"
 import { inUseOf, limitAtCreate, pickRegion, regionsText, type InFlight, type InUse } from "./regions.js"
 import { warmImageName } from "./warm.js"
 
@@ -171,6 +176,8 @@ export interface EnsureItem {
   readonly wait: Wait
   readonly repair: boolean
   readonly adopt: boolean
+  /** True when the item carried only a workId and labels: an open work is relabelled, nothing else. */
+  readonly relabel: boolean
 }
 
 const invalid = (field: string, message: string) => boxdError("NAME_INVALID", message, { field })
@@ -237,6 +244,9 @@ export async function parseItem(raw: unknown, services: FleetServices, defaultWa
     env = [...new Set(raw.env as string[])].sort()
   }
   const labels = raw.labels === undefined ? undefined : assertWorkLabels(raw.labels, field("labels"))
+  // Only workId and labels: an existing work is relabelled without a wake, setup or wait. Any other key keeps the full
+  // path, and a work the ledger has never seen is still made with its labels.
+  const relabel = labels !== undefined && Object.keys(raw).every((key) => key === "workId" || key === "labels")
   return {
     workId,
     ...(machine ? { machine } : {}),
@@ -252,6 +262,7 @@ export async function parseItem(raw: unknown, services: FleetServices, defaultWa
     wait,
     repair,
     adopt: raw.adopt === true,
+    relabel,
   }
 }
 
@@ -1099,6 +1110,65 @@ async function known(machines: Machines, record: WorkRecord & { readonly region:
   return { target: checked.target, record: current, created: false, adopted: false, woke: checked.woke, machineLabels: checked.labels }
 }
 
+/** The phase of an open record whose own machine this call read, without a guest read. */
+function phaseWith(record: WorkRecord, owned: Owned): Phase {
+  const listing: Listing = {
+    takenAt: owned.target.checkedAt,
+    fresh: false,
+    machines: [
+      {
+        name: owned.target.name,
+        region: owned.target.region,
+        id: owned.target.machineId,
+        status: owned.status,
+        size: record.size,
+        labels: owned.labels,
+        sharing: "private",
+        isolated: null,
+      },
+    ],
+  }
+  return phaseOf(record, listing, undefined)
+}
+
+/**
+ * An ensure that only relabels an open work: the record's labels, and on a machine of its own its `work.*` labels.
+ * Nothing else runs: no wake, budget check, resize, setup, secret or lease, and no wait. The machine is read by id
+ * under its lock, so a machine of another id is still `NOT_OURS`, and its state gives the answer's phase.
+ */
+async function relabel(machines: Machines, workId: string, labels: WorkLabels, op: OpContext): Promise<EnsureResult> {
+  const { boxd, runner } = machines.services
+  const current = await patch(machines, workId, op, (now) => {
+    const record = openRecord(now, workId)
+    return { ...record, labels, touchedAt: new Date(machines.now()).toISOString() }
+  })
+  let phase: Phase = current.machineId === null && current.pendingCreate !== undefined ? "creating" : phaseOf(current, undefined, undefined)
+  if (current.slot !== true && current.region !== null && current.machineId !== null) {
+    const region = current.region
+    const id = current.machineId
+    phase = await runner.withMachineLock({ id }, op, async () => {
+      const owned = await boxd.checkOwned(region, current.machine, id, op)
+      const changes = workLabelChanges(owned.labels, labels)
+      if (Object.keys(changes).length > 0) await boxd.setLabels(owned.target, changes, op)
+      return phaseWith(current, owned)
+    })
+  }
+  return {
+    state: phase,
+    workId,
+    machine: current.machine,
+    region: current.region ?? REGIONS[0],
+    machineId: current.machineId,
+    size: current.size,
+    image: current.image.name,
+    guestVersion: current.image.opencode,
+    warm: current.warm === true,
+    created: false,
+    relabelled: true,
+    next: `boxd_job({ workId: "${workId}" }) reads it`,
+  }
+}
+
 /** The input's settings, recorded: the default model, the git identity, the declared variables, the repository, the folder and the title. */
 function withInput(machines: Machines, record: WorkRecord, item: EnsureItem, notify: string | undefined): WorkRecord {
   return {
@@ -1136,8 +1206,12 @@ export async function ensureOne(machines: Machines, item: EnsureItem, context: I
   // A reassign that stopped half-way (this id is its `to`, or its `from`) is finished first (§3.10).
   if (record?.state === "open" && finishRename) record = await finishRename(record, op)
   const open = record?.state === "open" ? record : undefined
-  const notify = call.via === "model" ? await rootSession(machines, call.sessionID) : undefined
   if (open && open.region === null) throw boxdError("MACHINE_GONE", `${open.machine} was found in no region.`)
+  // An item with only a workId and labels is a relabel of an open work, never a create or a wake. A record this ledger
+  // holds but has closed is the existing not-found answer; an id it has never seen still becomes a new labelled work.
+  if (item.relabel && record !== undefined && open === undefined) openRecord(record, item.workId)
+  if (open && item.relabel && item.labels !== undefined) return relabel(machines, item.workId, item.labels, op)
+  const notify = call.via === "model" ? await rootSession(machines, call.sessionID) : undefined
   if (open) {
     if (item.machine !== undefined) {
       const wanted = sharedMachineName(item.machine)
@@ -1863,7 +1937,7 @@ export async function runEnsure(machines: Machines, input: Record<string, unknow
       signal: call.signal,
       ...settings,
       workId: (item) => item.workId,
-      success: (result) => result.state === "ready" || (items.find((item) => item.workId === result.workId)?.wait !== "ready" && result.state === "starting"),
+      success: (result) => ("relabelled" in result && result.relabelled === true) || result.state === "ready" || (items.find((item) => item.workId === result.workId)?.wait !== "ready" && result.state === "starting"),
       pendingStates: ["creating", "starting"],
       // The same items again, each as it was given, so a retried item keeps its repo, model and size.
       again: (ids) => `boxd_ensure({ works: [${ids.map((id) => itemText(works[items.findIndex((item) => item.workId === id)])).join(", ")}] })`,

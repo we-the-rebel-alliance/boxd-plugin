@@ -32,7 +32,8 @@ cache with more CPU. Read a method's description before its first call.
    starts or clears: pass `since` for a first read, then the previous page's `cursor`. Each event names its change in
    one label: `change:started`, `change:waiting`, `change:finished`, `change:failed` or `change:idle`. Wait on the
    `rpc.boxd.changed` bus event and read from the cursor in state; do not poll `status` or `job` for a work's state.
-   `tools.boxd.status({ list: "works" })` lists the works and which are done.
+   `tools.boxd.status({ view: "all", limit: 300 })` lists every open work with its labels, region, phase and whether
+   it is done, and `more` counts what the limit left out.
 4. `tools.boxd.harvest({ workId })` brings the transcript and git back here; `files` brings outputs back, and
    `localDirectory` names another folder to import into. `saved` then reads `fresh`.
 5. `tools.boxd.sleep({ workId })` hibernates; `tools.boxd.drop({ workId })` destroys a finished, saved work;
@@ -42,7 +43,8 @@ Also: `tools.boxd.read({ workId, path })` reads one file, or `log: "server"`, wi
 runs one command with a timeout; `tools.boxd.reassign({ from, to })` moves an unstarted work's machine to a new id;
 `tools.boxd.golden` builds golden images (`ensure` builds a missing one by itself), and with `{ repo }`, a repository
 listed in the `warm` option, it builds that repository's warm image from its version's image; the nightly automation
-rebuilds every warm image with `golden({ warm: "all", rebuild: true })`, so do not rebuild them by hand;
+rebuilds every warm image with `golden({ warm: "all", rebuild: true })`, so do not rebuild them by hand, and a region
+boxd says the organisation has not enabled is named in `skipped`, never in `failures`;
 `tools.boxd.probe` says whose ledger this is. `saved` says whether this machine holds the work: `fresh`, `stale` or
 `none`.
 
@@ -52,7 +54,7 @@ A work carries four labels for the fleet. `product` is the product it serves; `r
 
 `tools.boxd.ensure({ workId, labels: { product: "checkout", role: "lane", feature: "boxd-plugin/59", task: "boxd-plugin/130" } })`
 
-A later ensure that passes `labels` replaces them; one that omits the field keeps the recorded ones. A work on its own machine also carries them as boxd labels `work.product`, `work.role`, `work.feature` and `work.task`; a slot on a shared machine records them in the ledger only. A rebuild through `resume` keeps them on the new machine. `job` and the status works list return them.
+A later ensure that passes `labels` replaces them; one that omits the field keeps the recorded ones. An ensure whose item carries only `workId` and `labels` relabels an open work without waking it: it records the labels and sets `work.*` on a machine of its own, and its answer carries the work's current phase and `relabelled: true`. Use it to label works that were started, or adopted, without labels. A work on its own machine also carries them as boxd labels `work.product`, `work.role`, `work.feature` and `work.task`; a slot on a shared machine records them in the ledger only. A rebuild through `resume` keeps them on the new machine. `job` and the status works list return them: `tools.boxd.status({ view: "all", limit: 300 })` answers every open work with its `labels`, so a consumer builds a claim from the `task` label, and `more` counts what the limit left out.
 
 ## Many works at once
 
@@ -96,8 +98,10 @@ clone, upgrade or resize. A busy orphan, or one waiting on a person, is adopted 
 woken for the read and left running. An orphan whose `describe` fails is skipped with its error. An adopted orphan is
 then removed by rule: `tools.boxd.harvest({ select: "adopted-idle" })` saves every adopted orphan whose sessions are
 idle or absent and that waits on no person, then `tools.boxd.drop({ select: "adopted-idle" })` removes each that
-passes drop's whole guard. A busy or waiting adopted orphan is never selected. One that fails the guard stays, with its
-refusal and the next step in the drop answer, and the fleet status lists it in attention. The `keep` option takes
+passes drop's whole guard. A busy or waiting adopted orphan is never selected. A work whose machine matches a `keep`
+selector is left out, even after this ledger adopted it: `keep` names machines owned elsewhere, so the fleet status
+gives it no `adopted` attention line. One that fails the guard stays, with its refusal and the next step in the drop
+answer, and the fleet status lists it in attention. The `keep` option takes
 label selectors (`key=value`, or a bare key) for machines owned elsewhere, so they are never listed as orphans of this
 ledger.
 
@@ -124,9 +128,9 @@ event also says `product:<value>` and the rest; an automation can then sum a pro
 without reading status on a timer.
 
 `tools.boxd.status({ by: "product" })` groups the open works by product, role, feature or task: `groups` has each
-value's awake, busy, asleep and open count, its cost per hour and today's running machine-hours. Add `where` to count
-only works that carry labels, for example `{ by: "product", where: { role: "lane" } }`; works without the label are
-`unlabelled`.
+value's awake, busy, asleep and open count, its cost per hour, today's running machine-hours and today's estimated
+machine cost in `todayCost`. A work closed today still adds its cost. Add `where` to count only works that carry
+labels, for example `{ by: "product", where: { role: "lane" } }`; works without the label are `unlabelled`.
 
 A `budget` may cap today's machine cost (`daily`) and today's running hours for this ledger's works (`machineHours`).
 `budget.labels` adds caps for the works that carry one label, such as `{ match: "product=alpha", machines: 6 }`, with

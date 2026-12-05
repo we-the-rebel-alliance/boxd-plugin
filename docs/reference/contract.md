@@ -40,7 +40,7 @@ package is not published to npm.
 |---|---|---|
 | The plugin standard and its runtime | [`plugin-contract`](https://github.com/we-the-rebel-alliance/plugin-contract) | 0.1.1, tag `v0.1.1` (commit `a6d5e94509995a05c24724564a5beebfc176fad0`) in `package-lock.json` |
 | OpenCode's public plugin API | OpenCode | `@opencode/client`, `@opencode/plugin` and `@opencode/sdk` 2.4.1 in `devDependencies`; the host range is `>=2.4.1 <2.5.0` |
-| The boxd CLI | the signed-in laptop `boxd` on the host's `PATH` | the operator installs it; the port is written to 0.3.8, and this repository does not pin the binary |
+| The boxd CLI | the signed-in laptop `boxd` on the host's `PATH` | the operator installs it; the port is written to 0.3.10, and this repository does not pin the binary |
 
 The plugin has no runtime dependency. `npm ci --ignore-scripts` installs development tooling only.
 

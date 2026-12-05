@@ -116,8 +116,8 @@ describe("the /boxd report", () => {
               by: "product",
               perHour: 0.04,
               groups: [
-                { label: "alpha", awake: 1, busy: 0, asleep: 1, open: 2, perHour: 0.04, hours: 0.5 },
-                { label: "unlabelled", awake: 0, busy: 0, asleep: 1, open: 1, perHour: 0.0016, hours: 0 },
+                { label: "alpha", awake: 1, busy: 0, asleep: 1, open: 2, perHour: 0.04, hours: 0.5, todayCost: 0.4 },
+                { label: "unlabelled", awake: 0, busy: 0, asleep: 1, open: 1, perHour: 0.0016, hours: 0, todayCost: 0 },
               ],
             },
           }),

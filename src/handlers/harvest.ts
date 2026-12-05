@@ -8,7 +8,7 @@ import { HARVEST_INPUT } from "./schemas.js"
 const SPEC = { id: "boxd_harvest", list: true, selects: ["unsaved-finished", "adopted-idle"] } as const
 
 const DESCRIPTION =
-  'Bring the work\'s transcript and files back here: export the session tree on the guest, copy and verify each file, replace this machine\'s copy of each session, and store git\'s patch and untracked files. The last good copy is never overwritten before the new one is verified. Needs an idle session unless partial is true. select: "unsaved-finished" harvests every finished work that is not saved. select: "adopted-idle" harvests every orphan this ledger adopted whose sessions are idle or absent and that waits on no person: run it before boxd_drop with the same select.'
+  'Bring the work\'s transcript and files back here: export the session tree on the guest, copy and verify each file, replace this machine\'s copy of each session, and store git\'s patch and untracked files. The last good copy is never overwritten before the new one is verified. Needs an idle session unless partial is true. select: "unsaved-finished" harvests every finished work that is not saved. select: "adopted-idle" harvests every orphan this ledger adopted whose sessions are idle or absent, that waits on no person, and that no keep selector names: run it before boxd_drop with the same select.'
 
 export function harvestHandler(runs: ToolRuns, selectors: Selectors): MethodHandler {
   return method(DESCRIPTION, HARVEST_INPUT, { type: "object", additionalProperties: true }, (input, call) =>

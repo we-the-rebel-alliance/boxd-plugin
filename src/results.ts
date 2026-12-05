@@ -160,8 +160,8 @@ export interface ReconcileLine {
 }
 
 /**
- * A past day's machine cost by product, reconciled with boxd's metered usage: one line per product, a line for the
- * organisation's machines no work of this ledger held, and their sums.
+ * A past day's machine cost by product, reconciled with boxd's metered usage and billing activity: one line per
+ * product, a line for the organisation's machines no work of this ledger held, and their sums.
  */
 export interface ReconcileBlock {
   readonly day: string
@@ -169,14 +169,19 @@ export interface ReconcileBlock {
   readonly currency: string
   /** boxd has marked the day complete; false while its metering still lags, or when it could not be read. */
   readonly complete: boolean
-  /** boxd's reason the metered figures are null. */
+  /** boxd's reason a metered or charged figure is null. */
   readonly unavailable?: string
+  /** What boxd charged the organisation for the day, from its `usage_charge` entries; null without a sign-in. */
+  readonly charged: number | null
   readonly lines: readonly ReconcileLine[]
   readonly totals: {
     readonly estimate: number
     /** boxd's day total, which the lines' metered figures sum to. */
     readonly metered: number | null
+    /** `estimate - metered`. */
     readonly difference: number | null
+    /** `metered - charged`; null when either figure is null. */
+    readonly chargedDifference: number | null
   }
 }
 
@@ -237,7 +242,7 @@ export interface CostBlock {
   }
   /** Machine-seconds and their estimate from the ledger alone: this ledger, today, and since the oldest open work. */
   readonly hours: CostHours
-  /** With `include: ["cost"]` and `day`: that past day's cost by product, against boxd's metered usage. */
+  /** With `include: ["cost"]` and `day`: that past day's cost by product, against boxd's metered usage and billing activity. */
   readonly reconcile?: ReconcileBlock
   /** With `include: ["cost"]`, at most `limit`. */
   readonly works?: ReadonlyArray<{ readonly workId: string; readonly machine: number | null; readonly model: number | null; readonly perHour: number }>
@@ -382,6 +387,8 @@ export interface LabelGroup {
   readonly perHour: number
   /** Today's running machine-hours from the ledger's counters, to two decimals. */
   readonly hours: number
+  /** Today's estimated machine cost from the ledger's counters, to two decimals; works closed today count. */
+  readonly todayCost: number
 }
 
 /** The fleet grouped by one work label. The groups' `perHour` adds up to `perHour`. */
@@ -481,7 +488,8 @@ export type ReadResult =
 // ── Changes ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export interface EnsureResult extends WorkFields, Next {
-  readonly state: "ready" | "starting" | "creating"
+  /** The work's phase: `ready`, `starting` or `creating` after a converge; its current phase after a relabel. */
+  readonly state: Phase
   readonly region: Region
   readonly machineId: MachineId | null
   readonly size: Size
@@ -496,6 +504,8 @@ export interface EnsureResult extends WorkFields, Next {
   readonly adopted?: boolean
   readonly upgraded?: boolean
   readonly rebooted?: boolean
+  /** True when the item carried only a workId and labels: the labels changed, and nothing was woken, set up or waited for. */
+  readonly relabelled?: true
 }
 
 export interface SubmitResult extends Next {
@@ -556,14 +566,26 @@ export interface GoldenFailure extends Refusal {
   readonly repo: string
 }
 
+/** An allowed region a golden call left out because boxd says the organisation has not enabled it. */
+export interface GoldenSkip {
+  readonly region: Region
+  readonly error: "REGION_DISABLED"
+}
+
 export interface GoldenResult {
   readonly state: "built" | "present" | "pruned" | "partial" | "failed" | "building"
   readonly images: readonly GoldenImage[]
   readonly removed?: readonly GoldenImage[]
   /** A warm rebuild's failed repositories and regions; one failure does not stop the others. */
   readonly failures?: readonly GoldenFailure[]
-  /** Warm images still building when the call's bound came; they go on, and the next call joins them. */
+  /**
+   * Warm images still building when the call's bound came, or not started because their region already had
+   * `WARM_BUILD_CONCURRENCY` builds in flight; the next call joins the running builds and starts the waiting ones when a
+   * slot is free.
+   */
   readonly building?: readonly GoldenImage[]
+  /** Allowed regions left out because boxd says the organisation has not enabled them, once each. */
+  readonly skipped?: readonly GoldenSkip[]
   readonly warning?: WarningCode
   readonly next?: string
 }
