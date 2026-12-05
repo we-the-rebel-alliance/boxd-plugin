@@ -37,5 +37,7 @@ repository, which is a repository setting.
 
 ## Release
 
-`.github/workflows/release.yml` runs on a `v*` tag. It checks that the tag names the version in `package.json`, runs the
-gate, packs the release files and creates the GitHub release. [Release](release.md) has the steps.
+`.github/workflows/release.yml` calls the organisation's `reusable-plugin-release.yml` on a `v*` tag. It checks that the
+tag is on the default branch and names the version in `package.json`, writes the conformance report from the committed
+`dist/`, packs the release files and publishes the non-draft GitHub Release. It does not run the gate or rebuild `dist/`;
+`ci` on `master` already proved the committed bundle. [Release](release.md) has the steps.

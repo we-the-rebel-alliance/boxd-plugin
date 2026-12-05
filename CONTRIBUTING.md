@@ -25,5 +25,6 @@ You need Node 24 and Bun, which the tests use.
 Releases are tags, not npm packages. A release is prepared in one pull request,
 `chore(release): prepare vX.Y.Z`: the version in `package.json` and `package-lock.json`, the `CHANGELOG.md` section, and
 `npx plugin-kit docs` if the manifest changed. The owner pushes the tag after `master`'s CI passed; the release workflow
-checks the tag, bundles, and creates the GitHub release with the packed tarball, the conformance report and `SHA256SUMS`.
-The release tag is `vX.Y.Z`; a consumer installs from the tag as the README shows.
+checks that the tag is on `master` and names the version in `package.json`, then publishes the GitHub release from the
+committed `dist/`, with the packed tarball, the conformance report and `SHA256SUMS`. It does not run the gate or rebuild
+`dist/`. The release tag is `vX.Y.Z`; a consumer installs from the tag as the README shows.

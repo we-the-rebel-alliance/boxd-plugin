@@ -88,9 +88,10 @@ and `.venv/bin/mkdocs build --strict`. [CONTRIBUTING.md](CONTRIBUTING.md) has th
 
 A release is prepared in one pull request, `chore(release): prepare vX.Y.Z`, with the version and the changelog section.
 Once it is merged and CI passed, the owner runs `npx plugin-kit release <version>` and pushes the tag. The Release
-workflow checks the tag, runs the gate and publishes a GitHub release with the packed tarball, the conformance report and
-`SHA256SUMS`. A host installs it as `github:we-the-rebel-alliance/boxd-plugin#v<version>`. The steps are in
-[Release](docs/development/release.md).
+workflow checks that the tag is on `master` and names the version in `package.json`, then publishes the non-draft GitHub
+release from the committed `dist/`, with the packed tarball, the conformance report and `SHA256SUMS`. It does not run the
+gate or rebuild `dist/`; `ci` on `master` already proved the committed bundle. A host installs it as
+`github:we-the-rebel-alliance/boxd-plugin#v<version>`. The steps are in [Release](docs/development/release.md).
 
 ## Licence
 
