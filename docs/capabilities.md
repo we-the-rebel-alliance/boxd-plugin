@@ -216,5 +216,6 @@ ledger:
 
 Each orphan carries its region, status, why and whether the plugin may act on it. The why is one of "no ledger label",
 "this ledger's label with no record" or "legacy labels only". Only a session machine is actionable; any other orphan
-has the next step "label it, or add a selector to keep". Counts by class sit beside the list, which is capped with
-`more`.
+has the next step "label it, or add a selector to keep". A shared machine, `oc-shared-<name>` or one carrying
+`shared=`, is never actionable either: it holds a slot per work, so it is never one work to adopt, and its next step is
+"leave it: a shared machine holds a slot per work". Counts by class sit beside the list, which is capped with `more`.

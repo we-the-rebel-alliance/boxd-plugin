@@ -7,14 +7,16 @@
  * the list and the call that acts on it.
  */
 import type { WorkRecord } from "../ledger/types.js"
-import { BUILDER_LABELS, LEDGER_LABEL, REGISTRY_LABELS, REGISTRY_PREFIX, WORK_LABELS, type MachineRow, type Region } from "../ports.js"
+import { sharedAliasOf } from "../names.js"
+import { BUILDER_LABELS, LEDGER_LABEL, REGISTRY_LABELS, REGISTRY_PREFIX, SHARED_LABEL, WORK_LABELS, type MachineRow, type Region } from "../ports.js"
 import type { MachineClass, MachineSummary, OrphanMachine, OrphanReason } from "../results.js"
 
 /** A work id as a machine name carries it: `oc-<id>`. */
 export const WORK_ID = /^[a-z][a-z0-9-]{0,24}$/
 
-/** The work id a machine name names, when it is `oc-<id>`. */
+/** The work id a machine name names, when it is `oc-<id>`; a shared machine `oc-shared-<name>` names no work. */
 export function workIdOf(name: string): string | undefined {
+  if (sharedAliasOf(name) !== undefined) return undefined
   const id = name.startsWith("oc-") ? name.slice(3) : undefined
   return id !== undefined && WORK_ID.test(id) ? id : undefined
 }
@@ -40,6 +42,8 @@ export interface Classified {
   readonly actionable: boolean
   /** The work id its name names, when the name is `oc-<id>`. */
   readonly workId?: string
+  /** An orphan that is a shared machine: its works each hold a slot, so it is never one work. */
+  readonly shared?: true
 }
 
 /** The labels of a machine the build before the rebuild started: a session with another owner, and no ledger. */
@@ -49,6 +53,12 @@ export function beforeRebuild(labels: Readonly<Record<string, string>>): boolean
 
 /** The one call that adopts an actionable orphan. */
 const adopts = (workId: string) => `boxd_ensure({ workId: ${JSON.stringify(workId)} }) adopts it`
+
+/** The one next step an orphan's listing gives: the call that adopts it, or how to leave it alone. */
+export function orphanNext(item: Classified): string {
+  if (!item.actionable) return item.shared === true ? "leave it: a shared machine holds a slot per work" : "label it, or add a selector to keep"
+  return beforeRebuild(item.row.labels) ? 'boxd_ensure({ select: "orphans" }) adopts it' : item.workId ? adopts(item.workId) : "Remove it with the boxd CLI"
+}
 
 /**
  * Every machine's class, in listing order, within the optional region. A record, a builder, another ledger's label and
@@ -76,10 +86,12 @@ export function classifyMachines(machines: readonly MachineRow[], records: reado
                 : "orphan"
       if (machineClass !== "orphan") return { row: machine, machineClass, actionable: false }
       const why: OrphanReason = labels[LEDGER_LABEL] === undefined ? (legacy ? "legacy-labels" : "no-ledger") : "no-record"
-      // A session machine is the plugin's to act on; any other orphan is someone else's, whatever its name.
-      const actionable = labels.role === WORK_LABELS.role || (machine.name.startsWith("oc-") && legacy)
+      // A session machine is the plugin's to act on; any other orphan is someone else's, whatever its name. A shared
+      // machine holds one slot per work, so it is never one work to adopt, whatever its labels or its sharing say.
+      const shared = labels[SHARED_LABEL] !== undefined || sharedAliasOf(machine.name) !== undefined
+      const actionable = !shared && (labels.role === WORK_LABELS.role || (machine.name.startsWith("oc-") && legacy))
       const workId = workIdOf(machine.name)
-      return { row: machine, machineClass, why, actionable, ...(workId ? { workId } : {}) }
+      return { row: machine, machineClass, why, actionable, ...(shared ? { shared: true as const } : {}), ...(workId ? { workId } : {}) }
     })
 }
 
@@ -90,9 +102,7 @@ export function machineSummary(classified: readonly Classified[], limit: number)
   for (const item of classified) {
     counts[item.machineClass] += 1
     if (item.machineClass !== "orphan") continue
-    // A machine the build before the rebuild started is taken over by the orphan select, which keeps its session.
-    const next = !item.actionable ? "label it, or add a selector to keep" : beforeRebuild(item.row.labels) ? 'boxd_ensure({ select: "orphans" }) adopts it' : item.workId ? adopts(item.workId) : "Remove it with the boxd CLI"
-    found.push({ machine: item.row.name, region: item.row.region, status: item.row.status, why: item.why ?? "no-ledger", actionable: item.actionable, next })
+    found.push({ machine: item.row.name, region: item.row.region, status: item.row.status, why: item.why ?? "no-ledger", actionable: item.actionable, next: orphanNext(item) })
   }
   found.sort((left, right) => Number(right.actionable) - Number(left.actionable) || left.machine.localeCompare(right.machine) || left.region.localeCompare(right.region))
   return { counts, orphans: found.slice(0, limit), more: Math.max(0, found.length - limit) }
@@ -112,6 +122,6 @@ export function classReason(item: Classified): string {
     case "golden":
       return "it is a golden builder"
     case "orphan":
-      return item.actionable ? "an actionable orphan" : "it is not a session machine"
+      return item.actionable ? "an actionable orphan" : item.shared === true ? "it is a shared machine, which holds a slot per work" : "it is not a session machine"
   }
 }

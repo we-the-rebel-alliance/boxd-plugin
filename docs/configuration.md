@@ -91,7 +91,9 @@ of:
 
 `/boxd` lists each orphan with its region, status and why: no `ledger` label, this ledger's label with no record, or
 the plugin's legacy labels only. Only a session machine is actionable. Any other orphan is left alone, with the next
-step "label it, or add a selector to keep". Counts by class sit beside the list, and the list is capped with `more`.
+step "label it, or add a selector to keep". A shared machine, `oc-shared-<name>` or one carrying `shared=`, is never
+actionable: each of its works holds a slot, so it is never one work, and its next step says to leave it. Counts by
+class sit beside the list, and the list is capped with `more`.
 
 `keep` is how you declare the machines you own elsewhere, such as a lead's or a runner's. Each entry is a boxd label
 selector: `key=value` matches that value, and a bare key matches the label's presence. For example,
