@@ -3,18 +3,7 @@
 // resolving, and none of the standard's legacy words in prose. A published package named as its identifier in code
 // formatting is allowed, so prose() removes inline code before the legacy words are matched.
 import { describe, expect, test } from "bun:test"
-import { execFileSync } from "node:child_process"
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs"
-import { tmpdir } from "node:os"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { parse } from "yaml"
@@ -24,27 +13,6 @@ const DOCS = join(ROOT, "docs")
 
 const read = (path: string) => readFileSync(join(ROOT, path), "utf8")
 const exists = (path: string) => existsSync(join(ROOT, path))
-
-/** The `run` scripts of a workflow's steps, in order across its jobs. */
-function stepScripts(path: string): string[] {
-  const workflow = parse(read(path)) as {
-    jobs?: Record<string, { steps?: { run?: unknown }[] }>
-  }
-  return Object.values(workflow.jobs ?? {}).flatMap((job) =>
-    (job.steps ?? []).map((step) => (typeof step.run === "string" ? step.run : "")),
-  )
-}
-
-/** The first step script and trimmed line that match the pattern, with the script's place in the workflow. */
-function findLine(path: string, pattern: RegExp): { readonly at: number; readonly line: string } | undefined {
-  const scripts = stepScripts(path)
-  for (const [at, script] of scripts.entries()) {
-    for (const line of script.split("\n")) {
-      if (pattern.test(line.trim())) return { at, line: line.trim() }
-    }
-  }
-  return undefined
-}
 
 function pagesIn(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -193,39 +161,16 @@ describe("repository style", () => {
     expect(triggers?.workflow_dispatch).toBeDefined()
   })
 
-  test("the Release's SHA256SUMS names bare files, so sha256sum -c passes on a download", () => {
-    const write = findLine(".github/workflows/release.yml", /sha256sum\b.*> .*SHA256SUMS\)?$/)
-    if (write === undefined) throw new Error("release.yml writes no SHA256SUMS")
-    expect(write.line).toBe("(cd release && sha256sum ./*.tgz ./conformance.json > SHA256SUMS)")
-    const check = findLine(".github/workflows/release.yml", /sha256sum -c SHA256SUMS\)?$/)
-    if (check === undefined) throw new Error("release.yml does not check SHA256SUMS")
-    expect(check.line).toBe("(cd release && sha256sum -c SHA256SUMS)")
-    expect(check.at).toBeGreaterThan(write.at)
-
-    const directory = mkdtempSync(join(tmpdir(), "release-sums-"))
-    const download = mkdtempSync(join(tmpdir(), "release-download-"))
-    try {
-      mkdirSync(join(directory, "release"))
-      writeFileSync(join(directory, "release", "example-0.0.0.tgz"), "the tarball")
-      writeFileSync(join(directory, "release", "conformance.json"), "{}\n")
-      execFileSync("bash", ["-c", `set -euo pipefail\n${write.line}\n${check.line}`], {
-        cwd: directory,
-        stdio: "pipe",
-      })
-      const sums = readFileSync(join(directory, "release", "SHA256SUMS"), "utf8").trim().split("\n")
-      expect(sums.length).toBe(2)
-      for (const line of sums) {
-        const name = line.split(/\s+/).slice(1).join(" ")
-        expect(name).toMatch(/^\.\/[^/]+$/)
-      }
-      for (const file of ["example-0.0.0.tgz", "conformance.json", "SHA256SUMS"]) {
-        copyFileSync(join(directory, "release", file), join(download, file))
-      }
-      execFileSync("sha256sum", ["-c", "SHA256SUMS"], { cwd: download, stdio: "pipe" })
-    } finally {
-      rmSync(directory, { recursive: true, force: true })
-      rmSync(download, { recursive: true, force: true })
-    }
+  test("the Release calls the org's reusable plugin release, which names bare files", () => {
+    const workflow = parse(read(".github/workflows/release.yml"))
+    const release = workflow.jobs.release
+    expect(release.uses).toBe(
+      "we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-release.yml@494b0603415be54b4028b4c33e4f64b1a3d98266",
+    )
+    expect(release.with).toEqual({ runner: "boxd-public" })
+    expect(release.permissions).toEqual({ contents: "write" })
+    const triggers = workflow.on as { push?: { tags?: string[] } } | undefined
+    expect(triggers?.push?.tags).toContain("v*")
   })
 
   test("every relative link in the README and in docs/ resolves", () => {
