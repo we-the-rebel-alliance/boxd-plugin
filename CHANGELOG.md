@@ -1,35 +1,6 @@
 # Changelog
 
-## Unreleased
-
-- A ledger shared by two OpenCode processes (as in `docs/guides/switchover.md`) copies to its registry one process at a
-  time: `registry.sync` takes `registry.lock` and skips its tick when a live process holds it, reads `registry.json`
-  again under that lock so it continues from the other process's copy, and writes it back before it lets the lock go.
-  `boxd_ensure({ select: "registry" })` holds the same lock around its restore, so a sweep's copy never uploads a work
-  list made of the works a restore has written so far (boxd-plugin#247).
-- The registry machine `oc-reg-<ledgerId>` is no longer placed in a region the organisation has not enabled: the sweep
-  passes over the oldest work's region when its create was refused there or boxd says the region is not enabled, and
-  otherwise places the registry in the first enabled region the option `regions` allows. A create boxd refuses as
-  `REGION_DISABLED` is retried in the next enabled region in the same sweep, so one closed refused claim or one
-  disabled region no longer wedges the copy on every sweep (boxd-plugin#248).
-- A shared machine no work records is no longer treated as a single work: `oc-shared-<name>` names no work id, and an
-  unrecorded shared machine, by its `shared=` label or its name, is an orphan no rule may act on. `boxd_status` gives it
-  the next step "leave it: a shared machine holds a slot per work", and `boxd_ensure({ select: "orphans" })` leaves it
-  and every slot on it untouched instead of reading its slotless home and writing one bogus record (boxd-plugin#240).
-- `boxd_status` takes `view` (`attention`, `all` or `counts`) and `limit` (1 to 300). `view: "all"` answers every open
-  work with its labels, region, phase, outcome, saved state, done report, lastActivityAt and machine, and
-  `view: "attention"` the works that need a decision with each why and next call, folding more than three that share a
-  reason and a code into one `groups` line with its count, work ids and next call; `attention` answers at most `limit`
-  works and says how many more there are in `more`. Without `view` or `limit` the call answers the plugin status as
-  before.
-- `boxd_drop` closes a work whose machine is gone when boxd has not enabled a region: the gone check asks only the
-  regions the organisation has enabled, treats a not-enabled answer as no machine there, and also treats a machine
-  recorded in such a region as gone (boxd-plugin#196).
-- `boxd_harvest` and `boxd_drop` with `select: "adopted-idle"` leave out an adopted work whose machine matches a
-  selector in the `keep` option, and `boxd_status` gives it no `adopted` attention line. `keep` names machines owned
-  elsewhere, so only the rule leaves such a work alone; it stays a work in this ledger and is driven as before.
-
-## 0.1.3 (2026-12-03)
+## 0.1.3 (2026-12-06)
 
 - `boxd_ensure` with only `{ workId, labels }` on an open work relabels it: it records the labels and sets `work.*` on
   a machine of its own, and never wakes a hibernated or standby machine, checks the budget, resizes, runs setup, mints
@@ -55,6 +26,32 @@
 - `boxd_status` with `include: ["cost"]` and `day` now answers `cost.reconcile.charged`, what boxd actually charged the
   organisation for that day from its billing activity (`usage_charge` entries only), and `totals.chargedDifference`,
   `metered - charged`; both are `null` without an owner's or admin's sign-in.
+- `boxd_harvest` and `boxd_drop` with `select: "adopted-idle"` leave out an adopted work whose machine matches a
+  selector in the `keep` option, and `boxd_status` gives it no `adopted` attention line. `keep` names machines owned
+  elsewhere, so only the rule leaves such a work alone; it stays a work in this ledger and is driven as before.
+- `boxd_drop` closes a work whose machine is gone when boxd has not enabled a region: the gone check asks only the
+  regions the organisation has enabled, treats a not-enabled answer as no machine there, and also treats a machine
+  recorded in such a region as gone (boxd-plugin#196).
+- `boxd_status` takes `view` (`attention`, `all` or `counts`) and `limit` (1 to 300). `view: "all"` answers every open
+  work with its labels, region, phase, outcome, saved state, done report, lastActivityAt and machine, and
+  `view: "attention"` the works that need a decision with each why and next call, folding more than three that share a
+  reason and a code into one `groups` line with its count, work ids and next call; `attention` answers at most `limit`
+  works and says how many more there are in `more`. Without `view` or `limit` the call answers the plugin status as
+  before.
+- A shared machine no work records is no longer treated as a single work: `oc-shared-<name>` names no work id, and an
+  unrecorded shared machine, by its `shared=` label or its name, is an orphan no rule may act on. `boxd_status` gives it
+  the next step "leave it: a shared machine holds a slot per work", and `boxd_ensure({ select: "orphans" })` leaves it
+  and every slot on it untouched instead of reading its slotless home and writing one bogus record (boxd-plugin#240).
+- The registry machine `oc-reg-<ledgerId>` is no longer placed in a region the organisation has not enabled: the sweep
+  passes over the oldest work's region when its create was refused there or boxd says the region is not enabled, and
+  otherwise places the registry in the first enabled region the option `regions` allows. A create boxd refuses as
+  `REGION_DISABLED` is retried in the next enabled region in the same sweep, so one closed refused claim or one
+  disabled region no longer wedges the copy on every sweep (boxd-plugin#248).
+- A ledger shared by two OpenCode processes (as in `docs/guides/switchover.md`) copies to its registry one process at a
+  time: `registry.sync` takes `registry.lock` and skips its tick when a live process holds it, reads `registry.json`
+  again under that lock so it continues from the other process's copy, and writes it back before it lets the lock go.
+  `boxd_ensure({ select: "registry" })` holds the same lock around its restore, so a sweep's copy never uploads a work
+  list made of the works a restore has written so far (boxd-plugin#247).
 
 ## 0.1.2 (2026-12-01)
 
