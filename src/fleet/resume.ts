@@ -327,7 +327,7 @@ export async function resumeOne(machines: Machines, workId: string, context: Ite
         // A transcript moves only between matching versions: the guest is brought to this laptop's OpenCode first.
         if (hostVersion && ready.opencode && ready.opencode !== hostVersion) {
           roomFor(context, TIMEOUTS.upgrade, "starting", `there is not enough time left in this call to upgrade the guest's OpenCode (${TIMEOUTS.upgrade / 1000} s)`)
-          await guestStep(machines, target, input, op, () => guest.upgrade(target, { version: hostVersion }, op))
+          await guestStep(machines, target, input, op, () => guest.upgrade(target, { version: hostVersion, ...slotOf(current) }, op))
           ready = await waitReady(machines, context, target, current, { server: "starting", opencode: hostVersion, workspace: "ready", helperUploaded: false }, input, op)
           state = ready.state
         }
