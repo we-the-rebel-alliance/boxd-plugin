@@ -12,7 +12,7 @@ runs every stage CI runs, in order, and stops at the first failure. `node script
 | `prover` | The stock host test, which needs the OpenCode binary it is given. |
 | `conformance` | The contract's conformance fixtures. |
 | `record` | The committed conformance fixture is redacted, because the release tag is permanent. |
-| `host` | The plugin on a real OpenCode 2.4.1 host, through the fake boxd CLI and the fake guest. |
+| `host` | The plugin on a real OpenCode 2.4.1 host, through the fake boxd CLI and the fake guest, and the real guest helper's `phase` and `export` against a stock 2.4.1 server whose model called `boxd_done`. |
 | `pack` | The packed tarball installs and loads. |
 | `actionlint` | The workflows. |
 | `kit` | `plugin-kit check`: T0 and T1, the generated docs, the forbidden patterns and the bundled-kit check. |
