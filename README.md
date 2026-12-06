@@ -53,7 +53,7 @@ OpenCode `>=2.4.1 <2.5.0`, the boxd CLI signed in on the `PATH`, and a model key
 
 ```sh
 boxd auth login
-opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.1.3
+opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.0.0
 opencode reload
 ```
 
@@ -120,6 +120,15 @@ The plugin's contract surface, generated from `package.json`.
 | `golden` | admin | none | `boxd.snapshots.list`, `boxd.snapshots.save`, `boxd.snapshots.remove`, `boxd.machine.new`, `boxd.machine.get`, `boxd.machine.resize`, `boxd.machine.reboot`, `boxd.machine.remove`, `boxd.machine.cp`, `boxd.machine.exec`, `boxd.env.list` |
 | `exec` | admin | none | `boxd.machine.get`, `boxd.machine.wake`, `boxd.machine.exec` |
 | `drop` | delete | none | `boxd.machine.get`, `boxd.machine.list`, `boxd.machine.exec`, `boxd.machine.remove` |
+| `plan_ensure` | read | none | — |
+| `plan_submit` | read | none | — |
+| `plan_harvest` | read | none | — |
+| `plan_sleep` | read | none | — |
+| `plan_resume` | read | none | — |
+| `plan_reassign` | read | none | — |
+| `plan_golden` | read | none | — |
+| `plan_exec` | read | none | — |
+| `plan_drop` | read | none | — |
 
 ### Sources
 
@@ -130,7 +139,17 @@ The plugin's contract surface, generated from `package.json`.
 
 ### Actions
 
-None.
+| Action | Effect | Preview | Commit |
+|---|---|---|---|
+| `boxd.ensure` | spend | `plan_ensure` | `ensure` |
+| `boxd.submit` | local | `plan_submit` | `submit` |
+| `boxd.harvest` | local | `plan_harvest` | `harvest` |
+| `boxd.sleep` | local | `plan_sleep` | `sleep` |
+| `boxd.resume` | spend | `plan_resume` | `resume` |
+| `boxd.reassign` | notify | `plan_reassign` | `reassign` |
+| `boxd.golden` | spend | `plan_golden` | `golden` |
+| `boxd.exec` | notify | `plan_exec` | `exec` |
+| `boxd.drop` | irreversible | `plan_drop` | `drop` |
 
 ### Bus events
 

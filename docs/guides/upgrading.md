@@ -1,20 +1,17 @@
 # Upgrading
 
-## From 0.0.0 to 0.1.3
+## Between releases
 
-Change the plugin entry's tag from `v0.0.0` to `v0.1.3`, then run `opencode reload` or restart OpenCode. No option is
-renamed or removed, and the ledger at `~/.local/share/boxd-plugin/v1` is read as it is: there is no migration. Running
-works keep running and stay in the ledger. Read the `Upgrading` heading of the 0.1.0 section in
-[CHANGELOG.md](https://github.com/we-the-rebel-alliance/boxd-plugin/blob/master/CHANGELOG.md) first: a work's machine
-must now hold only placeholder identities, and a work's OpenCode server gets only the variables it declares.
+Change the plugin entry's tag to the new release, then run `opencode reload` or restart OpenCode. No option is renamed
+or removed, and the ledger at `~/.local/share/boxd-plugin/v1` is read as it is: there is no migration. Running works
+keep running and stay in the ledger.
 
 ## From a build before the 0.0.0 rebuild
 
 A host that pins a build from before the rebuild, such as `github:joe-broadhead/opencode-boxd#v0.1.2`, is moving to a
 different plugin with the same tool names. This plugin does not read that build's ledger, but it takes over the works
 that build started, on their machines, with their running OpenCode server and their sessions: the same conversation
-continues. The takeover is in v0.1.3, the first release after 0.1.2; 0.1.2 and earlier skip those works, so pin v0.1.3
-for this move. The steps below do it without stopping a work. A host with many running works should follow the
+continues. The release carries that takeover, so pin it for this move. The steps below do it without stopping a work. A host with many running works should follow the
 switchover runbook in [switchover.md](switchover.md), which runs both builds side by side while it moves.
 
 ### 1. Plan how the old works move
@@ -22,7 +19,7 @@ switchover runbook in [switchover.md](switchover.md), which runs both builds sid
 The old build left each work's helper, its OpenCode server's password and pid under `~/.opencode-boxd` on the machine,
 its server on port 4096 and its sessions in the machine's one OpenCode store. Its machines carry `owner=opencode-boxd`,
 `role=session` and `work=<id>`, and no `ledger` label. Once steps 2 to 4 are done, `/boxd` lists each one as an orphan
-with the next step `boxd_ensure({ select: "orphans" })`. That call, for each such machine:
+with the next step `boxd_plan_ensure({ select: "orphans" })`. That call, for each such machine:
 
 1. uploads this plugin's helper, which copies the old server's password and pid to `~/.boxd-plugin`, so it speaks to
    the same server; nothing is started, stopped or prompted;
@@ -42,7 +39,7 @@ it out of the orphan list with `"keep": ["owner=opencode-boxd"]`.
 
 ### 2. Move OpenCode to 2.4.1
 
-The old build runs on OpenCode `>=2.2.3 <2.4.0`; 0.1.3 runs on `>=2.4.1 <2.5.0` and is tested on 2.4.1. Install
+The old build runs on OpenCode `>=2.2.3 <2.4.0`; This release runs on `>=2.4.1 <2.5.0` and is tested on 2.4.1. Install
 OpenCode 2.4.1. Do not set `allowUntestedHost` to keep either build running outside its range.
 
 ### 3. Change the plugin entry
@@ -53,7 +50,7 @@ In `opencode.json`, replace the old entry's package:
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.1.3",
+      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.0.0",
       "options": {}
     }
   ]
@@ -61,14 +58,14 @@ In `opencode.json`, replace the old entry's package:
 ```
 
 That is, `"package": "github:joe-broadhead/opencode-boxd#v0.1.2"` becomes
-`"package": "github:we-the-rebel-alliance/boxd-plugin#v0.1.3"`. A Git install does not update by itself, so remove the
+`"package": "github:we-the-rebel-alliance/boxd-plugin#v0.0.0"`. A Git install does not update by itself, so remove the
 old entry rather than adding a second one beside it. Then run `opencode reload`, or restart OpenCode, and run `/boxd`.
 
 ### 4. Keep the options, with these notes
 
 None of these options is renamed or removed. Every one keeps its name, its values and its default:
 
-| Option | In 0.1.3 |
+| Option | In this release |
 |---|---|
 | `size` | Unchanged: `1x4`, `2x8`, `4x16` or `8x32`, `2x8` by default. |
 | `region` | Unchanged values (`auto`, `fra` or `nyc`), but a named region must now be listed in the new option `regions`, which lists both by default. |
@@ -81,26 +78,26 @@ None of these options is renamed or removed. Every one keeps its name, its value
 | `automation` | Unchanged: `auto`, `on` or `off`. |
 
 The old build's `costContext` and `idleCheck` options are gone: an entry that still sets either stops the plugin with
-`OPTIONS_INVALID`, so remove them if they are there. Every other 0.1.3 option is new and optional; see
+`OPTIONS_INVALID`, so remove them if they are there. Every other option is new and optional; see
 [configuration.md](../configuration.md). `keep`, `regions`, `slotsPerMachine`, `workSecrets`, `warm` and `budget` are the
 ones a host that spins up many works usually sets.
 
 ### 5. The ledger is not migrated
 
-0.1.3 keeps its ledger at `~/.local/share/boxd-plugin/v1` and starts it empty. It does not read, import, migrate or
+This release keeps its ledger at `~/.local/share/boxd-plugin/v1` and starts it empty. It does not read, import, migrate or
 change `~/.local/share/opencode-boxd/v1`, nor the older `~/.local/share/opencode-boxd/works`. That folder stays as the
 archive of what the old build harvested; delete it yourself once nothing in it is needed.
 
 Nothing carries over from the old ledger: its records, its cost history and its events. An events cursor saved from the
-old build means nothing to 0.1.3, so an automation that reads events must start again from the beginning, on the
+old build means nothing to this release, so an automation that reads events must start again from the beginning, on the
 `boxd.works` source with RPC id `boxd`. The old build's `/boxd-cleanup` command and its terminal view are gone; `/boxd`
 reports the fleet, the cost and one next step.
 
 ### 6. Running works keep running
 
 The upgrade does not stop, sleep or remove any machine. A work the old build left open keeps its machine, its guest
-OpenCode server and its session until step 1 takes it over. Adopting one by name with `boxd_ensure({ workId, adopt:
-true })` does not take its old server over; use `boxd_ensure({ select: "orphans" })`.
+OpenCode server and its session until step 1 takes it over. Adopting one by name with `boxd_plan_ensure({ workId, adopt:
+true })` does not take its old server over; use `boxd_plan_ensure({ select: "orphans" })`.
 
 ### 7. Expect a new golden image and a registry machine
 

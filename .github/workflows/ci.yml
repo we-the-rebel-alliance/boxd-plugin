@@ -9,6 +9,9 @@ name: CI
 # check. Four local stages are not in it: the bun conformance test, the recorded-fixture check, the host suite and the
 # pack test. They run in `contract`, which `ci` needs as well.
 #
+# `docs` builds the site here, with the pinned tools, so a page the nav does not name or a link that resolves nowhere
+# fails the required check; `brand` runs the guard that keeps the plugin host-neutral. `ci` needs both.
+#
 # It runs locally too: npm ci --ignore-scripts && npm run check
 #
 # Public repository: every job asks for the org's public runner, `boxd-public`, by name. A pull request from a fork
@@ -63,11 +66,52 @@ jobs:
       - name: The stages the reusable check does not run
         run: node scripts/check.mjs conformance record prover host pack
 
+  docs:
+    name: docs
+    runs-on: boxd-public
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt
+      - run: .venv/bin/mkdocs build --strict
+      # The site a reader gets carries its fonts itself: OpenMono for code, Inter for text, each with its licence and
+      # attribution, and no page names a font host. This checks the bundle MkDocs copied, not the files it read.
+      - name: The site carries its faces and asks no font host
+        run: |
+          set -euo pipefail
+          for file in OpenMono-Regular.woff2 OpenMono-Italic.woff2 OpenMono-SemiBold.woff2 OpenMono-Bold.woff2; do
+            test -f "site/fonts/openmono/${file}"
+          done
+          for file in InterVariable.woff2 InterVariable-Italic.woff2; do
+            test -f "site/fonts/inter/${file}"
+          done
+          test -f site/fonts/openmono/OFL.txt
+          test -f site/fonts/inter/OFL.txt
+          grep -q -- '--md-code-font: "OpenMono"' site/stylesheets/extra.css
+          grep -q -- '--md-text-font: "Inter"' site/stylesheets/extra.css
+          if grep -rIlE 'fonts\.googleapis\.com|fonts\.gstatic\.com' site; then
+            echo "the built site asks a font host" >&2
+            exit 1
+          fi
+
+  brand:
+    name: brand
+    runs-on: boxd-public
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: No product of ours is named
+        run: node scripts/check-brand.mjs
+
   # The one check the branch rule requires (`ci`): it passes only when every job above passed.
   ci:
     name: ci
     if: always()
-    needs: [plugin, contract]
+    needs: [plugin, contract, docs, brand]
     runs-on: boxd-public
     timeout-minutes: 5
     steps:
@@ -75,14 +119,24 @@ jobs:
         env:
           PLUGIN: ${{ needs.plugin.result }}
           CONTRACT: ${{ needs.contract.result }}
+          DOCS: ${{ needs.docs.result }}
+          BRAND: ${{ needs.brand.result }}
         run: |
           set -euo pipefail
-          echo "plugin=$PLUGIN contract=$CONTRACT"
+          echo "plugin=$PLUGIN contract=$CONTRACT docs=$DOCS brand=$BRAND"
           if [ "$PLUGIN" != "success" ]; then
             echo "plugin did not pass: $PLUGIN"
             exit 1
           fi
           if [ "$CONTRACT" != "success" ]; then
             echo "contract did not pass: $CONTRACT"
+            exit 1
+          fi
+          if [ "$DOCS" != "success" ]; then
+            echo "docs did not pass: $DOCS"
+            exit 1
+          fi
+          if [ "$BRAND" != "success" ]; then
+            echo "brand did not pass: $BRAND"
             exit 1
           fi

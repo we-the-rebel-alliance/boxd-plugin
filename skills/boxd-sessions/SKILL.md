@@ -11,7 +11,11 @@ cache with more CPU. Read a method's description before its first call.
 
 ## The order
 
-1. `tools.boxd.ensure({ workId })` makes the work exist, set up and ready, and converges an existing work to the input:
+Every write is a declared action: call a method's `plan_` form with the input, then the method itself with `{ planId }`,
+the id the plan answers. The plan writes nothing and shows what would change; the commit runs only what the plan showed.
+This page writes the plan's input, and `{ planId }` is the only thing its commit takes.
+
+1. `tools.boxd.plan_ensure({ workId })` makes the work exist, set up and ready, and converges an existing work to the input:
    `region`, `size`, `model`, `repo` and `ref` to clone, `git` (`{ name, email }`, never a token), `directory` for the
    folder here, and `env`, the names of the machine's variables the work's OpenCode may read, such as
    `["GH_TOKEN"]`. The work's OpenCode server starts without every other variable of the machine, but a session can still read them from boxd's variables file, a login shell or sudo; omit `env` to keep the recorded
@@ -19,7 +23,7 @@ cache with more CPU. Read a method's description before its first call.
    repository's warm image when one exists for the work's size, so the checkout is already on the machine; the answer's
    `warm` says which image it used, and, for a work this version made, `readySeconds` says how long the work took to be
    ready.
-2. `tools.boxd.submit({ workId, text })` admits a prompt and returns; it does not wait for the model. `mode: "steer"`
+2. `tools.boxd.plan_submit({ workId, text })`, then its commit, admits a prompt and returns; it does not wait for the model. `mode: "steer"`
    (the default) lands at the running session's next step, `"queue"` after the run, and `"interrupt"` stops the run first.
    `files: [{ from, to }]` copies files here in. A hibernated machine is woken. Tell every work to call the guest's
    `boxd_done({ summary, prs })` as its last act when the whole task, subagents included, is finished: a short summary
@@ -34,17 +38,17 @@ cache with more CPU. Read a method's description before its first call.
    `rpc.boxd.changed` bus event and read from the cursor in state; do not poll `status` or `job` for a work's state.
    `tools.boxd.status({ view: "all", limit: 300 })` lists every open work with its labels, region, phase and whether
    it is done, and `more` counts what the limit left out.
-4. `tools.boxd.harvest({ workId })` brings the transcript and git back here; `files` brings outputs back, and
+4. `tools.boxd.plan_harvest({ workId })`, then its commit, brings the transcript and git back here; `files` brings outputs back, and
    `localDirectory` names another folder to import into. `saved` then reads `fresh`.
-5. `tools.boxd.sleep({ workId })` hibernates; `tools.boxd.drop({ workId })` destroys a finished, saved work;
-   `tools.boxd.resume` wakes or rebuilds one.
+5. `tools.boxd.plan_sleep({ workId })` hibernates; `tools.boxd.plan_drop({ workId })` destroys a finished, saved work;
+   `tools.boxd.plan_resume` wakes or rebuilds one.
 
-Also: `tools.boxd.read({ workId, path })` reads one file, or `log: "server"`, without a harvest; `tools.boxd.exec`
-runs one command with a timeout; `tools.boxd.reassign({ from, to })` moves an unstarted work's machine to a new id;
-`tools.boxd.golden` builds golden images (`ensure` builds a missing one by itself), and with `{ repo }`, a repository
-listed in the `warm` option, it builds that repository's warm image from its version's image; the nightly automation
-rebuilds every warm image with `golden({ warm: "all", rebuild: true })`, so do not rebuild them by hand, and a region
-boxd says the organisation has not enabled is named in `skipped`, never in `failures`;
+Also: `tools.boxd.read({ workId, path })` reads one file, or `log: "server"`, without a harvest (a read, no plan);
+`tools.boxd.plan_exec` runs one command with a timeout; `tools.boxd.plan_reassign({ from, to })` moves an unstarted
+work's machine to a new id; `tools.boxd.plan_golden` builds golden images (`ensure` builds a missing one by itself),
+and with `{ repo }`, a repository listed in the `warm` option, it builds that repository's warm image from its version's
+image; the nightly automation rebuilds every warm image with `golden({ warm: "all", rebuild: true })`, so do not rebuild
+them by hand, and a region boxd says the organisation has not enabled is named in `skipped`, never in `failures`;
 `tools.boxd.probe` says whose ledger this is. `saved` says whether this machine holds the work: `fresh`, `stale` or
 `none`.
 
@@ -52,15 +56,15 @@ boxd says the organisation has not enabled is named in `skipped`, never in `fail
 
 A work carries four labels for the fleet. `product` is the product it serves; `role` is what it does for the feature, such as `lane` or `review`; `feature` is the feature it serves, as a tracker reference such as `boxd-plugin/59`; and `task` is the task it does, such as `boxd-plugin/130`. When you start a lane, pass all four to `ensure`:
 
-`tools.boxd.ensure({ workId, labels: { product: "checkout", role: "lane", feature: "boxd-plugin/59", task: "boxd-plugin/130" } })`
+`tools.boxd.plan_ensure({ workId, labels: { product: "checkout", role: "lane", feature: "boxd-plugin/59", task: "boxd-plugin/130" } })`
 
 A later ensure that passes `labels` replaces them; one that omits the field keeps the recorded ones. An ensure whose item carries only `workId` and `labels` relabels an open work without waking it: it records the labels and sets `work.*` on a machine of its own, and its answer carries the work's current phase and `relabelled: true`. Use it to label works that were started, or adopted, without labels. A work on its own machine also carries them as boxd labels `work.product`, `work.role`, `work.feature` and `work.task`; a slot on a shared machine records them in the ledger only. A rebuild through `resume` keeps them on the new machine. `job` and the status works list return them: `tools.boxd.status({ view: "all", limit: 300 })` answers every open work with its `labels`, so a consumer builds a claim from the `task` label, and `more` counts what the limit left out.
 
 ## Many works at once
 
 Use one list call, not many single calls: `works: [...]` takes up to 300 items, and the results come back in input
-order. `tools.boxd.sleep({ select: "finished" })` sleeps every idle work whose last run ended, and
-`tools.boxd.harvest({ select: "unsaved-finished" })` saves every finished work that is not saved.
+order. `tools.boxd.plan_sleep({ select: "finished" })` sleeps every idle work whose last run ended, and
+`tools.boxd.plan_harvest({ select: "unsaved-finished" })` saves every finished work that is not saved.
 
 For a small work, pass `machine: "<name>"` to `ensure` to take a slot on `oc-shared-<name>` instead of a machine of its
 own: a docs fix, a review, or another task that ends in minutes and needs no build. Give a work its own machine for a
@@ -80,10 +84,10 @@ recovers it in this order:
 
 1. Sign in with `boxd auth login`.
 2. Install the plugin from a release tag, as the README says, and load this skill.
-3. Run `tools.boxd.ensure({ select: "registry", dryRun: true })`: the answer lists the works it would restore from the
+3. Run `tools.boxd.plan_ensure({ select: "registry", dryRun: true })`: the answer lists the works it would restore from the
    registry and the newer works it would adopt. If the organisation has more than one registry, pass
    `ledger: "<the ledger id>"`; an ambiguous choice is refused with the list.
-4. Run `tools.boxd.ensure({ select: "registry" })` without `dryRun`. It copies the records, exports, patches and
+4. Run `tools.boxd.plan_ensure({ select: "registry" })` without `dryRun`, then its commit. It copies the records, exports, patches and
    untracked sets down, checks every file against the copy's digest, takes the copy's ledger id, and adopts the works
    made after the last copy. A ledger with records is refused: the restore only writes on an empty ledger.
 5. Run `/boxd` and read the works list: every work the old operator had is there.
@@ -97,7 +101,7 @@ are orphans: the fleet status lists each with its reason and whether the plugin 
 rule may act on it and one next call, actionable first, and `machines.more` counts the ones the limit left out. Only a
 session machine is actionable, and a shared machine never is: it holds a slot per work, so it is never one work to adopt.
 A machine listing that fails is refused with the listing's own reason, never answered as a fleet with no orphan.
-`tools.boxd.ensure({ select: "orphans" })` adopts every actionable orphan: it reads the guest's `describe`,
+`tools.boxd.plan_ensure({ select: "orphans" })`, then its commit, adopts every actionable orphan: it reads the guest's `describe`,
 writes a record from the machine's folder, repository and root session, and sets this ledger's labels. It runs no setup,
 clone, upgrade or resize. `workIds` names the orphans to adopt, and `limit` takes at most that many eligible ones in
 machine name then region order, so a fleet of hundreds is cleared in bounded batches; a named work id with no adoptable

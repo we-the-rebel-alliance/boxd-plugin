@@ -1,4 +1,7 @@
-# actionlint does not know the org runner label, so it is declared here.
+# actionlint does not know the org runner labels, so they are declared here.
 self-hosted-runner:
   labels:
+    - boxd
     - boxd-public
+    - boxd-windows
+    - boxd-deploy

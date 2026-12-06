@@ -122,7 +122,7 @@ A small project that may place machines only in Frankfurt, at 2 vCPU and 8 GiB:
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.1.3",
+      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.0.0",
       "options": {
         "access": "ask-changes",
         "regions": ["fra"],
@@ -147,7 +147,7 @@ A project with a git identity and a machine budget that refuses rather than warn
 ```
 
 - `slotsPerMachine` caps how many open works one shared machine may hold, 4 by default. A work joins a shared machine
-  with `boxd_ensure({ machine: "<name>" })`: the first work that names it creates `oc-shared-<name>` at that work's
+  with `boxd_plan_ensure({ machine: "<name>" })`: the first work that names it creates `oc-shared-<name>` at that work's
   region and size, later works join it, and a differing size or region is refused rather than resizing the machine. Each
   slot has its own folder, password, OpenCode server, logs and declared variables, and `submit`, `job`, `read`,
   `harvest` and the watcher act on that slot alone; a harvest of a sleeping slot work starts that slot's server first.

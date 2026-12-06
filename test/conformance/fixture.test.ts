@@ -11,7 +11,17 @@ import { worksSnapshot } from "../../src/status.js"
 import type { WorkBrief } from "../../src/results.js"
 import type { WorkEvent } from "../../src/ports.js"
 
-const fixture = JSON.parse(readFileSync(join(import.meta.dir, "..", "..", "fixtures", "conformance.json"), "utf8"))
+interface RecordedFixture {
+  readonly plugin: string
+  readonly namespace: string
+  readonly actions?: readonly { readonly id: string; readonly preview: { readonly answer?: unknown }; readonly commit: { readonly answer?: unknown } }[]
+  readonly grants?: { readonly cases: readonly { readonly name: string }[] }
+  readonly events: { readonly status: Record<string, unknown>; readonly emitted?: readonly string[] }
+  readonly sources: Record<string, { readonly cases: { readonly input: Record<string, unknown>; readonly answer: unknown }[]; readonly probe: { readonly answer: unknown }; readonly snapshot: { readonly answer: unknown } }>
+  readonly rpc: { readonly inputs: Record<string, unknown> }
+}
+
+const fixture = JSON.parse(readFileSync(join(import.meta.dir, "..", "..", "fixtures", "conformance.json"), "utf8")) as RecordedFixture
 const owner = { id: "os-user:ana@studio", label: "ana on studio" }
 const identity = () => ({ id: owner.id, label: owner.label })
 const now = () => new Date("2026-11-16T10:00:00.000Z")
@@ -44,22 +54,45 @@ describe("the recorded conformance fixture", () => {
 
   test("records the page, the probe and the snapshot the handlers answer", async () => {
     const page = await listWorks(deps, fixture.sources["boxd.works"].cases[0].input)
-    expect(page).toEqual(fixture.sources["boxd.works"].cases[0].answer)
-    expect(probeWorks(deps, { source: "works" })).toEqual(fixture.sources["boxd.works"].probe.answer)
-    expect(worksSnapshot({ asOf: "2026-11-16T10:00:00.000Z", works } as never)).toEqual(fixture.sources["boxd.works.list"].snapshot.answer)
+    expect(page as unknown).toEqual(fixture.sources["boxd.works"].cases[0].answer)
+    expect(probeWorks(deps, { source: "works" }) as unknown).toEqual(fixture.sources["boxd.works"].probe.answer)
+    expect(worksSnapshot({ asOf: "2026-11-16T10:00:00.000Z", works } as never) as unknown).toEqual(fixture.sources["boxd.works.list"].snapshot.answer)
   })
 
   test("records the status answer the contract's statusAnswer builds", () => {
     const answer = statusAnswer({ manifest, version: VERSION, hostVersion: "2.4.1", accounts: [], problems: [], unguardedAgents: { ok: true, agents: [] } })
-    expect(answer).toEqual(fixture.events.status)
+    expect(answer as unknown).toEqual(fixture.events.status)
   })
 
-  test("records an input for every non-read method, the contract's RPC confirmation uses", () => {
-    const nonRead = Object.entries(manifest.methods)
-      .filter(([, item]) => item.class !== "read" && !item.commits)
+  test("records a plan input for every planning method, which the RPC confirmation replays", () => {
+    const plans = Object.entries(manifest.methods)
+      .filter(([, item]) => item.plans === true)
       .map(([method]) => method)
       .sort()
-    expect(Object.keys(fixture.rpc.inputs).sort()).toEqual(nonRead)
+    expect(plans.length).toBeGreaterThan(0)
+    expect(Object.keys(fixture.rpc.inputs).sort()).toEqual(plans)
+  })
+
+  test("declares a preview and a commit for every write-capable method", () => {
+    const writes = Object.entries(manifest.methods)
+      .filter(([name, item]) => item.class !== "read" && !name.startsWith("mcp:"))
+      .map(([name]) => name)
+      .sort()
+    const declared = manifest.actions.map((action) => action.commit).sort()
+    expect(declared).toEqual(writes)
+    for (const action of manifest.actions) {
+      expect(manifest.methods[action.preview]?.plans).toBe(true)
+      expect(manifest.methods[action.commit]?.commits).toBe(action.preview)
+    }
+  })
+
+  test("records every action's plan and the five grant cases #40 names", () => {
+    expect(fixture.actions?.map((action) => action.id).sort()).toEqual(manifest.actions.map((action) => action.id).sort())
+    for (const action of fixture.actions ?? []) {
+      expect(action.preview.answer).toBeDefined()
+      expect(action.commit.answer).toBeDefined()
+    }
+    expect(fixture.grants?.cases.map((entry) => entry.name)).toEqual(["valid", "wrong-aud", "replayed", "expired", "digest-mismatch"])
   })
 
   test("declares the one emitted bus event", () => {

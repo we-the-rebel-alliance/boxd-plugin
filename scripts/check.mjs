@@ -9,6 +9,8 @@ const env = { ...process.env, PATH: `${join(root, "node_modules", ".bin")}${deli
 
 const stages = {
   lint: () => run("biome", ["check", "."]),
+  // Principle 4.5: a plugin is host-neutral and names no product of ours.
+  brand: () => run("node", ["scripts/check-brand.mjs"]),
   typecheck: () => run("tsc", ["--noEmit", "-p", "tsconfig.json"]),
   bundle: () => run("npm", ["run", "bundle"]),
   unit: () => run("bun", ["test", "./test/unit", "--path-ignore-patterns=**/prover.test.ts"]),

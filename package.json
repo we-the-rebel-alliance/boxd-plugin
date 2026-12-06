@@ -1,6 +1,6 @@
 {
   "name": "@we-the-rebel-alliance/boxd-plugin",
-  "version": "0.1.3",
+  "version": "0.0.0",
   "private": true,
   "description": "Run OpenCode sessions on private boxd machines, one work per machine, and bring the transcripts and git back here",
   "keywords": [
@@ -453,7 +453,8 @@
           "boxd.machine.cp",
           "boxd.machine.exec",
           "boxd.manage.machine-limit"
-        ]
+        ],
+        "commits": "plan_ensure"
       },
       "submit": {
         "class": "write",
@@ -463,7 +464,8 @@
           "boxd.machine.wake",
           "boxd.machine.cp",
           "boxd.machine.exec"
-        ]
+        ],
+        "commits": "plan_submit"
       },
       "harvest": {
         "class": "export",
@@ -473,7 +475,8 @@
           "boxd.machine.exec",
           "boxd.machine.cp",
           "boxd.local.session.import"
-        ]
+        ],
+        "commits": "plan_harvest"
       },
       "sleep": {
         "class": "write",
@@ -481,7 +484,8 @@
         "operations": [
           "boxd.machine.get",
           "boxd.machine.hibernate"
-        ]
+        ],
+        "commits": "plan_sleep"
       },
       "resume": {
         "class": "admin",
@@ -494,7 +498,8 @@
           "boxd.machine.cp",
           "boxd.machine.exec",
           "boxd.manage.machine-limit"
-        ]
+        ],
+        "commits": "plan_resume"
       },
       "reassign": {
         "class": "admin",
@@ -504,7 +509,8 @@
           "boxd.machine.list",
           "boxd.machine.rename",
           "boxd.machine.label.set"
-        ]
+        ],
+        "commits": "plan_reassign"
       },
       "golden": {
         "class": "admin",
@@ -521,7 +527,8 @@
           "boxd.machine.cp",
           "boxd.machine.exec",
           "boxd.env.list"
-        ]
+        ],
+        "commits": "plan_golden"
       },
       "exec": {
         "class": "admin",
@@ -531,7 +538,8 @@
           "boxd.machine.get",
           "boxd.machine.wake",
           "boxd.machine.exec"
-        ]
+        ],
+        "commits": "plan_exec"
       },
       "drop": {
         "class": "delete",
@@ -541,7 +549,53 @@
           "boxd.machine.list",
           "boxd.machine.exec",
           "boxd.machine.remove"
-        ]
+        ],
+        "commits": "plan_drop"
+      },
+      "plan_ensure": {
+        "class": "read",
+        "accounts": "none",
+        "plans": true
+      },
+      "plan_submit": {
+        "class": "read",
+        "accounts": "none",
+        "plans": true
+      },
+      "plan_harvest": {
+        "class": "read",
+        "accounts": "none",
+        "plans": true
+      },
+      "plan_sleep": {
+        "class": "read",
+        "accounts": "none",
+        "plans": true
+      },
+      "plan_resume": {
+        "class": "read",
+        "accounts": "none",
+        "plans": true
+      },
+      "plan_reassign": {
+        "class": "read",
+        "accounts": "none",
+        "plans": true
+      },
+      "plan_golden": {
+        "class": "read",
+        "accounts": "none",
+        "plans": true
+      },
+      "plan_exec": {
+        "class": "read",
+        "accounts": "none",
+        "plans": true
+      },
+      "plan_drop": {
+        "class": "read",
+        "accounts": "none",
+        "plans": true
       }
     },
     "guestTools": [
@@ -597,7 +651,134 @@
         "maxBytes": 65536
       }
     ],
-    "actions": [],
+    "actions": [
+      {
+        "id": "boxd.ensure",
+        "effect": "spend",
+        "preview": "plan_ensure",
+        "commit": "ensure",
+        "input": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "boxd.submit",
+        "effect": "local",
+        "preview": "plan_submit",
+        "commit": "submit",
+        "input": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "boxd.harvest",
+        "effect": "local",
+        "preview": "plan_harvest",
+        "commit": "harvest",
+        "input": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "boxd.sleep",
+        "effect": "local",
+        "preview": "plan_sleep",
+        "commit": "sleep",
+        "input": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "boxd.resume",
+        "effect": "spend",
+        "preview": "plan_resume",
+        "commit": "resume",
+        "input": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "boxd.reassign",
+        "effect": "notify",
+        "preview": "plan_reassign",
+        "commit": "reassign",
+        "input": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "boxd.golden",
+        "effect": "spend",
+        "preview": "plan_golden",
+        "commit": "golden",
+        "input": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "boxd.exec",
+        "effect": "notify",
+        "preview": "plan_exec",
+        "commit": "exec",
+        "input": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "boxd.drop",
+        "effect": "irreversible",
+        "preview": "plan_drop",
+        "commit": "drop",
+        "input": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    ],
     "events": {
       "changed": {}
     }
@@ -614,7 +795,8 @@
     "conformance": "plugin-kit conformance",
     "record:check": "plugin-kit record --check",
     "check": "node scripts/check.mjs",
-    "test": "bun test ./test/unit --path-ignore-patterns='**/prover.test.ts'"
+    "test": "bun test ./test/unit --path-ignore-patterns='**/prover.test.ts'",
+    "brand": "node scripts/check-brand.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",

@@ -21,6 +21,15 @@ Every method, source, action and bus event the manifest declares.
 | `golden` | admin | none | `boxd.snapshots.list`, `boxd.snapshots.save`, `boxd.snapshots.remove`, `boxd.machine.new`, `boxd.machine.get`, `boxd.machine.resize`, `boxd.machine.reboot`, `boxd.machine.remove`, `boxd.machine.cp`, `boxd.machine.exec`, `boxd.env.list` |
 | `exec` | admin | none | `boxd.machine.get`, `boxd.machine.wake`, `boxd.machine.exec` |
 | `drop` | delete | none | `boxd.machine.get`, `boxd.machine.list`, `boxd.machine.exec`, `boxd.machine.remove` |
+| `plan_ensure` | read | none | — |
+| `plan_submit` | read | none | — |
+| `plan_harvest` | read | none | — |
+| `plan_sleep` | read | none | — |
+| `plan_resume` | read | none | — |
+| `plan_reassign` | read | none | — |
+| `plan_golden` | read | none | — |
+| `plan_exec` | read | none | — |
+| `plan_drop` | read | none | — |
 
 ### Sources
 
@@ -31,7 +40,17 @@ Every method, source, action and bus event the manifest declares.
 
 ### Actions
 
-None.
+| Action | Effect | Preview | Commit |
+|---|---|---|---|
+| `boxd.ensure` | spend | `plan_ensure` | `ensure` |
+| `boxd.submit` | local | `plan_submit` | `submit` |
+| `boxd.harvest` | local | `plan_harvest` | `harvest` |
+| `boxd.sleep` | local | `plan_sleep` | `sleep` |
+| `boxd.resume` | spend | `plan_resume` | `resume` |
+| `boxd.reassign` | notify | `plan_reassign` | `reassign` |
+| `boxd.golden` | spend | `plan_golden` | `golden` |
+| `boxd.exec` | notify | `plan_exec` | `exec` |
+| `boxd.drop` | irreversible | `plan_drop` | `drop` |
 
 ### Bus events
 
@@ -206,8 +225,11 @@ None.
   entry's machines, today's machine-hours and estimated cost per day. All three figures count this ledger's works; a
   machine another ledger registered is not counted, even when it carries the same work label. A slot work joining a
   shared machine adds none.
-- **No plans or actions.** Every method is one call. The contract permits a method without `plans`/`commits`, and boxd's
-  destructive guard is part of the call it protects.
+- **Every write is an action, previewed then committed.** Each write-capable method is a declared action
+  (`capabilities.actions`), so a person can offer it from an app: `plan_<commit>` is a `plans: true` read that writes
+  nothing and answers what the change would do, and the write method takes only the `planId` that read answered. The
+  preview validates the input with the commit's own checks, and the commit runs only the input the plan showed. `boxd.drop`
+  stays irreversible and keeps its whole guard in the commit it protects.
 
 ## Machine classes
 
