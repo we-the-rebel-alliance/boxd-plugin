@@ -83,8 +83,10 @@ import {
   type WorkLabels,
 } from "../ports.js"
 import type { Phase, WorkRecord } from "../ledger/types.js"
-import { LEDGER_FORMAT } from "../ledger/types.js"
-import { digestFile, type Digest } from "../ledger/fsx.js"
+import { LEDGER_FORMAT, LEDGER_PATHS } from "../ledger/types.js"
+import { digestFile, ensureDir, type Digest } from "../ledger/fsx.js"
+import { acquireLock } from "../ledger/lock.js"
+import { WORK_LOCK_WAIT_MS } from "../ledger/store.js"
 import { REGISTRY_HOME } from "../registry/index.js"
 import type { EnsureResult, ListResult, OrphanResult } from "../results.js"
 import type { FleetServices } from "../services.js"
@@ -1889,7 +1891,15 @@ async function restoreRegistry(machines: Machines, input: Record<string, unknown
       for (const result of results) counts[result.state] = (counts[result.state] ?? 0) + 1
       return { state: "done", counts, results, select: "registry", dryRun: true }
     }
-    await writeRegistryCopy(ledger, manifest, records, dir, op)
+    // One copy at a time: a sweep's `registry.sync` waits out this restore, so it never uploads the works written so far.
+    await ensureDir(machines.services.ledgerRoot)
+    const lock = await acquireLock(join(machines.services.ledgerRoot, LEDGER_PATHS.registryLock), { purpose: "registry", waitMs: WORK_LOCK_WAIT_MS, ...(op.signal ? { signal: op.signal } : {}) })
+    if (!lock) throw boxdError("LEDGER_LOCKED", "Another OpenCode process held the registry lock, so this ledger was not restored; nothing was written.")
+    try {
+      await writeRegistryCopy(ledger, manifest, records, dir, op)
+    } finally {
+      await lock.release()
+    }
     const adoption = await adoptOrphans(machines, input, call)
     const results: ListResult<OrphanResult>["results"] = [...restored.map((record) => restoredResult(record, false)), ...adoption.results]
     const counts: Record<string, number> = { ...adoption.counts }

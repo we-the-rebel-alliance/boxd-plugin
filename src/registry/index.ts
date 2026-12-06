@@ -7,11 +7,19 @@
  * and each `untracked/` set whose digest changed, and never a lock, a temp file, `index.json` or `events.jsonl`. A file
  * is copied whole over its old copy, and an `untracked/` set moves only after all of its files arrived, so a failed
  * copy leaves the last good copy as it was. No tool call waits for the copy.
+ *
+ * Two OpenCode processes may share one ledger (`docs/guides/switchover.md`), so the copy is one process at a time:
+ * `sync` takes `registry.lock` beside the ledger and skips its tick when a live process holds it, reads `registry.json`
+ * again under that lock (the other process's copy is the state this one continues from), and writes it back before it
+ * lets the lock go. `boxd_ensure({ select: "registry" })` holds the same lock around its restore, so a sweep's copy
+ * never uploads a work list made of the works a restore has written so far.
  */
 import { createHash, randomBytes } from "node:crypto"
 import { lstat, readdir, readFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
-import { digestFile, errnoOf, exists, remove, writeJsonAtomic, type Digest } from "../ledger/fsx.js"
+import { BoxdError } from "../errors.js"
+import { digestFile, ensureDir, errnoOf, exists, remove, writeJsonAtomic, type Digest } from "../ledger/fsx.js"
+import { acquireLock, type LockHandle } from "../ledger/lock.js"
 import { LEDGER_PATHS, WORK_FILES } from "../ledger/types.js"
 import type { WorkRecord } from "../ledger/types.js"
 import { REGISTRY_LABELS, REGISTRY_PREFIX, TIMEOUTS, type ChangeTarget, type MachineId, type MachineName, type MachineRow, type OpContext, type Region } from "../ports.js"
@@ -76,19 +84,25 @@ const shell = (word: string) => `'${word.replace(/'/g, `'\\''`)}'`
 /** boxd exec starts in /home/boxd: a path under it is relative there, which the fake CLI's guest disk also understands. */
 const inHome = (path: string) => (path.startsWith("/home/boxd/") ? path.slice("/home/boxd/".length) : path)
 
+/** boxd's refusal of a create whose name is taken in that region: another process made this ledger's registry first. */
+const TAKEN = /\balready exists\b/i
+
 export function createRegistry(core: RegistryCore): Registry {
   let state: CopyState | undefined
-  let loaded = false
   let startedAt: number | undefined
   let running: Promise<void> | undefined
 
   const now = () => core.clock.now()
   const statePath = () => join(core.ledgerRoot, STATE_FILE)
+  const lockPath = () => join(core.ledgerRoot, LEDGER_PATHS.registryLock)
   const remoteRoot = (ledgerId: string) => `${REGISTRY_HOME}/${ledgerId}`
 
+  /**
+   * `registry.json` as it is on disk now: another process sharing this ledger may have copied since this one last read
+   * it, and its files and `lastCopyAt` are the state this copy continues from.
+   */
   async function load(): Promise<void> {
-    if (loaded) return
-    loaded = true
+    state = undefined
     try {
       const parsed = JSON.parse(await readFile(statePath(), "utf8")) as Partial<CopyState>
       if (
@@ -142,16 +156,29 @@ export function createRegistry(core: RegistryCore): Registry {
     const name = `${REGISTRY_PREFIX}${ledgerId}` as MachineName
     const listing = await core.boxd.list({ maxAgeMs: TIMEOUTS.phaseListingMaxAgeMs }, context)
     const row = rowOf(listing.machines, ledgerId)
-    if (row) {
-      const info = await core.boxd.get(row.region, row.name, context)
-      if (info.name !== name || info.labels.role !== REGISTRY_LABELS.role || info.labels.ledger !== ledgerId) {
-        throw new Error(`The machine named ${name} in ${row.region} is not this ledger's registry.`)
+    if (row) return adopt(row.region, ledgerId, context)
+    try {
+      const created = await core.runner.withMachineLock({ create: { region, name } }, context, () => core.boxd.create({ kind: "registry", region, name, ledger: ledgerId }, context))
+      return { target: created.owned.target, configured: false }
+    } catch (error) {
+      // Another process sharing this ledger made this ledger's registry between the listing and the create: take it.
+      if (error instanceof BoxdError && TAKEN.test(error.what)) {
+        const found = await core.boxd.get(region, name, context).catch(() => undefined)
+        if (found) return adopt(region, ledgerId, context)
       }
-      const owned = await core.boxd.checkOwned(row.region, name, info.id, context)
-      return { target: owned.target, configured: state?.machine.id === info.id && state.configured }
+      throw error
     }
-    const created = await core.runner.withMachineLock({ create: { region, name } }, context, () => core.boxd.create({ kind: "registry", region, name, ledger: ledgerId }, context))
-    return { target: created.owned.target, configured: false }
+  }
+
+  /** This ledger's registry in `region`, read again and checked by the labels that make it this ledger's, until it is one. */
+  async function adopt(region: Region, ledgerId: string, context: OpContext): Promise<{ readonly target: ChangeTarget; readonly configured: boolean }> {
+    const name = `${REGISTRY_PREFIX}${ledgerId}` as MachineName
+    const info = await core.boxd.get(region, name, context)
+    if (info.name !== name || info.labels.role !== REGISTRY_LABELS.role || info.labels.ledger !== ledgerId) {
+      throw new Error(`The machine named ${name} in ${region} is not this ledger's registry.`)
+    }
+    const owned = await core.boxd.checkOwned(region, name, info.id, context)
+    return { target: owned.target, configured: state?.machine.id === info.id && state.configured }
   }
 
   /** Sets the backup schedule once per machine; a failed setting is retried by the next sweep. */
@@ -262,7 +289,36 @@ export function createRegistry(core: RegistryCore): Registry {
     }
   }
 
+  /** The whole copy, holding `registry.lock` so no other process sharing this ledger copies at the same time. Never throws. */
   async function attempt(context: OpContext): Promise<void> {
+    let lock: LockHandle | null = null
+    try {
+      await ensureDir(core.ledgerRoot)
+      lock = await acquireLock(lockPath(), { purpose: "registry", waitMs: 0, ...(context.signal ? { signal: context.signal } : {}) })
+      // Another live process is copying this ledger now: it has this tick's work, and its next one has the next change.
+      if (!lock) return
+      await copy(context)
+      // Only the holder writes `registry.json`: one taken over meanwhile has its own state, and this one would undo it.
+      if (await lock.holds()) await save()
+      core.report("registry", undefined)
+    } catch (error) {
+      const at = now().toISOString()
+      const reason = reasonOf(error)
+      // The failure is this holder's state too, written before the lock goes and never over a successor's copy.
+      if (lock && state && (await lock.holds().catch(() => false))) {
+        state = { ...state, failure: { at, reason } }
+        await save().catch(() => undefined)
+      }
+      // A stop is not a failed copy: nothing was attempted.
+      if (!context.signal?.aborted) core.report("registry", `The ledger copy to its registry failed at ${at}: ${reason}.`)
+    } finally {
+      await lock?.release().catch(() => undefined)
+    }
+  }
+
+  /** One pass under the lock: read the state as it is on disk, then copy whatever changed. Throws on failure. */
+  async function copy(context: OpContext): Promise<void> {
+    // The state another process may have written since this one last read it: its files never move twice.
     await load()
     startedAt ??= now().getTime()
     const records = await core.ledger.list({ closed: true }, context)
@@ -309,28 +365,14 @@ export function createRegistry(core: RegistryCore): Registry {
       works,
       files: Object.fromEntries(found.map((entry) => [entry.key, entry.stamp])),
     }
-    await save()
-    core.report("registry", undefined)
   }
 
   return {
     async sync(context) {
       if (running) return running
-      running = (async () => {
-        try {
-          await attempt(context)
-        } catch (error) {
-          const at = now().toISOString()
-          const reason = reasonOf(error)
-          if (state) {
-            state = { ...state, failure: { at, reason } }
-            await save().catch(() => undefined)
-          }
-          core.report("registry", `The ledger copy to its registry failed at ${at}: ${reason}.`)
-        } finally {
-          running = undefined
-        }
-      })()
+      running = attempt(context).finally(() => {
+        running = undefined
+      })
       return running
     },
     status() {

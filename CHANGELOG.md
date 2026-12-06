@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A ledger shared by two OpenCode processes (as in `docs/guides/switchover.md`) copies to its registry one process at a
+  time: `registry.sync` takes `registry.lock` and skips its tick when a live process holds it, reads `registry.json`
+  again under that lock so it continues from the other process's copy, and writes it back before it lets the lock go.
+  `boxd_ensure({ select: "registry" })` holds the same lock around its restore, so a sweep's copy never uploads a work
+  list made of the works a restore has written so far (boxd-plugin#247).
+
 - `boxd_status` takes `view` (`attention`, `all` or `counts`) and `limit` (1 to 300). `view: "all"` answers every open
   work with its labels, region, phase, outcome, saved state, done report, lastActivityAt and machine, and
   `view: "attention"` the works that need a decision with each why and next call, folding more than three that share a
