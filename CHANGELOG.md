@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A `boxd_resume` that brings a slot work's guest to this laptop's OpenCode sends the work's slot, so the upgrade
+  restarts that slot's own server instead of the machine's slotless one. An early `boxd_ensure` answer that comes
+  before the work has a machine (a golden image still building, or a step the call has no time for) names a slot
+  work's shared machine `oc-shared-<name>` instead of `oc-<workId>`, which no create makes for it.
+
 - `boxd_status` takes `view` (`attention`, `all` or `counts`) and `limit` (1 to 300). `view: "all"` answers every open
   work with its labels, region, phase, outcome, saved state, done report, lastActivityAt and machine, and
   `view: "attention"` the works that need a decision with each why and next call, folding more than three that share a
