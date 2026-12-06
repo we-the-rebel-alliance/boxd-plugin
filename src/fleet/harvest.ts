@@ -2,7 +2,9 @@
  * `boxd_harvest` (design §3.6): bring a work's transcript and files to this laptop.
  *
  * 1. The session must be idle, or `partial: true` (a copy now, which leaves `saved` stale). The guest helper's `export`
- *    checks that in its own exec and answers `busy` having written nothing, so a harvest makes no read exec first.
+ *    checks that in its own exec and answers `busy` having written nothing, so a harvest makes no read exec first. A
+ *    sleeping slot work's own server is started first, as drop and submit do: a shared machine running for a neighbour
+ *    slot, or one just woken, never starts it.
  * 2. `export` writes each session of the tree to a file on the guest and reports its size, sha256 and marks (last
  *    message id, message count, `time.updated`) and the root's last run; the laptop never parses a transcript (F8).
  * 3. A file the call asks for lands only inside a root, through no symlink, checked before any copy (`PATH_REFUSED`).
@@ -35,6 +37,7 @@ import {
   optionalBoolean,
   optionalString,
   slotOf,
+  startSlot,
   untilRunning,
   withoutWarning,
   withTarget,
@@ -174,6 +177,9 @@ async function fetch(
     await services.boxd.wake(target, op)
     await untilRunning(services, target, op)
   }
+  // A slot whose work slept has no server: a shared machine running for a neighbour slot, or one just woken, does not
+  // start it. Start that slot alone before the export, as drop and submit do, and `written` clears its sleep.
+  await startSlot(services, record, target, op)
   const rootId = record.session?.rootId
   let outcome: RunOutcome | null = record.run?.outcome ?? null
   let error: string | undefined = record.run?.error
@@ -334,8 +340,9 @@ function written(
   }
   const warnings = complete ? withoutWarning(record.warnings, "UNHARVESTED_SLEEP") : record.warnings
   const out = [...(record.files?.out ?? []).filter((file) => !moved.some((item) => item.path === file.path)), ...moved]
-  // The laptop's copy is replaced and verified only when a transcript was exported.
-  const base = omit(record, "warnings")
+  // The laptop's copy is replaced and verified only when a transcript was exported. A harvested slot work is awake
+  // again: its own server ran for the export, so its record no longer says asleep, whatever the shared machine does.
+  const base = record.slot === true && record.slept !== undefined ? omit(record, "warnings", "slept") : omit(record, "warnings")
   // The export's report is the guest's latest word; a harvest without one keeps the record's (a partial export of a
   // running tree reports the run before the current one).
   const done = fetched.exported?.run.done ?? record.done
