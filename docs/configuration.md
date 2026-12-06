@@ -102,8 +102,10 @@ label.
 
 `boxd_ensure` with `select: "orphans"` adopts every actionable orphan that `/boxd` lists. It reads the guest's
 `describe`, writes a record from the machine's folder, repository and root session, and sets this ledger's labels. It
-runs no setup, clone, upgrade or resize. A busy orphan, or one waiting on a person, is adopted and left running; one
-whose `describe` fails is skipped with its error.
+runs no setup, clone, upgrade or resize. `workIds` names the orphans to adopt, and `limit` takes at most that many
+eligible ones in machine name then region order, so a large organisation is cleared in bounded batches. A busy orphan,
+or one waiting on a person, is adopted and left running; one whose `describe` fails is skipped with its error. A
+dry run answers the same skip reasons the call would, with no next step only on an orphan it can adopt.
 
 An adopted orphan is removed by rule: `boxd_harvest` with `select: "adopted-idle"` saves every adopted orphan whose
 sessions are idle or absent and that waits on no person, then `boxd_drop` with the same select removes each that passes

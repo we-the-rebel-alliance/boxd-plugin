@@ -174,7 +174,10 @@ None.
   kept by a `keep` selector, a golden builder, or an orphan with its reason and whether the plugin may act on it.
   `ensure` with
   `{ select: "orphans" }` adopts every actionable orphan: it reads the guest's `describe`, writes a record and sets this
-  ledger's labels, without setup, clone, upgrade or resize. A busy or waiting orphan is adopted and left running; a
+  ledger's labels, without setup, clone, upgrade or resize. `workIds` names the orphans to adopt, and `limit` takes at
+  most that many eligible ones in machine name then region order, so a large organisation is cleared in batches and
+  the loads stay bounded. A named work id with no adoptable orphan answers one `skipped` result with its reason, and no
+  machine the call did not name comes back. A busy or waiting orphan is adopted and left running; a
   hibernated orphan is woken for the read and left running. One whose `describe` fails is skipped with its error. A
   machine the build before the rebuild started (a session with another `owner` and no `ledger` label) is taken over
   first: the plugin's helper adopts its running server's password, so the same session continues, and a stub fences

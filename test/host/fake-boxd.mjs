@@ -211,7 +211,7 @@ function fault(verb) {
   }
 }
 
-function machineJson(machine, full) {
+function machineJson(machine, full, listIsolation = false) {
   return {
     name: machine.name,
     ...(full || machine.listIds ? { id: machine.id } : {}),
@@ -223,9 +223,9 @@ function machineJson(machine, full) {
     source: machine.source,
     sharing: machine.sharing,
     labels: machine.labels,
+    ...(full || listIsolation ? { isolated: machine.isolated ? "yes" : "no" } : {}),
     ...(full
       ? {
-          isolated: machine.isolated ? "yes" : "no",
           auto_suspend: machine.autoSuspend === 0 ? "off" : `${machine.autoSuspend}s`,
           auto_hibernate: machine.autoHibernate === 0 ? "off" : `${machine.autoHibernate}s`,
           idle_ignore_outbound: machine.ignoreOutbound,
@@ -249,7 +249,7 @@ if ((verb.startsWith("machine ") || verb.startsWith("snapshots ")) && region !==
 switch (verb) {
   case "machine list": {
     const state = read()
-    out(state.machines.filter((machine) => machine.status !== "destroyed" && (region === "all" || machine.region === region)).map((machine) => machineJson({ ...machine, listIds: state.listIds }, false)))
+    out(state.machines.filter((machine) => machine.status !== "destroyed" && (region === "all" || machine.region === region)).map((machine) => machineJson({ ...machine, listIds: state.listIds }, false, state.listIsolation)))
     break
   }
   case "machine get": {
