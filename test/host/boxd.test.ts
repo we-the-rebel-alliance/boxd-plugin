@@ -527,6 +527,91 @@ describe("the plugin on OpenCode 2.4.1", () => {
     }
   })
 
+  test("boxd_status answers the machine classes and the orphans when include names machines", async () => {
+    const host = await startHost({ options: { keep: ["team=lead"] } })
+    try {
+      // A work here, another ledger's work, a kept machine, a golden builder, an actionable orphan and an orphan no
+      // rule may act on: every class, and one orphan more than the limit the call passes.
+      const sessionID = await session(host, "build")
+      const ready = await attempt(host, sessionID, "build", "boxd_ensure", "reject", { workId: "ours" })
+      expect(ready.ok, String(ready.error)).toBe(true)
+      host.boxd.seed("oc-theirs", { region: "fra", status: "running", labels: { ledger: "0123456789", owner: "boxd", role: "session", work: "theirs" } })
+      host.boxd.seed("lead-one", { region: "fra", status: "running", labels: { team: "lead" } })
+      host.boxd.seed("oc-gb-fra-2x8-abc123", { region: "fra", status: "running", labels: { role: "golden-builder" } })
+      host.boxd.seed("oc-leftover", { region: "fra", status: "running", labels: { owner: "boxd", role: "session", work: "leftover" } })
+      host.boxd.seed("ci-runner", { region: "fra", status: "running", labels: {} })
+      // The issue's own call, over the registered host: one orphan, actionable first, and one more it left out.
+      const answer = await until("status answers the machine classes", async () => {
+        const status = await attempt(host, sessionID, "build", "boxd_status", "reject", { include: ["machines"], limit: 1 })
+        if (!status.ok) return false
+        const machines = (status.output as { machines?: { counts?: Record<string, number>; orphans?: Array<{ machine: string; actionable: boolean }> } }).machines
+        return machines?.counts?.orphan === 2 ? status : false
+      })
+      expect(answer.output).toMatchObject({
+        state: "ok",
+        trust: "untrusted",
+        machines: {
+          counts: { work: 1, registry: 0, "other-ledger": 1, kept: 1, golden: 1, orphan: 2 },
+          orphans: [expect.objectContaining({ machine: "oc-leftover", region: "fra", actionable: true, why: "legacy-labels" })],
+          more: 1,
+          works: 1,
+        },
+      })
+      // limit named the works too, so one answer carries both figures; the machine limit is boxd's own figures.
+      expect(answer.output).toMatchObject({ counts: { ready: 1 }, machines: { limit: 600, inUse: 6, free: 594 } })
+      // A bare call and a cost-only call keep their exact existing shapes.
+      const bare = await statusThroughRpc(host, sessionID)
+      expect(Object.keys(bare).sort()).toEqual(["accounts", "host", "name", "nextStep", "state", "unguardedAgents", "version"])
+      const cost = await attempt(host, sessionID, "build", "boxd_status", "reject", { include: ["cost"] })
+      expect(cost.ok).toBe(true)
+      expect(Object.keys(cost.output as object).sort()).toEqual(["asOf", "cost", "state"])
+      // The cost block beside the machine classes, with a view: the works carry cost and hours, which the contract's
+      // own check of this answer would refuse if the work shape did not declare them.
+      const both = await attempt(host, sessionID, "build", "boxd_status", "reject", { include: ["cost", "machines"], view: "all" })
+      expect(both.ok, String(both.error)).toBe(true)
+      expect(both.output).toMatchObject({
+        state: "ok",
+        machines: { works: 1 },
+        works: [expect.objectContaining({ workId: "ours", cost: { machine: null, model: null }, hours: expect.objectContaining({ seconds: expect.any(Object) }) })],
+      })
+      const attention = await attempt(host, sessionID, "build", "boxd_status", "reject", { include: ["cost", "machines"], limit: 1 })
+      expect(attention.ok, String(attention.error)).toBe(true)
+      expect(attention.output).toMatchObject({ state: "ok", machines: { works: 1 }, counts: { ready: 1 } })
+    } finally {
+      await host.close()
+    }
+  })
+
+  test("include machines without view or limit keeps the schema's default limit, not the report's 10", async () => {
+    const host = await startHost()
+    try {
+      // More orphans than either cut: 26 leaves 25 under the schema's default and 10 under the report's, so the
+      // assertion tells the two apart. Seeded before any call, so the first listing the fleet read takes sees them all.
+      for (let index = 0; index < 26; index++) {
+        const id = `left-${String(index).padStart(2, "0")}`
+        host.boxd.seed(`oc-${id}`, { region: "fra", status: "running", labels: { owner: "boxd", role: "session", work: id } })
+      }
+      const sessionID = await session(host, "build")
+      // The issue's own call through the registered host: no view and no limit, so `fleetRead` decides the bound.
+      const answer = await until("status answers every orphan the default limit allows", async () => {
+        const status = await attempt(host, sessionID, "build", "boxd_status", "reject", { include: ["machines"] })
+        if (!status.ok) return false
+        const machines = (status.output as { machines?: { counts?: Record<string, number> } }).machines
+        return machines?.counts?.orphan === 26 ? status : false
+      })
+      expect(answer.output).toMatchObject({
+        state: "ok",
+        machines: { more: 1 },
+      })
+      const machines = (answer.output as { machines: { orphans: ReadonlyArray<{ machine: string }> } }).machines
+      // 25 orphans and one left out: the schema's DEFAULT_LIMIT, where `/boxd`'s cut of 10 would answer 16 more.
+      expect(machines.orphans).toHaveLength(DEFAULT_LIMIT)
+      expect(machines.orphans[0]!.machine).toBe("oc-left-00")
+    } finally {
+      await host.close()
+    }
+  })
+
   test("boxd_status groups the open works by product", async () => {
     const host = await startHost()
     try {
@@ -817,6 +902,21 @@ describe("the plugin on OpenCode 2.4.1", () => {
       const calls = host.boxd.calls()
       expect(calls.some((call) => call.startsWith("manage usage --since ") && call.includes("--until ") && call.endsWith("--json"))).toBe(true)
       expect(calls.some((call) => call.startsWith("manage billing activity --since ") && call.includes("--all"))).toBe(true)
+    } finally {
+      await host.close()
+    }
+  })
+
+  test("a machine listing that failed is refused by include machines, never answered as zero orphans", async () => {
+    const host = await startHost()
+    try {
+      const sessionID = await session(host, "build")
+      // The CLI answers this one listing with its signed-out answer, which boxd's provider reports as a sign-in.
+      host.boxd.fake.fault("machine list", { stderr: "Not logged in. Run `boxd auth login` first.", code: 1 })
+      const refused = await attempt(host, sessionID, "build", "boxd_status", "reject", { include: ["machines"] })
+      expect(refused.ok).toBe(false)
+      expect(refused.error).toContain("NEEDS_SIGN_IN")
+      expect(refused.error).toContain("machine listing failed")
     } finally {
       await host.close()
     }

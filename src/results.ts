@@ -445,7 +445,14 @@ export interface StatusResult {
   readonly budget?: BudgetState
   readonly images?: ReadonlyArray<{ readonly region: Region; readonly name: string; readonly opencode: string; readonly size: Size; readonly inUse: boolean }>
   readonly warnings?: readonly WarningCode[]
-  readonly cli: { readonly signedIn: boolean; readonly version: string | null }
+  /** Whether boxd's own machine listing answered: the machine classes and the orphans are unread when it did not. */
+  readonly cli: {
+    readonly signedIn: boolean
+    readonly version: string | null
+    /** The listing's failure, redacted, with its code: the reason `signedIn` is false. */
+    readonly error?: string
+    readonly code?: Code
+  }
   readonly health: {
     readonly loopLagMaxMs: number
     readonly children: { readonly now: number; readonly cap: number }

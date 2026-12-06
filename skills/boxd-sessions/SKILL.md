@@ -91,8 +91,12 @@ recovers it in this order:
 ## Orphans
 
 A machine belongs to a work here, to another ledger, to a `keep` selector, to a golden builder, or to no one. The last
-are orphans: the fleet status lists each with its reason and whether the plugin may act on it. Only a session machine is
-actionable, and a shared machine never is: it holds a slot per work, so it is never one work to adopt.
+are orphans: the fleet status lists each with its reason and whether the plugin may act on it, and
+`tools.boxd.status({ include: ["machines"] })` answers the same to an agent or an automation, without a person opening
+`/boxd`: `machines.counts` has each class, `machines.orphans` lists each orphan with its region, state, why, whether a
+rule may act on it and one next call, actionable first, and `machines.more` counts the ones the limit left out. Only a
+session machine is actionable, and a shared machine never is: it holds a slot per work, so it is never one work to adopt.
+A machine listing that fails is refused with the listing's own reason, never answered as a fleet with no orphan.
 `tools.boxd.ensure({ select: "orphans" })` adopts every actionable orphan: it reads the guest's `describe`,
 writes a record from the machine's folder, repository and root session, and sets this ledger's labels. It runs no setup,
 clone, upgrade or resize. `workIds` names the orphans to adopt, and `limit` takes at most that many eligible ones in

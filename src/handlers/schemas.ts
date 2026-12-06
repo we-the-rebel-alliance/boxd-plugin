@@ -110,8 +110,9 @@ export const STATUS_INPUT: JsonSchema = object({
   },
   include: {
     type: "array",
-    items: { type: "string", enum: ["cost"] },
-    description: 'The figures to add: "cost" with day reconciles that day against boxd\'s metered usage and what it charged.',
+    items: { type: "string", enum: ["cost", "machines"] },
+    description:
+      'The figures to add: "cost" with day reconciles that day against boxd\'s metered usage and what it charged; "machines" answers the organisation\'s machine classes, its orphans and the limit figures, each orphan with its reason and one next call, bounded by limit.',
   },
   day: {
     type: "string",

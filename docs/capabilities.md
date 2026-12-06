@@ -228,3 +228,16 @@ Each orphan carries its region, status, why and whether the plugin may act on it
 has the next step "label it, or add a selector to keep". A shared machine, `oc-shared-<name>` or one carrying
 `shared=`, is never actionable either: it holds a slot per work, so it is never one work to adopt, and its next step is
 "leave it: a shared machine holds a slot per work". Counts by class sit beside the list, which is capped with `more`.
+
+`boxd_status({ include: ["machines"] })` answers the same classification to an agent, a Code Mode program or a script:
+`machines.counts` has each class, `machines.orphans` lists the machines no work owns, each with its region, state, why,
+whether a rule may act on it and one next call, actionable first, and `machines.more` counts the orphans the limit left
+out. The limit figures sit beside them, as `/boxd` shows them: `limit`, `inUse`, `free`, `byState`, `works` and each
+region's row in `perRegion`. A call that names `view` or `limit` beside `include: ["machines"]` carries the works it
+asked for too, and one that names `include: ["cost"]` carries the cost block, so every figure a caller wants arrives in
+one answer. The orphan list is bounded by `limit`, 25 by default, not the shorter list `/boxd` reads.
+
+A machine listing that fails leaves nothing to classify, so `include: ["machines"]` is refused with the listing's own
+code and reason, as `/boxd` says the figures were not read, and never answered as a fleet with no orphan. `by` beside
+`include: ["machines"]` is refused too: the include answers classes, the label groups answer one label's works, and the
+message names the call for each.

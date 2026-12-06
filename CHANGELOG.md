@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `boxd_status({ include: ["machines"] })` answers the organisation's machine classes and its limit figures to an
+  agent, a Code Mode program or a script, not only to a person running `/boxd`: `machines.counts` has each class,
+  `machines.orphans` lists the machines no work owns with their region, state, why, whether a rule may act on them and
+  one next call, actionable first, and `machines.more` counts the rest. `limit`, `inUse`, `free`, `byState`, `works` and
+  `perRegion` sit beside them. A `view` or `limit` beside the include carries the works too, with the `cost` and `hours`
+  each work gains from `include: ["cost"]`, and `include: ["cost"]` carries the cost block. The orphan list takes the
+  schema's default limit of 25, not the report's 10. A machine listing that fails is refused with the listing's own code
+  and reason rather than answered as a fleet with no orphan, and `by` beside the include is refused.
 - `boxd_harvest` starts a sleeping slot work's own OpenCode server before it exports, as `boxd_drop` and `boxd_submit`
   already do, and its record stops saying asleep. A slot work slept alone leaves its shared machine running for the other
   slots, or a machine woken for it comes back with no slot server, so harvesting it answered `GUEST_SERVER_DOWN` and
