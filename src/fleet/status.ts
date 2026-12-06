@@ -57,7 +57,7 @@ import { classifyMachines, keptBy, machineSummary, type Classified } from "./orp
 export type StatusView = "attention" | "all" | "counts"
 /** The views a status call may ask for, in the order the schema lists them. */
 export const STATUS_VIEWS: readonly StatusView[] = ["attention", "all", "counts"]
-export type StatusInclude = "credentials" | "cost" | "images" | "closed"
+export type StatusInclude = "credentials" | "cost" | "images" | "closed" | "machines"
 
 export interface StatusInput {
   readonly view: StatusView
@@ -96,7 +96,7 @@ const STUCK_MS = 10 * 60_000
 /** A `leaseDays` timer ending within this long is `lease-expiring`. */
 const LEASE_WARN_MS = 24 * 60 * 60_000
 const WORK_ID = /^[a-z][a-z0-9-]{0,24}$/
-const INCLUDES: readonly StatusInclude[] = ["credentials", "cost", "images", "closed"]
+const INCLUDES: readonly StatusInclude[] = ["credentials", "cost", "images", "closed", "machines"]
 
 const invalid = (field: string, message: string) => boxdError("NAME_INVALID", message, { field })
 
@@ -172,6 +172,9 @@ export function statusInput(raw: Record<string, unknown>, now = new Date()): Sta
     if (!includes.includes("cost")) throw invalid("day", 'day reads boxd\'s metered usage, so it needs include: ["cost"].')
     day = value
   }
+  // `by` answers the label groups and nothing else, so a call that also asks for the machine classes would silently lose
+  // one of the two. Refuse it and say which call answers each.
+  if (includes.includes("machines") && by !== undefined) throw invalid("include", 'include: ["machines"] cannot be combined with by: ask for the machine classes without by, and the label groups without "machines".')
   return {
     view: view as StatusView,
     ...(by ? { by } : {}),

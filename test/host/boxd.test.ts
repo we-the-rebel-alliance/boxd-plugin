@@ -527,6 +527,49 @@ describe("the plugin on OpenCode 2.4.1", () => {
     }
   })
 
+  test("boxd_status answers the machine classes and the orphans when include names machines", async () => {
+    const host = await startHost({ options: { keep: ["team=lead"] } })
+    try {
+      // A work here, another ledger's work, a kept machine, a golden builder, an actionable orphan and an orphan no
+      // rule may act on: every class, and one orphan more than the limit the call passes.
+      const sessionID = await session(host, "build")
+      const ready = await attempt(host, sessionID, "build", "boxd_ensure", "reject", { workId: "ours" })
+      expect(ready.ok, String(ready.error)).toBe(true)
+      host.boxd.seed("oc-theirs", { region: "fra", status: "running", labels: { ledger: "0123456789", owner: "boxd", role: "session", work: "theirs" } })
+      host.boxd.seed("lead-one", { region: "fra", status: "running", labels: { team: "lead" } })
+      host.boxd.seed("oc-gb-fra-2x8-abc123", { region: "fra", status: "running", labels: { role: "golden-builder" } })
+      host.boxd.seed("oc-leftover", { region: "fra", status: "running", labels: { owner: "boxd", role: "session", work: "leftover" } })
+      host.boxd.seed("ci-runner", { region: "fra", status: "running", labels: {} })
+      // The issue's own call, over the registered host: one orphan, actionable first, and one more it left out.
+      const answer = await until("status answers the machine classes", async () => {
+        const status = await attempt(host, sessionID, "build", "boxd_status", "reject", { include: ["machines"], limit: 1 })
+        if (!status.ok) return false
+        const machines = (status.output as { machines?: { counts?: Record<string, number>; orphans?: Array<{ machine: string; actionable: boolean }> } }).machines
+        return machines?.counts?.orphan === 2 ? status : false
+      })
+      expect(answer.output).toMatchObject({
+        state: "ok",
+        trust: "untrusted",
+        machines: {
+          counts: { work: 1, registry: 0, "other-ledger": 1, kept: 1, golden: 1, orphan: 2 },
+          orphans: [expect.objectContaining({ machine: "oc-leftover", region: "fra", actionable: true, why: "legacy-labels" })],
+          more: 1,
+          works: 1,
+        },
+      })
+      // limit named the works too, so one answer carries both figures; the machine limit is boxd's own figures.
+      expect(answer.output).toMatchObject({ counts: { ready: 1 }, machines: { limit: 600, inUse: 6, free: 594 } })
+      // A bare call and a cost-only call keep their exact existing shapes.
+      const bare = await statusThroughRpc(host, sessionID)
+      expect(Object.keys(bare).sort()).toEqual(["accounts", "host", "name", "nextStep", "state", "unguardedAgents", "version"])
+      const cost = await attempt(host, sessionID, "build", "boxd_status", "reject", { include: ["cost"] })
+      expect(cost.ok).toBe(true)
+      expect(Object.keys(cost.output as object).sort()).toEqual(["asOf", "cost", "state"])
+    } finally {
+      await host.close()
+    }
+  })
+
   test("boxd_status groups the open works by product", async () => {
     const host = await startHost()
     try {

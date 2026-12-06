@@ -195,3 +195,100 @@ describe("status carries the guest's done report", () => {
     expect(problems.join(" ")).toContain("done.summary")
   })
 })
+
+describe("status's machines include", () => {
+  /** A golden builder, an actionable orphan and an orphan no rule may act on, beside two works. */
+  async function seeded(): Promise<World> {
+    const w = await twoWorks()
+    w.counter.fake.machine({ name: "oc-gb-fra-2x8-abc123", region: "fra", labels: { role: "golden-builder" } })
+    w.counter.fake.machine({ name: "oc-leftover", region: "fra", labels: { owner: "boxd", role: "session", work: "leftover" } })
+    w.counter.fake.machine({ name: "ci-runner", region: "fra", labels: {} })
+    return w
+  }
+
+  test("the input schema takes machines beside cost, and the fleet check accepts it", () => {
+    const properties = (STATUS_INPUT as { properties: Record<string, { items?: { enum?: readonly string[] }; description?: string }> }).properties
+    expect(properties.include?.items?.enum).toEqual(["cost", "machines"])
+    expect(properties.include?.description).toContain("machine classes")
+    expect(statusInput({ include: ["machines"] })).toMatchObject({ include: ["machines"] })
+    expect(statusInput({ include: ["cost", "machines"] })).toMatchObject({ include: ["cost", "machines"] })
+  })
+
+  test("machines answers the classes, the orphans actionable first, and the limit figures", async () => {
+    world = await seeded()
+    const answer = (await statusHandler(handler(world!)).run({ include: ["machines"] }, call)) as {
+      readonly state: string
+      readonly trust: string
+      readonly machines: {
+        readonly counts: Record<string, number>
+        readonly orphans: ReadonlyArray<{ machine: string; region: string; status: string; why: string; actionable: boolean; next: string }>
+        readonly more: number
+        readonly inUse: number
+        readonly byState: Record<string, number>
+        readonly works: number
+      }
+    }
+    expect(answer).toMatchObject({ state: "ok", trust: "untrusted" })
+    expect(answer.machines.counts).toEqual({ work: 2, registry: 0, "other-ledger": 0, kept: 0, golden: 1, orphan: 2 })
+    // Actionable first: oc-leftover is a session machine, ci-runner is someone else's.
+    expect(answer.machines.orphans).toEqual([
+      { machine: "oc-leftover", region: "fra", status: "running", why: "legacy-labels", actionable: true, next: 'boxd_ensure({ workId: "leftover" }) adopts it' },
+      { machine: "ci-runner", region: "fra", status: "running", why: "no-ledger", actionable: false, next: "label it, or add a selector to keep" },
+    ])
+    expect(answer.machines.more).toBe(0)
+    expect(answer.machines).toMatchObject({ inUse: 5, works: 2 })
+    // No works, no cost and no counts: the call named nothing beside machines.
+    expect(answer).not.toHaveProperty("works")
+    expect(answer).not.toHaveProperty("cost")
+    expect(answer).not.toHaveProperty("counts")
+  })
+
+  test("limit bounds the orphan list, and the works answer is left out until a view or limit asks for it", async () => {
+    world = await seeded()
+    const one = (await statusHandler(handler(world!)).run({ include: ["machines"], limit: 1 }, call)) as {
+      readonly machines: { readonly orphans: ReadonlyArray<{ machine: string }>; readonly more: number }
+      readonly counts: Record<string, number>
+      readonly more: number
+    }
+    expect(one.machines.orphans.map((orphan) => orphan.machine)).toEqual(["oc-leftover"])
+    expect(one.machines.more).toBe(1)
+    // limit asks for the works too, so both figures arrive in one answer.
+    expect(one.counts).toEqual({ busy: 2 })
+    expect(one.more).toBe(0)
+  })
+
+  test("cost beside machines answers both blocks", async () => {
+    world = await seeded()
+    const both = (await statusHandler(handler(world!)).run({ include: ["cost", "machines"] }, call)) as Record<string, unknown>
+    expect(both).toMatchObject({ state: "ok" })
+    expect(both.machines).toMatchObject({ inUse: 5, works: 2 })
+    expect(both.cost).toMatchObject({ currency: expect.any(String) })
+    // cost alone keeps its exact existing shape, with no machines block.
+    const cost = (await statusHandler(handler(world!)).run({ include: ["cost"] }, call)) as Record<string, unknown>
+    expect(cost).not.toHaveProperty("machines")
+    expect(Object.keys(cost).sort()).toEqual(["asOf", "cost", "state"])
+  })
+
+  test("the orphan list is bounded by the schema's default limit, not the report's 10", async () => {
+    world = await startWorld()
+    // Twelve actionable orphans: more than the report's cut, fewer than the schema's default.
+    for (let index = 0; index < 12; index++) {
+      world.counter.fake.machine({ name: `oc-left-${String(index).padStart(2, "0")}`, region: "fra", labels: { owner: "boxd", role: "session", work: `left-${String(index).padStart(2, "0")}` } })
+    }
+    const answer = (await statusHandler(handler(world!)).run({ include: ["machines"] }, call)) as { readonly machines: { readonly orphans: readonly unknown[]; readonly more: number } }
+    expect(answer.machines.orphans).toHaveLength(12)
+    expect(answer.machines.more).toBe(0)
+  })
+
+  test("a bare call still answers the contract's plugin status, and no machines block", async () => {
+    world = await seeded()
+    const page = (await statusHandler(handler(world!)).run({}, call)) as Record<string, unknown>
+    expect(Object.keys(page).sort()).toEqual(["accounts", "host", "name", "nextStep", "state", "unguardedAgents", "version"])
+  })
+
+  test("machines beside by is refused rather than losing one of the two answers", async () => {
+    expect(() => statusInput({ include: ["machines"], by: "product" })).toThrow(/cannot be combined with by/)
+    // Together they would answer neither the classes nor the groups, so the caller is told to ask each on its own.
+    expect(statusInput({ by: "product" })).toMatchObject({ by: "product", include: [] })
+  })
+})

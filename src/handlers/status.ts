@@ -3,7 +3,7 @@ import { NO_ACCOUNTS, STATUS_SCHEMA, statusAnswer } from "@we-the-rebel-alliance
 import type { JsonSchema } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import type { MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
 import { manifest, VERSION } from "../manifest.js"
-import { WORK_LABEL_KEYS } from "../ports.js"
+import { REGIONS, WORK_LABEL_KEYS } from "../ports.js"
 import type { StatusResult } from "../results.js"
 import { worksSnapshot } from "../status.js"
 import { guarded } from "./run.js"
@@ -323,7 +323,94 @@ const WORKS_OUTPUT: JsonSchema = {
   ],
 }
 
-const OUTPUT: JsonSchema = { anyOf: [STATUS_SCHEMA, LIST, LABEL_GROUPS, COST_OUTPUT, WORKS_OUTPUT] }
+/** One machine class's count; a class no machine is in is still stated, at 0. */
+const MACHINE_CLASSES = ["work", "registry", "other-ledger", "kept", "golden", "orphan"] as const
+
+const ORPHAN: JsonSchema = {
+  type: "object",
+  properties: {
+    machine: { type: "string", minLength: 1 },
+    region: { type: "string", enum: [...REGIONS] },
+    status: { type: "string", minLength: 1 },
+    why: { type: "string", enum: ["no-ledger", "no-record", "legacy-labels"] },
+    actionable: { type: "boolean" },
+    next: { type: "string", minLength: 1 },
+  },
+  required: ["machine", "region", "status", "why", "actionable", "next"],
+  additionalProperties: false,
+}
+
+const MACHINE_SUMMARY: JsonSchema = {
+  type: "object",
+  properties: {
+    counts: {
+      type: "object",
+      properties: Object.fromEntries(MACHINE_CLASSES.map((name) => [name, { type: "integer", minimum: 0 }])),
+      required: [...MACHINE_CLASSES],
+      additionalProperties: false,
+    },
+    orphans: { type: "array", items: ORPHAN },
+    more: { type: "integer", minimum: 0 },
+    limit: { anyOf: [{ type: "integer", minimum: 0 }, { type: "null" }] },
+    inUse: { type: "integer", minimum: 0 },
+    free: { anyOf: [{ type: "integer", minimum: 0 }, { type: "null" }] },
+    byState: {
+      type: "object",
+      properties: Object.fromEntries(["running", "starting", "standby", "hibernated", "stopped", "other"].map((name) => [name, { type: "integer", minimum: 0 }])),
+      required: ["running", "starting", "standby", "hibernated", "stopped", "other"],
+      additionalProperties: false,
+    },
+    works: { type: "integer", minimum: 0 },
+    perRegion: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          region: { type: "string", enum: [...REGIONS] },
+          limit: { anyOf: [{ type: "integer", minimum: 0 }, { type: "null" }] },
+          inUse: { type: "integer", minimum: 0 },
+          free: { anyOf: [{ type: "integer", minimum: 0 }, { type: "null" }] },
+          byState: {
+            type: "object",
+            properties: Object.fromEntries(["running", "starting", "standby", "hibernated", "stopped", "other"].map((name) => [name, { type: "integer", minimum: 0 }])),
+            required: ["running", "starting", "standby", "hibernated", "stopped", "other"],
+            additionalProperties: false,
+          },
+          works: { type: "integer", minimum: 0 },
+        },
+        required: ["region", "limit", "inUse", "free", "byState", "works"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["counts", "orphans", "more", "limit", "inUse", "free", "byState", "works", "perRegion"],
+  additionalProperties: false,
+}
+
+/**
+ * The machines answer: the classes, the orphans and the limit figures. A call that also names view or limit carries the
+ * works it asked for, and one that also includes "cost" carries the cost block, so every figure a caller asked for
+ * arrives in one answer instead of needing a second call.
+ */
+const MACHINES_OUTPUT: JsonSchema = {
+  type: "object",
+  properties: {
+    state: { type: "string", enum: ["ok"] },
+    asOf: { type: "string", minLength: 1 },
+    machines: MACHINE_SUMMARY,
+    cost: COST,
+    counts: { type: "object", additionalProperties: { type: "integer", minimum: 0 } },
+    works: { type: "array", items: WORK_ITEM_SCHEMA },
+    attention: { type: "array", items: ATTENTION_ITEM_SCHEMA },
+    groups: { type: "array", items: GROUP_ITEM_SCHEMA },
+    more: { type: "integer", minimum: 0 },
+    trust: { type: "string", enum: ["untrusted"] },
+  },
+  required: ["state", "asOf", "machines", "trust"],
+  additionalProperties: false,
+}
+
+const OUTPUT: JsonSchema = { anyOf: [STATUS_SCHEMA, LIST, LABEL_GROUPS, COST_OUTPUT, WORKS_OUTPUT, MACHINES_OUTPUT] }
 
 /**
  * The works answer: the fleet read's own `works` or `attention` items and `more`, with the counts, for the views that
@@ -344,7 +431,7 @@ function worksAnswer(fleet: StatusResult): Record<string, unknown> {
 }
 
 const DESCRIPTION =
-  "The plugin's own state: its host range, its problems, the agents that lack its access rules, and the one next step. It holds no account or credential; sign in with the boxd CLI, and use probe for the local machine identity. It never reads a guest, so it never wakes a machine. Pass view with attention (the default: the works that need a decision, worst first, each with its why and one next call; more than three that share a reason and a code fold into one groups line with its count, work ids and one next call), all (every open work with its labels, region, phase, outcome, saved state, done report, lastActivityAt and, for a slot work, its shared machine) or counts (the fleet's figures only), and limit (1 to 300) to bound attention or all; more counts the works beyond the limit. A call that names neither view nor limit answers the plugin status. Pass by with product, role, feature or task to group the open works by that label: the answer carries groups with awake, busy, asleep, open, cost per hour, today's running hours and today's estimated machine cost for each value, and where narrows the count to works carrying those labels. A work closed today still adds its cost. Pass include: [\"cost\"] for the cost block, and with day, a past local YYYY-MM-DD, reconcile that day's machine cost by product with boxd's metered usage and what it charged: the answer then carries cost.reconcile with its lines, charged, totals and complete. Pass list: \"works\" for the works list (id, phase and whether the work is done) a consumer binds as the boxd.works.list snapshot. For the fleet's counts, cost and per-work next calls, a person runs /boxd and an agent uses boxd_job or boxd_events_list."
+  "The plugin's own state: its host range, its problems, the agents that lack its access rules, and the one next step. It holds no account or credential; sign in with the boxd CLI, and use probe for the local machine identity. It never reads a guest, so it never wakes a machine. Pass view with attention (the default: the works that need a decision, worst first, each with its why and one next call; more than three that share a reason and a code fold into one groups line with its count, work ids and one next call), all (every open work with its labels, region, phase, outcome, saved state, done report, lastActivityAt and, for a slot work, its shared machine) or counts (the fleet's figures only), and limit (1 to 300) to bound attention or all; more counts the works beyond the limit. A call that names neither view nor limit answers the plugin status. Pass by with product, role, feature or task to group the open works by that label: the answer carries groups with awake, busy, asleep, open, cost per hour, today's running hours and today's estimated machine cost for each value, and where narrows the count to works carrying those labels. A work closed today still adds its cost. Pass include: [\"cost\"] for the cost block, and with day, a past local YYYY-MM-DD, reconcile that day's machine cost by product with boxd's metered usage and what it charged: the answer then carries cost.reconcile with its lines, charged, totals and complete. Pass include: [\"machines\"] for the organisation's machine classes and its limit figures: machines counts every machine by class (a work here, a registry machine, another ledger's work, kept, a golden builder or an orphan), inUse, free, byState and perRegion against boxd's limit, and works; machines.orphans lists the machines no work owns, each with its region, state, why, whether a rule may act on it and its one next call, actionable first and bounded by limit, with machines.more counting the rest. A call that names view or limit beside include: [\"machines\"] carries the works too, and one that names cost carries both blocks. Pass list: \"works\" for the works list (id, phase and whether the work is done) a consumer binds as the boxd.works.list snapshot. For the fleet's counts, cost and per-work next calls, a person runs /boxd and an agent uses boxd_job or boxd_events_list."
 
 /** The status handler. */
 export function statusHandler(deps: StatusDeps): MethodHandler {
@@ -363,6 +450,7 @@ export function statusHandler(deps: StatusDeps): MethodHandler {
         }
         const includes = Array.isArray(input.include) ? input.include : []
         const wantsCost = includes.includes("cost")
+        const wantsMachines = includes.includes("machines")
         const wantsLabels = input.by !== undefined || input.where !== undefined
         // view and limit ask for the fleet's works, a shape of the plugin's own; a status call that names neither by,
         // where, include nor view answers the contract's plugin status at the end.
@@ -371,6 +459,19 @@ export function statusHandler(deps: StatusDeps): MethodHandler {
           (value) => ({ value }) as const,
           (error: unknown) => ({ error }) as const,
         )
+        if (wantsMachines) {
+          if ("error" in fleet) throw fleet.error
+          // The works answer and the cost block come along when the call asked for them, so one call answers every
+          // figure it named. Without them the answer is the machine classes, the orphans and the limit figures alone.
+          return {
+            state: "ok",
+            asOf: fleet.value.asOf,
+            machines: fleet.value.machines,
+            ...(wantsCost ? { cost: fleet.value.cost } : {}),
+            ...(wantsWorks ? worksAnswer(fleet.value) : {}),
+            trust: "untrusted" as const,
+          }
+        }
         if (wantsCost) {
           if ("error" in fleet) throw fleet.error
           if (input.day !== undefined && !fleet.value.cost.reconcile) throw new Error("the status read did not answer the reconciliation it was asked for")
