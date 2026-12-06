@@ -5,6 +5,10 @@
 - A work that changes phase or closes after local midnight before the watcher's next tick keeps the day it left, so its
   `cost:<YYYY-MM-DD>` event, its OTLP `cost.line` and its `cost.reconcile` estimate are no longer lost (boxd-plugin#251).
   A closed work now reports those days up to its close as well as its `cost:life`, as `docs/automations.md` says.
+- A `boxd_resume` that brings a slot work's guest to this laptop's OpenCode sends the work's slot, so the upgrade
+  restarts that slot's own server instead of the machine's slotless one. An early `boxd_ensure` answer that comes
+  before the work has a machine (a golden image still building, or a step the call has no time for) names a slot
+  work's shared machine `oc-shared-<name>` instead of `oc-<workId>`, which no create makes for it.
 
 ## 0.1.3 (2026-12-06)
 
