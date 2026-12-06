@@ -298,4 +298,101 @@ describe("the ledger's machine-hours", () => {
     expect(two.cost).toBeCloseTo(machine, 10)
     expect(one.cost + two.cost).toBeCloseTo(machine * 4, 10)
   })
+
+  test("crossing one local midnight keeps the day it left, with its exact seconds and money", async () => {
+    const root = tempRoot("boxd-hours-ended-")
+    roots.push(root)
+    // Half an hour before local midnight, then a phase change half an hour after it.
+    const clock = { now: new Date(2026, 10, 16, 23, 30, 0) }
+    const ledger = new Ledger(root, { now: () => clock.now, rates: () => EUR })
+    const port = ledgerPort(ledger)
+    await ledger.mutate("ended", () => record("ended", { size: "1x4", createdAt: clock.now.toISOString() }))
+    const context = { call: { callId: "hours", source: "watcher" as const } }
+    const change = async (from: Phase | null, to: Phase, at?: Reading) => {
+      await port.appendEvent({ at: clock.now.toISOString(), workId: "ended", from, to, ...(at ? { reading: at } : {}) }, context)
+    }
+
+    await change(null, "busy", reading)
+    clock.now = new Date(2026, 10, 17, 0, 30, 0)
+    await change("busy", "idle")
+
+    const hours = (await ledger.get("ended"))!.hours!
+    // Today's counters hold only the part after midnight, and the day it left is kept whole.
+    expect(hours).toMatchObject({ day: "2026-11-17", todayExistedSeconds: 30 * 60, todayRunningSeconds: 30 * 60 })
+    expect(hours.ended).toEqual([
+      {
+        day: "2026-11-16",
+        seconds: { existed: 30 * 60, running: 30 * 60, asleep: 0 },
+        amount: money(perHour("busy", "1x4", reading, EUR) * 0.5),
+        currency: "EUR",
+        ratesSource: "public",
+      },
+    ])
+    // The money is split exactly: the kept day plus today's counters make the cumulative figure.
+    expect((hours.ended?.[0]?.amount ?? 0) + hours.todayCost).toBeCloseTo(hours.cost, 10)
+  })
+
+  test("crossing several local midnights keeps every day, and a later change never repeats one", async () => {
+    const root = tempRoot("boxd-hours-ended-days-")
+    roots.push(root)
+    const clock = { now: new Date(2026, 10, 16, 22, 0, 0) }
+    const ledger = new Ledger(root, { now: () => clock.now, rates: () => EUR })
+    const port = ledgerPort(ledger)
+    const context = { call: { callId: "hours", source: "watcher" as const } }
+    await ledger.mutate("long", () => record("long", { size: "2x8", createdAt: clock.now.toISOString() }))
+    await port.appendEvent({ at: clock.now.toISOString(), workId: "long", from: null, to: "asleep", reading }, context)
+
+    // Three days later, still asleep: three whole days and the part of the first are kept.
+    clock.now = new Date(2026, 10, 19, 1, 0, 0)
+    await port.appendEvent({ at: clock.now.toISOString(), workId: "long", from: "asleep", to: "idle" }, context)
+    const hours = (await ledger.get("long"))!.hours!
+    const disk = perHour("asleep", "2x8", reading, EUR)
+    expect(hours.ended?.map((entry) => entry.day)).toEqual(["2026-11-16", "2026-11-17", "2026-11-18"])
+    expect(hours.ended?.[0]).toMatchObject({ seconds: { existed: 2 * 3600, running: 0, asleep: 2 * 3600 } })
+    expect(hours.ended?.[1]).toMatchObject({ seconds: { existed: 86_400, running: 0, asleep: 86_400 } })
+    expect(hours.ended?.[2]).toMatchObject({ seconds: { existed: 86_400, running: 0, asleep: 86_400 } })
+    expect(hours.ended?.[1]?.amount).toBe(money(disk * 24))
+    expect(hours.ended?.reduce((sum, entry) => sum + entry.amount, 0) ?? 0).toBeCloseTo(hours.cost - hours.todayCost, 3)
+
+    // A later change on the same day adds no second copy of a day it already kept.
+    clock.now = new Date(2026, 10, 19, 2, 0, 0)
+    await port.appendEvent({ at: clock.now.toISOString(), workId: "long", from: "idle", to: "asleep" }, context)
+    expect((await ledger.get("long"))!.hours?.ended?.map((entry) => entry.day)).toEqual(["2026-11-16", "2026-11-17", "2026-11-18"])
+  })
+
+  test("a day a cost event reported is dropped from the counters, so no restart or second watcher keeps it", async () => {
+    const root = tempRoot("boxd-hours-ended-prune-")
+    roots.push(root)
+    const clock = { now: new Date(2026, 10, 16, 23, 30, 0) }
+    const ledger = new Ledger(root, { now: () => clock.now, rates: () => EUR })
+    const port = ledgerPort(ledger)
+    await ledger.mutate("pruned", () => record("pruned", { size: "1x4", createdAt: clock.now.toISOString() }))
+    const context = { call: { callId: "hours", source: "watcher" as const } }
+    await port.appendEvent({ at: clock.now.toISOString(), workId: "pruned", from: null, to: "idle" }, context)
+    clock.now = new Date(2026, 10, 17, 0, 30, 0)
+    await port.appendEvent({ at: clock.now.toISOString(), workId: "pruned", from: "idle", to: "busy" }, context)
+    expect((await ledger.get("pruned"))!.hours?.ended).toHaveLength(1)
+
+    const wrote = await port.appendEventOnce(
+      {
+        at: clock.now.toISOString(),
+        workId: "pruned",
+        from: "busy",
+        to: "busy",
+        cost: { day: "2026-11-16", seconds: { existed: 1_800, running: 0, asleep: 0 }, amount: 0.1, currency: "EUR", ratesSource: "public" },
+      },
+      "day",
+      "2026-11-16",
+      context,
+    )
+    expect(wrote).toBeDefined()
+    const pruned = (await ledger.get("pruned"))!.hours!
+    expect(pruned.ended).toBeUndefined()
+    expect(pruned).toMatchObject({ todayExistedSeconds: 30 * 60, todayRunningSeconds: 30 * 60 })
+
+    // A crossing after the prune keeps only the days after the reported one.
+    clock.now = new Date(2026, 10, 18, 0, 30, 0)
+    await port.appendEvent({ at: clock.now.toISOString(), workId: "pruned", from: "busy", to: "idle" }, context)
+    expect((await ledger.get("pruned"))!.hours?.ended?.map((entry) => entry.day)).toEqual(["2026-11-17"])
+  })
 })

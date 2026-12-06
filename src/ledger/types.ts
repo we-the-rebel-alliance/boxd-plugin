@@ -121,6 +121,12 @@ export interface WorkWarning {
  * a change of currency starts the money counters again. `reading` and `share` price and split the interval after `at`.
  */
 export interface MeteredHours {
+  /**
+   * Local days whose counters are complete and which no cost event has reported yet, oldest first. A phase change
+   * across one or more local midnights fills each ended day here with its exact seconds and money, so a work that
+   * changes phase or closes after midnight keeps the day it left; the record drops a day once `costDay` reaches it.
+   */
+  readonly ended?: readonly MeteredDay[]
   readonly existedSeconds: number
   readonly runningSeconds: number
   readonly asleepSeconds: number
