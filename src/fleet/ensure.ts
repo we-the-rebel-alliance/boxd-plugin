@@ -92,7 +92,7 @@ import type { CallContext } from "../call.js"
 import { imageName, STILL_BUILDING, type Golden } from "./golden.js"
 import { runList, runOne, type ItemContext } from "./list.js"
 import { phaseOf } from "./model.js"
-import { beforeRebuild, classReason, classifyMachines, type Classified } from "./orphans.js"
+import { beforeRebuild, classReason, classifyMachines, orphanNext, type Classified } from "./orphans.js"
 import { mintWorkSecrets } from "./secrets.js"
 import { omit, openRecord, pause, setupInputOf } from "./sessions-common.js"
 import { inUseOf, limitAtCreate, pickRegion, regionsText, type InFlight, type InUse } from "./regions.js"
@@ -1481,7 +1481,7 @@ async function adoptOrphan(machines: Machines, item: Classified, context: ItemCo
   if (item.machineClass !== "orphan") {
     return skippedOrphan(item, classReason(item), item.machineClass === "work" && item.workId ? `boxd_ensure({ workId: ${JSON.stringify(item.workId)} }) converges it` : "leave it: an owner names it")
   }
-  if (!item.actionable) return skippedOrphan(item, "it is not a session machine", "label it, or add a selector to keep")
+  if (!item.actionable) return skippedOrphan(item, classReason(item), orphanNext(item))
   const workId = item.workId
   if (!workId) return skippedOrphan(item, "its name is not oc-<id>, so no work id can be recorded", 'rename it to oc-<id> with boxd machine rename, then boxd_ensure({ select: "orphans" })')
   if (records.some((record) => record.workId === workId)) {
@@ -1579,7 +1579,7 @@ async function adoptOrphans(machines: Machines, input: Record<string, unknown>, 
   const orphans = classifyMachines(listing.machines, records, ledgerId, options.keep).filter((item) => item.machineClass === "orphan")
   const dryRun = input.dryRun === true
   if (dryRun) {
-    const results = orphans.map((item) => skippedOrphan(item, item.actionable && item.workId ? "an actionable orphan; the call checks its machine and record before adopting" : classReason(item), item.actionable ? undefined : "label it, or add a selector to keep"))
+    const results = orphans.map((item) => skippedOrphan(item, item.actionable && item.workId ? "an actionable orphan; the call checks its machine and record before adopting" : classReason(item), item.actionable ? undefined : orphanNext(item)))
     const counts: Record<string, number> = {}
     for (const result of results) counts[result.state] = (counts[result.state] ?? 0) + 1
     return { state: "done", counts, results, select: "orphans", dryRun: true }
@@ -1890,7 +1890,7 @@ async function restoreRegistry(machines: Machines, input: Record<string, unknown
           skippedOrphan(
             item,
             item.actionable && item.workId ? "an actionable orphan; the restore adopts it after the records" : classReason(item),
-            item.actionable ? undefined : "label it, or add a selector to keep",
+            item.actionable ? undefined : orphanNext(item),
           ),
         ),
       ]

@@ -2,11 +2,14 @@
 
 ## Unreleased
 
+- A shared machine no work records is no longer treated as a single work: `oc-shared-<name>` names no work id, and an
+  unrecorded shared machine, by its `shared=` label or its name, is an orphan no rule may act on. `boxd_status` gives it
+  the next step "leave it: a shared machine holds a slot per work", and `boxd_ensure({ select: "orphans" })` leaves it
+  and every slot on it untouched instead of reading its slotless home and writing one bogus record (boxd-plugin#240).
 - A `boxd_resume` that brings a slot work's guest to this laptop's OpenCode sends the work's slot, so the upgrade
   restarts that slot's own server instead of the machine's slotless one. An early `boxd_ensure` answer that comes
   before the work has a machine (a golden image still building, or a step the call has no time for) names a slot
   work's shared machine `oc-shared-<name>` instead of `oc-<workId>`, which no create makes for it.
-
 - `boxd_status` takes `view` (`attention`, `all` or `counts`) and `limit` (1 to 300). `view: "all"` answers every open
   work with its labels, region, phase, outcome, saved state, done report, lastActivityAt and machine, and
   `view: "attention"` the works that need a decision with each why and next call, folding more than three that share a
