@@ -163,8 +163,8 @@ None.
   first work's region with daily disk backups. It copies the `ledger-id` file, records, exports, patches and
   `untracked/` sets whose digest changed, never locks. A hibernated registry is woken only when there is something to
   copy, and the copy waits until boxd lists it `running`, so an idle registry stays asleep. `/boxd` shows the machine,
-  the time of the last complete copy,
-  the works it holds and a warning when the copy failed or is more than one sweep behind. On an empty ledger,
+  the time of the last complete copy, the works it holds and a warning when the copy failed or is more than one sweep
+  behind. On an empty ledger,
   `ensure` with `{ select: "registry" }` restores that copy: it chooses the organisation's registry (or the one
   `ledger: "<id>"` names; when more than one matches and `ledger` is omitted, the refusal lists them), wakes it, copies
   every record, export, patch and `untracked/` set down, checks each digest, takes the copy's ledger id, and then adopts
@@ -217,5 +217,6 @@ ledger:
 
 Each orphan carries its region, status, why and whether the plugin may act on it. The why is one of "no ledger label",
 "this ledger's label with no record" or "legacy labels only". Only a session machine is actionable; any other orphan
-has the next step "label it, or add a selector to keep". Counts by class sit beside the list, which is capped with
-`more`.
+has the next step "label it, or add a selector to keep". A shared machine, `oc-shared-<name>` or one carrying
+`shared=`, is never actionable either: it holds a slot per work, so it is never one work to adopt, and its next step is
+"leave it: a shared machine holds a slot per work". Counts by class sit beside the list, which is capped with `more`.

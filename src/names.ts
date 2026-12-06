@@ -4,6 +4,8 @@ import { LABEL_VALUE, WORK_LABEL_KEYS, WORK_LABEL_PREFIX, type MachineName, type
 
 const WORK = /^[a-z][a-z0-9-]{0,24}$/
 const SNAPSHOT = /^[a-z0-9][a-z0-9._-]{0,63}$/
+/** The prefix a shared machine's name carries: `oc-shared-<name>`, never `oc-<work id>`. */
+const SHARED_PREFIX = "oc-shared-"
 const REPO = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\.git)?$/
 const REF = /^[A-Za-z0-9._/-]{1,120}$/
 /** OpenCode's model reference: `provider/model`, and `#variant` when the model has one. */
@@ -92,14 +94,13 @@ export function readWorkLabels(labels: Readonly<Record<string, string>>): WorkLa
 }
 
 export function sharedMachineName(name: string): MachineName {
-  return `oc-shared-${assertSharedMachine(name)}` as MachineName
+  return `${SHARED_PREFIX}${assertSharedMachine(name)}` as MachineName
 }
 
 /** The short name from a shared machine's name, or undefined for a machine a work owns. */
 export function sharedAliasOf(machine: string): string | undefined {
-  const prefix = "oc-shared-"
-  if (!machine.startsWith(prefix)) return undefined
-  const name = machine.slice(prefix.length)
+  if (!machine.startsWith(SHARED_PREFIX)) return undefined
+  const name = machine.slice(SHARED_PREFIX.length)
   return WORK.test(name) ? name : undefined
 }
 

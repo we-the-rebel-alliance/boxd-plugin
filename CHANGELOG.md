@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A shared machine no work records is no longer treated as a single work: `oc-shared-<name>` names no work id, and an
+  unrecorded shared machine, by its `shared=` label or its name, is an orphan no rule may act on. `boxd_status` gives it
+  the next step "leave it: a shared machine holds a slot per work", and `boxd_ensure({ select: "orphans" })` leaves it
+  and every slot on it untouched instead of reading its slotless home and writing one bogus record (boxd-plugin#240).
 - A hibernated registry machine is woken before a copy, and the copy waits until boxd lists it `running`: the watcher's
   sweep wakes `oc-reg-<ledgerId>` only when the ledger changed, so an idle registry stays hibernated, and
   `boxd_ensure({ select: "registry" })` wakes it and waits before it copies the ledger back (boxd-plugin#246).

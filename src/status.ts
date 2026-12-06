@@ -148,7 +148,7 @@ function machineClassesText(counts: StatusResult["machines"]["counts"]): string 
 function orphansText(machines: StatusResult["machines"]): string {
   if (!machines.orphans.length) return machines.more ? `${machines.more} more` : "none"
   const items = machines.orphans.map((orphan) => {
-    const action = orphan.actionable ? "actionable" : "not actionable: label it, or add a selector to keep"
+    const action = orphan.actionable ? "actionable" : `not actionable: ${orphan.next}`
     return `${orphan.machine} (${orphan.region}, ${orphan.status}, ${ORPHAN_WHY[orphan.why] ?? orphan.why}, ${action})`
   })
   return `${items.join("; ")}${machines.more ? `; and ${machines.more} more` : ""}`

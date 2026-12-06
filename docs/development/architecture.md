@@ -50,10 +50,10 @@ record, every stored export, every patch and each `untracked/` set whose digest 
 `index.json` or `events.jsonl`. A hibernated registry is woken only when there is something to copy, and both the copy
 and the restore wait until boxd lists it `running`, so an idle registry stays asleep and no copy meets a cold machine.
 A file arrives at a staged path and is renamed over its old copy, and an `untracked/` set moves only after every file
-in it arrived, so a failed copy leaves the last good copy whole. No tool call waits for
-the copy. The registry class is never an orphan, is never adoptable and is not counted against `budget.machines`. The
-copy is append-only: a work whose files leave the local ledger stays on the registry, while status's `works` names the
-records the latest sync found in the local ledger. `/boxd` and `status` show the machine, the time of the last complete
+in it arrived, so a failed copy leaves the last good copy whole. No tool call waits for the copy. The registry class is
+never an orphan, is never adoptable and is not counted against `budget.machines`. The copy is append-only: a work whose
+files leave the local ledger stays on the registry, while status's `works` names the records the latest sync found in
+the local ledger. `/boxd` and `status` show the machine, the time of the last complete
 copy, the works it holds and a warning when the copy is more than one sweep behind or failed. An empty ledger restores
 the copy with `boxd_ensure({ select: "registry" })`; a ledger with records is refused.
 
@@ -64,7 +64,9 @@ another ledger (its `ledger=` label is not this ledger's id), a kept machine (it
 option), a golden builder, or an orphan. An orphan also says why it has no owner: no ledger label, this ledger's label
 without a record, or only the
 plugin's legacy labels. Only a session machine is actionable: `role=session`, or an `oc-<id>` name with the legacy
-labels. Any other orphan is listed with the next step "label it, or add a selector to keep", and no rule ever acts on it.
+labels. A shared machine is never actionable, whether its name is `oc-shared-<name>` or it carries `shared=`: it holds a
+slot per work, so it is never one work to adopt, and it names no work id (`oc-shared-common` is not `oc-common`). Any
+other orphan is listed with the next step "label it, or add a selector to keep", and no rule ever acts on it.
 
 `boxd_ensure({ select: "orphans" })` adopts every actionable orphan: it reads the guest's `describe`, writes a record
 from the machine's own folder, repository and root session, and sets this ledger's labels. It changes nothing on the
