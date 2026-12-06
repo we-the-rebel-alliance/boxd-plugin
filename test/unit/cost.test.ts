@@ -129,6 +129,62 @@ describe("the per-hour estimate (§C.1)", () => {
     expect(block.works?.find((row) => row.workId === "b")?.machine).toBeNull()
   })
 
+  test("every cost.works row carries the machine-seconds the ledger counted and their estimate, with usage available", async () => {
+    const hours = {
+      existedSeconds: 7_200,
+      runningSeconds: 3_600,
+      asleepSeconds: 1_800,
+      todayExistedSeconds: 1_800,
+      todayRunningSeconds: 900,
+      todayAsleepSeconds: 300,
+      cost: 0.5,
+      todayCost: 0.1,
+      currency: "USD",
+      ratesSource: "usage" as const,
+      day: localDay(T0),
+      phase: "asleep" as const,
+      at: T0.toISOString(),
+    }
+    const usage: Usage = { available: true, currency: "USD", total: 1, estimated: false, complete: true, asOf: T0.toISOString(), rates: { ...USD, source: "usage" }, machines: [] }
+    const f = make({ works: [work("a", { hours })], usage })
+    const block = await f.services.cost.block({ works: true, limit: 5 }, tag)
+    expect(block.works?.[0]?.hours).toEqual({
+      seconds: { existed: 7_200, running: 3_600, asleep: 1_800 },
+      estimate: { amount: 0.5, currency: "USD", ratesSource: "usage" },
+    })
+  })
+
+  test("the row's hours show from the ledger alone when usage is unavailable, and read zero before the first phase change", async () => {
+    const hours = {
+      existedSeconds: 3_600,
+      runningSeconds: 1_800,
+      asleepSeconds: 600,
+      todayExistedSeconds: 600,
+      todayRunningSeconds: 300,
+      todayAsleepSeconds: 100,
+      cost: 0.25,
+      todayCost: 0.05,
+      currency: "EUR",
+      ratesSource: "public" as const,
+      day: localDay(T0),
+      phase: "asleep" as const,
+      at: T0.toISOString(),
+    }
+    const member: Usage = { available: false, reason: "boxd's machine usage is for organisation owners and admins." }
+    const f = make({ works: [work("metered", { hours }), work("fresh")], usage: member })
+    const block = await f.services.cost.block({ works: true, limit: 10 }, tag)
+    expect(block.today.machines).toBeNull()
+    expect(block.works?.find((row) => row.workId === "metered")?.hours).toEqual({
+      seconds: { existed: 3_600, running: 1_800, asleep: 600 },
+      estimate: { amount: 0.25, currency: "EUR", ratesSource: "public" },
+    })
+    // The snapshot's fakes carry no counters: the row still answers its shape, reading a work that has just started.
+    expect(block.works?.find((row) => row.workId === "fresh")?.hours).toEqual({
+      seconds: { existed: 0, running: 0, asleep: 0 },
+      estimate: { amount: 0, currency: "EUR", ratesSource: "public" },
+    })
+  })
+
   test("two slot works on one shared machine are counted once, each with its share", async () => {
     const shared = "vm_shared" as never
     const usage: Usage = { available: true, currency: "EUR", total: 0.42, estimated: false, complete: true, asOf: T0.toISOString(), rates: { ...EUR, source: "usage" }, machines: [{ machineId: shared, cost: 0.42 }] }

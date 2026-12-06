@@ -35,6 +35,10 @@
 - `boxd_status` with `by` answers today's estimated machine cost for each label group in `todayCost`, in the cost
   block's currency to two decimals, beside today's running machine-hours; a work closed today still adds its cost, so
   the groups' figures add up to the ledger's own `hours.today` estimate.
+- `boxd_status` with `include: ["cost"]` shows each work's ledger-counted machine-seconds on its `cost.works` row, as
+  `hours: { seconds: { existed, running, asleep }, estimate: { amount, currency, ratesSource } }` beside the money
+  figures, as `docs/capabilities.md` describes. The figures come from the ledger alone, so they show without an owner's
+  sign-in (boxd-plugin#252).
 - **The works of a build before the rebuild are taken over in place.** `boxd_ensure({ select: "orphans" })` adopts a
   machine the old build started with its running OpenCode server and its root session, so the same conversation
   continues, and fences the old build off with a stub that answers `WORK_MOVED`. The guest helper gains the `legacy`

@@ -1216,6 +1216,26 @@ describe("the plugin on OpenCode 2.4.1", () => {
     }
   })
 
+  test("boxd_status answers each work's ledger-counted hours on cost.works", async () => {
+    const host = await startHost()
+    try {
+      const sessionID = await session(host, "build")
+      const ready = await attempt(host, sessionID, "build", "boxd_ensure", "reject", { workId: "metered" })
+      expect(ready.ok, String(ready.error)).toBe(true)
+      // The register checks the answer against the handler's own output schema: a row without its hours fails there.
+      type HoursRow = { workId: string; hours: { seconds: Record<string, number>; estimate: Record<string, unknown> } }
+      const row = await until("status answers the work's hours on cost.works", async () => {
+        const status = await attempt(host, sessionID, "build", "boxd_status", "reject", { include: ["cost"] })
+        if (!status.ok) return false
+        return (status.output as { cost?: { works?: HoursRow[] } }).cost?.works?.find((work) => work.workId === "metered")
+      })
+      expect(row.hours.seconds).toMatchObject({ existed: expect.any(Number), running: expect.any(Number), asleep: expect.any(Number) })
+      expect(row.hours.estimate).toMatchObject({ amount: expect.any(Number), currency: expect.any(String), ratesSource: expect.stringMatching(/^(usage|public)$/) })
+    } finally {
+      await host.close()
+    }
+  })
+
   test("the machine-hours budget refuses one boxd_ensure at the cap", async () => {
     const host = await startHost({ options: { budget: { machineHours: 1, action: "refuse" } } })
     try {

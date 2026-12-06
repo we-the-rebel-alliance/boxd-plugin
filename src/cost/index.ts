@@ -11,7 +11,7 @@
  * for the same window, whose `usage_charge` entries are what boxd charged.
  */
 import { boxdError } from "../errors.js"
-import { hoursAt, localDay } from "../ledger/hours.js"
+import { hoursAt, localDay, shownWorkHours } from "../ledger/hours.js"
 import type { WorkRecord } from "../ledger/types.js"
 import { budgetLabelMatch, type Budget, type BudgetLabel } from "../options.js"
 import { TIMEOUTS, type BillingActivity, type CallTag, type FleetWatch, type Listing, type OpContext, type Rates, type Usage, type WorkSnapshot } from "../ports.js"
@@ -388,10 +388,19 @@ export function createCost(core: CostCore): CostInternals {
       }
       if (!options.works) return block
       const machine = day.machines === null ? null : await perWork(works, call)
-      const rows = [...fleet.works]
-        .sort((a, b) => b.perHour - a.perHour || a.workId.localeCompare(b.workId))
+      // `figures` answers one per-hour share per work, in the snapshot's own order; each row keeps its ledger's counters.
+      const rows = works
+        .map((work, index) => ({ work, perHour: fleet.works[index]?.perHour ?? 0 }))
+        .sort((a, b) => b.perHour - a.perHour || a.work.workId.localeCompare(b.work.workId))
         .slice(0, Math.max(0, options.limit))
-        .map((row) => ({ workId: row.workId, machine: machine?.get(row.workId) ?? null, model: null, perHour: row.perHour }))
+        .map(({ work, perHour }) => ({
+          workId: work.workId,
+          machine: machine?.get(work.workId) ?? null,
+          model: null,
+          perHour,
+          // A snapshot work with no counters yet (a test's fake) reads as one that has just started, never as missing.
+          hours: shownWorkHours(work.hours ?? hoursAt({ size: work.size, state: "open" }, now(), rate)),
+        }))
       return { ...block, works: rows }
     },
     async cleanup(): Promise<readonly CleanupAction[]> {
