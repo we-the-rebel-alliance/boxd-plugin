@@ -92,7 +92,8 @@ recovers it in this order:
 
 A machine belongs to a work here, to another ledger, to a `keep` selector, to a golden builder, or to no one. The last
 are orphans: the fleet status lists each with its reason and whether the plugin may act on it. Only a session machine is
-actionable. `tools.boxd.ensure({ select: "orphans" })` adopts every actionable orphan: it reads the guest's `describe`,
+actionable, and a shared machine never is: it holds a slot per work, so it is never one work to adopt.
+`tools.boxd.ensure({ select: "orphans" })` adopts every actionable orphan: it reads the guest's `describe`,
 writes a record from the machine's folder, repository and root session, and sets this ledger's labels. It runs no setup,
 clone, upgrade or resize. A busy orphan, or one waiting on a person, is adopted and left running; a hibernated orphan is
 woken for the read and left running. An orphan whose `describe` fails is skipped with its error. An adopted orphan is
