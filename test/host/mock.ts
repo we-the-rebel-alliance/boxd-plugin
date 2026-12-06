@@ -2,6 +2,8 @@
 // the last user message, so one turn can be a tool call and the next the answer. It never leaves 127.0.0.1.
 //   [[mock:tool:NAME:JSON]]   one tool call, then "after-tool: …" once the tool result arrives
 //   [[mock:text:SOME TEXT]]   a plain answer
+// The JSON runs to the closing `]]` at the end of the message, so a call's arguments may hold brackets and quotes
+// inside a string: a `prs` array with two entries is such a value.
 export interface MockModel {
   readonly baseURL: string
   stop(): void
@@ -62,7 +64,7 @@ export function startMockModel(): MockModel {
       // After the tool result, a short answer that carries what the tool said, so the test can read it back.
       if (last?.role === "tool") return answer(`after-tool: ${text(last.content).slice(0, 400)}`)
       const prompt = text([...messages].reverse().find((message) => message.role === "user")?.content)
-      const directive = /\[\[mock:tool:([^:\]]+):?([^\]]*)\]\]/.exec(prompt)
+      const directive = /\[\[mock:tool:([^:\]]+):?([\s\S]*?)\]\]\s*$/.exec(prompt)
       if (directive) return toolCall(directive[1]!, directive[2] ?? "{}")
       return answer("ok")
     },

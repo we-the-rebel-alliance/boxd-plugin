@@ -1,6 +1,7 @@
 /**
  * The ledger's durable copy on a registry machine (boxd-plugin#129): `oc-reg-<ledgerId>`, labelled `owner=boxd`,
- * `role=registry` and `ledger=<id>`, made on first need in the region of the ledger's first work, with scheduled disk
+ * `role=registry` and `ledger=<id>`, made on first need in the region of the ledger's oldest work that boxd has not
+ * refused, else in the first region the option `regions` allows that the organisation has enabled, with scheduled disk
  * backups every 24 hours and boxd's own auto-hibernate left on.
  *
  * The watcher's sweep calls `sync`: it copies the `ledger-id` file, every work record, every stored export, the patch
@@ -11,11 +12,12 @@
 import { createHash, randomBytes } from "node:crypto"
 import { lstat, readdir, readFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
+import { boxdError, isBoxdError } from "../errors.js"
 import { digestFile, errnoOf, exists, remove, writeJsonAtomic, type Digest } from "../ledger/fsx.js"
 import { LEDGER_PATHS, WORK_FILES } from "../ledger/types.js"
 import type { WorkRecord } from "../ledger/types.js"
 import { asleep, untilRunning } from "../fleet/sessions-common.js"
-import { REGISTRY_LABELS, REGISTRY_PREFIX, TIMEOUTS, type ChangeTarget, type MachineId, type MachineName, type MachineRow, type MachineStatus, type OpContext, type Region } from "../ports.js"
+import { REGIONS, REGISTRY_LABELS, REGISTRY_PREFIX, TIMEOUTS, type ChangeTarget, type MachineId, type MachineName, type MachineRow, type MachineStatus, type OpContext, type Region } from "../ports.js"
 import type { RegistryStatus } from "../results.js"
 import type { CoreServices } from "../services.js"
 
@@ -65,7 +67,7 @@ export interface Registry {
   status(): RegistryStatus | undefined
 }
 
-type RegistryCore = Pick<CoreServices, "ledger" | "boxd" | "runner" | "clock" | "ledgerRoot" | "report">
+type RegistryCore = Pick<CoreServices, "ledger" | "boxd" | "runner" | "clock" | "ledgerRoot" | "report" | "options">
 
 const reasonOf = (error: unknown) => (error instanceof Error ? (error.message.split("\n")[0] ?? error.message).slice(0, 200) : String(error).slice(0, 200))
 
@@ -121,15 +123,40 @@ export function createRegistry(core: RegistryCore): Registry {
     await writeJsonAtomic(statePath(), state)
   }
 
-  /** The region of the ledger's first work: the oldest record that names one. */
-  function firstRegion(records: readonly WorkRecord[]): { readonly region: Region; readonly workId: string } | undefined {
+  /** The regions the option `regions` from `src/watch.ts` allows: the fallback and every retry stay among them. */
+  const allowed = (): readonly Region[] => REGIONS.filter((region) => core.options.regions.includes(region))
+
+  /**
+   * The regions a registry may be placed in now: the allowed ones minus the regions boxd has refused for this
+   * organisation (`boxd.notEnabled`). The option `regions` bounds the fallback and the retry; a record that already
+   * names an enabled region places the registry there, as the fleet keeps a work in its own region.
+   */
+  function enabled(): readonly Region[] {
+    const off = core.boxd.notEnabled()
+    return allowed().filter((region) => !off.has(region))
+  }
+
+  /**
+   * The region of the ledger's oldest work that names one the organisation has enabled: a record whose create was
+   * refused `region-not-enabled` holds no machine there, and neither does a record whose region boxd says is not
+   * enabled, so both are passed over.
+   */
+  function firstRegion(records: readonly WorkRecord[]): Region | undefined {
+    const off = core.boxd.notEnabled()
     const sorted = [...records].sort((left, right) => {
       const at = Date.parse(left.createdAt)
       const other = Date.parse(right.createdAt)
       return (Number.isNaN(at) ? Number.MAX_SAFE_INTEGER : at) - (Number.isNaN(other) ? Number.MAX_SAFE_INTEGER : other) || left.workId.localeCompare(right.workId)
     })
-    const first = sorted.find((record) => record.region !== null)
-    return first?.region ? { region: first.region, workId: first.workId } : undefined
+    return sorted.find((record) => record.region !== null && record.pendingCreate?.refused === undefined && !off.has(record.region))?.region ?? undefined
+  }
+
+  /**
+   * Where the registry machine goes: the oldest work's enabled region, else the first enabled region the option
+   * `regions` allows. Undefined when every allowed region is one boxd has refused.
+   */
+  function place(records: readonly WorkRecord[]): Region | undefined {
+    return firstRegion(records) ?? enabled()[0]
   }
 
   /** The listing row of this ledger's registry, by its name and its labels. */
@@ -145,7 +172,11 @@ export function createRegistry(core: RegistryCore): Registry {
     readonly configured: boolean
   }
 
-  /** The registry machine, adopted when it exists and made in the first work's region when it does not. */
+  /**
+   * The registry machine, adopted when it exists and made in `region` when it does not. A create boxd refuses as a
+   * region the organisation has not enabled made no machine: the region is ruled out and the registry is placed in the
+   * next enabled region in this same attempt, rather than failing every sweep on it.
+   */
   async function ensureMachine(region: Region, ledgerId: string, context: OpContext): Promise<Ensured> {
     const name = `${REGISTRY_PREFIX}${ledgerId}` as MachineName
     const listing = await core.boxd.list({ maxAgeMs: TIMEOUTS.phaseListingMaxAgeMs }, context)
@@ -158,8 +189,21 @@ export function createRegistry(core: RegistryCore): Registry {
       const owned = await core.boxd.checkOwned(row.region, name, info.id, context)
       return { target: owned.target, status: owned.status, configured: state?.machine.id === info.id && state.configured }
     }
-    const created = await core.runner.withMachineLock({ create: { region, name } }, context, () => core.boxd.create({ kind: "registry", region, name, ledger: ledgerId }, context))
-    return { target: created.owned.target, status: created.owned.status, configured: false }
+    const tried = new Set<Region>()
+    for (let where: Region | undefined = region; where !== undefined; where = enabled().find((candidate) => !tried.has(candidate))) {
+      tried.add(where)
+      try {
+        const created = await core.runner.withMachineLock({ create: { region: where, name } }, context, () =>
+          core.boxd.create({ kind: "registry", region: where, name, ledger: ledgerId }, context),
+        )
+        return { target: created.owned.target, status: created.owned.status, configured: false }
+      } catch (error) {
+        // The CLI port added the region to `notEnabled`, so `enabled()` now leaves it out and the next pass places the
+        // registry elsewhere. With every allowed region refused, the throw below covers all of them.
+        if (!isBoxdError(error, "REGION_DISABLED")) throw error
+      }
+    }
+    throw boxdError("REGION_DISABLED", `Every region the option "regions" allows is one boxd says the organisation has not enabled, so the machine ${name} was not made.`)
   }
 
   /**
@@ -284,11 +328,18 @@ export function createRegistry(core: RegistryCore): Registry {
     await load()
     startedAt ??= now().getTime()
     const records = await core.ledger.list({ closed: true }, context)
-    const region = firstRegion(records)
-    if (!region) return
+    // The first work that names a region makes the registry; before that there is no region to place it in.
+    if (!records.some((record) => record.region !== null)) return
+    // The oldest work that names a region boxd has enabled, else the first enabled region: a registry is placed only
+    // where a machine can be made, never in a region the organisation has refused (boxd-plugin#248).
+    const region = place(records)
+    if (!region) {
+      core.report("registry", `The ledger copy to its registry is off: boxd says the organisation has enabled none of the regions the option "regions" allows (${allowed().join(", ")}).`)
+      return
+    }
     const ledgerId = await core.ledger.id(context)
     if (state && state.ledgerId !== ledgerId) state = undefined
-    const ensured = await ensureMachine(region.region, ledgerId, context)
+    const ensured = await ensureMachine(region, ledgerId, context)
     const configured = await configure(ensured.target, ensured.configured, context)
     // A copy state belongs to one machine: a new or replaced registry starts empty and receives the whole ledger.
     const previous = state?.ledgerId === ledgerId && state.machine.id === ensured.target.machineId ? state : undefined

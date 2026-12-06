@@ -44,8 +44,9 @@ machine that no work owns, because a ledger lives on its operator's machine.
 ## The registry copy
 
 The ledger keeps a durable copy of itself on a registry machine, `oc-reg-<ledgerId>`, labelled `owner=boxd`,
-`role=registry` and `ledger=<id>`. The watcher's sweep makes it on first need in the region of the ledger's first work,
-sets `backups.period` to `24h`, and leaves boxd's own auto-hibernate on. It copies the `ledger-id` file, every work
+`role=registry` and `ledger=<id>`. The watcher's sweep makes it on first need in the region of the ledger's oldest work
+that boxd has not refused, or in the first region the option `regions` allows that the organisation has enabled, sets
+`backups.period` to `24h`, and leaves boxd's own auto-hibernate on. It copies the `ledger-id` file, every work
 record, every stored export, every patch and each `untracked/` set whose digest changed, and never a lock, a temp file,
 `index.json` or `events.jsonl`. A hibernated registry is woken only when there is something to copy, and both the copy
 and the restore wait until boxd lists it `running`, so an idle registry stays asleep and no copy meets a cold machine.
