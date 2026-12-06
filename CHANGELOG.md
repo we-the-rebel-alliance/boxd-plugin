@@ -65,6 +65,9 @@
   again under that lock so it continues from the other process's copy, and writes it back before it lets the lock go.
   `boxd_ensure({ select: "registry" })` holds the same lock around its restore, so a sweep's copy never uploads a work
   list made of the works a restore has written so far (boxd-plugin#247).
+- A hibernated registry machine is woken before a copy, and the copy waits until boxd lists it `running`: the watcher's
+  sweep wakes `oc-reg-<ledgerId>` only when the ledger changed, so an idle registry stays hibernated, and
+  `boxd_ensure({ select: "registry" })` wakes it and waits before it copies the ledger back (boxd-plugin#246).
 
 ## 0.1.2 (2026-12-01)
 

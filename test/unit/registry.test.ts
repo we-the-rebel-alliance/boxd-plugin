@@ -262,6 +262,49 @@ describe("the registry machine", () => {
     await w.watcher.tick()
     expect(w.watcher.registry.status()!.warning).toBeUndefined()
   })
+
+  test("an unchanged sync leaves a hibernated registry hibernated, and wakes nothing", async () => {
+    world = await startWorld()
+    const w = world
+    await w.work("first")
+    await w.watcher.tick()
+    const machine = registryOf(w)!
+    w.counter.fake.update((state) => {
+      state.machines.find((entry) => entry.id === machine.id)!.status = "hibernated"
+    })
+    w.counter.reset()
+    await w.watcher.tick()
+    expect(w.counter.fake.read().machines.find((entry) => entry.id === machine.id)!.status).toBe("hibernated")
+    expect(w.counter.spawns().filter((spawn) => spawn.verb === "machine wake")).toEqual([])
+    expect(cpCalls(w)).toEqual([])
+    // The idle sweep still says its last complete copy stands, with no warning.
+    expect(w.watcher.registry.status()!.warning).toBeUndefined()
+  })
+
+  test("a changed work wakes a hibernated registry, waits until it runs, then copies the file byte for byte", async () => {
+    world = await startWorld()
+    const w = world
+    await w.work("first")
+    await w.watcher.tick()
+    const ledgerId = await w.ledger.id(w.context("id"))
+    const machine = registryOf(w)!
+    w.counter.fake.update((state) => {
+      state.machines.find((entry) => entry.id === machine.id)!.status = "hibernated"
+    })
+    await w.record("first", (record) => ({ ...record, title: "changed while asleep" }))
+    w.counter.reset()
+    await w.watcher.tick()
+    expect(w.counter.fake.read().machines.find((entry) => entry.id === machine.id)!.status).toBe("running")
+    const spawns = w.counter.spawns()
+    const wake = spawns.find((spawn) => spawn.verb === "machine wake")
+    expect(wake).toBeDefined()
+    const firstCopy = spawns.find((spawn) => spawn.verb === "machine cp")
+    expect(firstCopy).toBeDefined()
+    // Between the wake and the copy, a fresh listing shows the machine running: the wait, not just the wake.
+    expect(spawns.some((spawn) => spawn.verb === "machine list" && spawn.startedAt >= wake!.endedAt && spawn.endedAt <= firstCopy!.startedAt)).toBe(true)
+    expect(readFileSync(remote(w, machine, ledgerId, "v1/works/first/work.json"), "utf8")).toBe(local(w, "v1/works/first/work.json"))
+    expect(w.watcher.registry.status()!.warning).toBeUndefined()
+  })
 })
 
 describe("two processes sharing one ledger", () => {
@@ -444,4 +487,5 @@ describe("the registry machine's class", () => {
     expect(readFileSync(join(remoteSet, "src", "new.ts"), "utf8")).toBe("export const value = 1\n")
     expect(existsSync(join(remoteSet, "untracked"))).toBe(false)
   })
+
 })

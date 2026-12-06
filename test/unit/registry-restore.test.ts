@@ -190,6 +190,44 @@ describe("boxd_ensure select registry", () => {
     expect(existsSync(join(w.root, "ledger-id"))).toBe(false)
     expect(existsSync(join(w.root, "v1", "works", "first", "work.json"))).toBe(false)
   })
+
+  test("restores from a hibernated registry: it wakes the machine, waits until it runs, then copies", async () => {
+    for (const dryRun of [false, true]) {
+      world = await startWorld()
+      const w = world
+      await w.work("first")
+      const { ledgerId, registry } = await copied(w, ["first"])
+      const copiedRecord = readFileSync(remote(w, registry, ledgerId, "v1/works/first/work.json"), "utf8")
+      w.counter.fake.update((state) => {
+        state.machines.find((entry) => entry.id === registry.id)!.status = "hibernated"
+      })
+      rmSync(w.root, { recursive: true, force: true })
+      w.counter.reset()
+
+      const result = (await runsOf(w).boxd_ensure({ select: "registry", ...(dryRun ? { dryRun: true } : {}) }, call())) as ListResult<OrphanResult>
+      expect(result).toMatchObject({ select: "registry", state: "done" })
+      // A dry run lists the record it would restore; the restore itself names it restored.
+      const listed = result.results.flatMap((item) => ("workId" in item && item.workId ? [item.workId] : []))
+      expect(listed).toEqual(["first"])
+      if (!dryRun) expect(restoredIds(result)).toEqual(["first"])
+      expect(w.counter.fake.read().machines.find((entry) => entry.id === registry.id)!.status).toBe("running")
+      const spawns = w.counter.spawns()
+      const wake = spawns.find((spawn) => spawn.verb === "machine wake")
+      expect(wake).toBeDefined()
+      const firstCopy = spawns.find((spawn) => spawn.verb === "machine cp")
+      expect(firstCopy).toBeDefined()
+      // Between the wake and the copy, a fresh listing shows the machine running: the wait, not just the wake.
+      expect(spawns.some((spawn) => spawn.verb === "machine list" && spawn.startedAt >= wake!.endedAt && spawn.endedAt <= firstCopy!.startedAt)).toBe(true)
+      if (dryRun) {
+        notWritten(w)
+      } else {
+        expect(readFileSync(join(w.root, "v1", "works", "first", "work.json"), "utf8")).toBe(copiedRecord)
+        expect(await w.ledger.currentId(w.context("id"))).toBe(ledgerId)
+      }
+      await w.dispose()
+      world = undefined
+    }
+  })
 })
 
 describe("a restore and a sync that start at once", () => {
