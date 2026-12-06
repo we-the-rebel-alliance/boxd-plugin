@@ -10,6 +10,10 @@
   each work gains from `include: ["cost"]`, and `include: ["cost"]` carries the cost block. The orphan list takes the
   schema's default limit of 25, not the report's 10. A machine listing that fails is refused with the listing's own code
   and reason rather than answered as a fleet with no orphan, and `by` beside the include is refused.
+- A `boxd_resume` that brings a slot work's guest to this laptop's OpenCode sends the work's slot, so the upgrade
+  restarts that slot's own server instead of the machine's slotless one. An early `boxd_ensure` answer that comes
+  before the work has a machine (a golden image still building, or a step the call has no time for) names a slot
+  work's shared machine `oc-shared-<name>` instead of `oc-<workId>`, which no create makes for it.
 
 ## 0.1.3 (2026-12-06)
 
