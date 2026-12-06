@@ -49,6 +49,129 @@ describe("the registry machine", () => {
     expect(w.counter.fake.read().machines.filter((entry) => entry.labels.role === "registry")).toHaveLength(1)
   })
 
+  test("skips the oldest work's region when its create was refused there, and is made in the next work's region", async () => {
+    world = await startWorld()
+    const w = world
+    await w.bulk([
+      {
+        workId: "refused-nyc",
+        region: "nyc",
+        createdAt: "2026-11-01T10:00:00.000Z",
+        pendingCreate: { at: "2026-11-01T10:00:00.000Z", image: "oc-golden-2.4.1-2x8", refused: { at: "2026-11-01T10:00:01.000Z", why: "region-not-enabled" } },
+      },
+      { workId: "later-fra", region: "fra", createdAt: "2026-11-02T10:00:00.000Z" },
+    ])
+    await w.watcher.tick()
+    const ledgerId = await w.ledger.id(w.context("id"))
+    const machine = registryOf(w)
+    expect(machine?.name).toBe(`oc-reg-${ledgerId}`)
+    expect(machine?.region).toBe("fra")
+    expect(w.watcher.registry.status()).toMatchObject({ machine: `oc-reg-${ledgerId}`, region: "fra" })
+    expect(w.watcher.registry.status()?.warning).toBeUndefined()
+  })
+
+  test("passes over a work's region boxd already refused as not enabled, without asking boxd for a create there", async () => {
+    world = await startWorld()
+    const w = world
+    w.counter.fake.update((state) => {
+      state.disabledRegions = ["nyc"]
+    })
+    // An earlier call in this process learnt nyc is not enabled: the record carries no refused claim of its own.
+    await expect(w.services.boxd.get("nyc", "oc-elsewhere", w.context("seed", "boxd_status"))).rejects.toThrow(/REGION_DISABLED/)
+    expect(w.services.boxd.notEnabled()).toEqual(new Set(["nyc"]))
+    await w.bulk([{ workId: "only-nyc", region: "nyc", createdAt: "2026-11-01T10:00:00.000Z" }])
+    await w.watcher.tick()
+    const ledgerId = await w.ledger.id(w.context("id"))
+    const machine = registryOf(w)
+    expect(machine?.name).toBe(`oc-reg-${ledgerId}`)
+    expect(machine?.region).toBe("fra")
+    // firstRegion passed the disabled region over, so no create was even tried there.
+    expect(w.counter.fake.calls().filter((call) => call.startsWith("machine new"))).toHaveLength(1)
+    expect(w.counter.fake.calls().some((call) => call.startsWith("machine new") && call.includes("--region nyc"))).toBe(false)
+    expect(w.watcher.registry.status()).toMatchObject({ machine: `oc-reg-${ledgerId}`, region: "fra" })
+    expect(w.watcher.registry.status()?.warning).toBeUndefined()
+  })
+
+  test("retries a create boxd refuses as a region the organisation has not enabled, and is made in an enabled one", async () => {
+    world = await startWorld()
+    const w = world
+    w.counter.fake.update((state) => {
+      state.disabledRegions = ["nyc"]
+    })
+    await w.bulk([{ workId: "only-nyc", region: "nyc", createdAt: "2026-11-01T10:00:00.000Z" }])
+    await w.watcher.tick()
+    const ledgerId = await w.ledger.id(w.context("id"))
+    const machine = registryOf(w)
+    expect(machine?.name).toBe(`oc-reg-${ledgerId}`)
+    expect(machine?.region).toBe("fra")
+    // The refused create in nyc was tried once, then the registry was made in fra in the same attempt.
+    expect(w.counter.fake.calls().filter((call) => call.startsWith("machine new")).map((call) => call.split(" --region ")[1]?.split(" ")[0])).toEqual(["nyc", "fra"])
+    expect(w.watcher.registry.status()).toMatchObject({ machine: `oc-reg-${ledgerId}`, region: "fra", works: ["only-nyc"] })
+    expect(w.watcher.registry.status()?.warning).toBeUndefined()
+  })
+
+  test("the fallback stays inside options.regions, and when every allowed region is refused nothing is made and the report says so", async () => {
+    // Only fra is allowed: a work whose region was refused still places the registry in fra, and never in the region
+    // the option leaves out.
+    world = await startWorld({ options: { regions: ["fra"] } })
+    const w = world
+    await w.bulk([
+      {
+        workId: "refused-nyc",
+        region: "nyc",
+        createdAt: "2026-11-01T10:00:00.000Z",
+        pendingCreate: { at: "2026-11-01T10:00:00.000Z", image: "oc-golden-2.4.1-2x8", refused: { at: "2026-11-01T10:00:01.000Z", why: "region-not-enabled" } },
+      },
+    ])
+    await w.watcher.tick()
+    const ledgerId = await w.ledger.id(w.context("id"))
+    expect(registryOf(w)?.region).toBe("fra")
+    expect(w.counter.fake.calls().some((call) => call.startsWith("machine new") && call.includes("--region nyc"))).toBe(false)
+    expect(w.watcher.registry.status()).toMatchObject({ machine: `oc-reg-${ledgerId}`, region: "fra" })
+
+    // Only nyc is allowed and the organisation has not enabled it: no machine is made anywhere, and the report is off.
+    await w.dispose()
+    world = await startWorld({ options: { regions: ["nyc"] } })
+    const off = world
+    off.counter.fake.update((state) => {
+      state.disabledRegions = ["nyc"]
+    })
+    // An earlier call learnt nyc is not enabled, so the sweep has nothing left to place the registry in.
+    await expect(off.services.boxd.get("nyc", "oc-elsewhere", off.context("seed", "boxd_status"))).rejects.toThrow(/REGION_DISABLED/)
+    await off.bulk([
+      {
+        workId: "refused-nyc",
+        region: "nyc",
+        createdAt: "2026-11-01T10:00:00.000Z",
+        pendingCreate: { at: "2026-11-01T10:00:00.000Z", image: "oc-golden-2.4.1-2x8", refused: { at: "2026-11-01T10:00:01.000Z", why: "region-not-enabled" } },
+      },
+    ])
+    await off.watcher.tick()
+    expect(off.counter.fake.read().machines.filter((machine) => machine.labels.role === "registry")).toEqual([])
+    expect(off.counter.fake.calls().some((call) => call.startsWith("machine new"))).toBe(false)
+    expect(off.watcher.registry.status()).toBeUndefined()
+    expect(off.reports.filter((report) => report.area === "registry")).toMatchObject([
+      { problem: expect.stringContaining("enabled none of the regions the option \"regions\" allows (nyc)") },
+    ])
+  })
+
+  test("when every allowed region is refused only after the place, the create is not retried outside options.regions", async () => {
+    world = await startWorld({ options: { regions: ["nyc"] } })
+    const w = world
+    w.counter.fake.update((state) => {
+      state.disabledRegions = ["nyc"]
+    })
+    await w.bulk([{ workId: "only-nyc", region: "nyc", createdAt: "2026-11-01T10:00:00.000Z" }])
+    await w.watcher.tick()
+    // The one create was in nyc, the only region the option allows; boxd refused it and no machine was made anywhere.
+    expect(w.counter.fake.calls().filter((call) => call.startsWith("machine new")).map((call) => call.split(" --region ")[1]?.split(" ")[0])).toEqual(["nyc"])
+    expect(w.counter.fake.read().machines.filter((machine) => machine.labels.role === "registry")).toEqual([])
+    expect(w.watcher.registry.status()).toBeUndefined()
+    expect(w.reports.filter((report) => report.area === "registry")).toMatchObject([
+      { problem: expect.stringContaining("Every region the option \"regions\" allows is one boxd says the organisation has not enabled") },
+    ])
+  })
+
   test("a replaced registry machine receives the whole copy, never an empty current one", async () => {
     world = await startWorld()
     const w = world
