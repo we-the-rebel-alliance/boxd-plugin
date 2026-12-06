@@ -94,7 +94,7 @@ import { runList, runOne, type ItemContext } from "./list.js"
 import { phaseOf } from "./model.js"
 import { beforeRebuild, classReason, classifyMachines, type Classified } from "./orphans.js"
 import { mintWorkSecrets } from "./secrets.js"
-import { omit, openRecord, pause, setupInputOf } from "./sessions-common.js"
+import { omit, openRecord, pause, setupInputOf, untilRunning } from "./sessions-common.js"
 import { inUseOf, limitAtCreate, pickRegion, regionsText, type InFlight, type InUse } from "./regions.js"
 import { warmImageName } from "./warm.js"
 
@@ -1869,7 +1869,9 @@ async function restoreRegistry(machines: Machines, input: Record<string, unknown
     const dryRun = input.dryRun === true
     const { manifest, records } = await machines.services.runner.withMachineLock({ id: info.id }, op, async () => {
       const owned = await boxd.checkOwned(info.region, info.name as MachineName, info.id, op)
+      // `machine cp` neither wakes a cold machine nor copies to one still booting: wake it, and wait until it runs.
       if (sleeping(owned.status)) await boxd.wake(owned.target, op)
+      if (sleeping(owned.status) || owned.status === "starting") await untilRunning(machines.services, owned.target, op)
       return downloadRegistry(boxd, owned.target, chosen.ledgerId, dir, op, dryRun)
     })
     const restored = [...records].sort((left, right) => left.workId.localeCompare(right.workId))

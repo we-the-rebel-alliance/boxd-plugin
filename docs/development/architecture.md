@@ -47,8 +47,10 @@ The ledger keeps a durable copy of itself on a registry machine, `oc-reg-<ledger
 `role=registry` and `ledger=<id>`. The watcher's sweep makes it on first need in the region of the ledger's first work,
 sets `backups.period` to `24h`, and leaves boxd's own auto-hibernate on. It copies the `ledger-id` file, every work
 record, every stored export, every patch and each `untracked/` set whose digest changed, and never a lock, a temp file,
-`index.json` or `events.jsonl`. A file arrives at a staged path and is renamed over its old copy, and an `untracked/`
-set moves only after every file in it arrived, so a failed copy leaves the last good copy whole. No tool call waits for
+`index.json` or `events.jsonl`. A hibernated registry is woken only when there is something to copy, and both the copy
+and the restore wait until boxd lists it `running`, so an idle registry stays asleep and no copy meets a cold machine.
+A file arrives at a staged path and is renamed over its old copy, and an `untracked/` set moves only after every file
+in it arrived, so a failed copy leaves the last good copy whole. No tool call waits for
 the copy. The registry class is never an orphan, is never adoptable and is not counted against `budget.machines`. The
 copy is append-only: a work whose files leave the local ledger stays on the registry, while status's `works` names the
 records the latest sync found in the local ledger. `/boxd` and `status` show the machine, the time of the last complete

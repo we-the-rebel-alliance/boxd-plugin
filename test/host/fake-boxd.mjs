@@ -8,6 +8,8 @@
 // - `machine exec` runs the real guest helper (`python3 <path>`) against a folder that stands in for the machine's disk
 //   (BOXD_FAKE_ROOT) and the test's loopback guest server (the request's `base`); any other command runs in a
 //   shell in that folder. An exec wakes a hibernated machine, as boxd does: that is what the read rule guards against.
+//   A `machine cp` neither wakes a cold machine nor copies to one still booting, so a copy to or from a hibernated or
+//   stopped machine is refused, as boxd refuses it.
 // - `faults` in the state injects one failure per verb (its stderr and exit code), `agentSilent` on a machine answers
 //   "cannot connect to VM agent", and `latencyMs` delays every call.
 // - Every spawn is logged to `<state>.spawns.jsonl` with its call tag (BOXD_PLUGIN_CALL), its argv and its start and
@@ -510,8 +512,13 @@ function copy() {
   const state = read()
   const up = remote(target)
   const down = remote(source)
+  // boxd's `machine cp` does not wake a cold machine: a copy to or from one is refused, unlike an exec.
+  const awake = (machine) => {
+    if (machine.status === "hibernated" || machine.status === "stopped") fail(`error: ${machine.name} is ${machine.status}; wake it first with \`boxd machine wake ${machine.name} --region ${machine.region}\``)
+  }
   if (up && !down) {
     const machine = must(state, region, up.machine)
+    awake(machine)
     const path = toLocal(state, machine, up.path)
     mkdirSync(dirname(path), { recursive: true })
     if (source === "-") writeFileSync(path, readFileSync(0))
@@ -529,6 +536,7 @@ function copy() {
   }
   if (down && !up) {
     const machine = must(state, region, down.machine)
+    awake(machine)
     const path = toLocal(state, machine, down.path)
     if (!existsSync(path)) fail(`error: ${source}: no such file`)
     const cut = update((current) => current.cutCopies?.shift())
