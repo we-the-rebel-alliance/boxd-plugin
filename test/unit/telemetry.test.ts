@@ -6,6 +6,7 @@ import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { PUBLIC_RATES } from "../../src/cost/rates.js"
 import type { WorkRecord } from "../../src/ledger/types.js"
 import type { WorkEvent } from "../../src/ports.js"
+import { createWatch } from "../../src/watch.js"
 import {
   OTLP_ENDPOINT_ENV,
   OTLP_LOGS_ENDPOINT_ENV,
@@ -272,6 +273,62 @@ describe("sending", () => {
     await w.watcher.tick()
     expect(fake.requests).toHaveLength(2)
   })
+
+  test("a work that sleeps after midnight before a tick sends the day it left once, not twice", async () => {
+    const fake = await collector()
+    world = await startWorld({
+      telemetry: new OtlpCostTelemetry({ endpoint: fake.url }),
+    })
+    const w = world
+    w.clock.now = new Date(2026, 10, 16, 23, 0, 0)
+    await w.work("sleeper")
+    await w.watcher.tick()
+    expect(fake.records()).toHaveLength(0)
+
+    // The phase changes after local midnight, and the day it left is kept until a tick writes it.
+    w.clock.now = new Date(2026, 10, 17, 0, 30, 0)
+    await w.ledger.appendEvent({ at: w.clock.now.toISOString(), workId: "sleeper", from: "idle", to: "asleep" }, w.context("sleep", "boxd_sleep"))
+    await w.watcher.tick()
+    const days = fake
+      .records()
+      .map((item) => JSON.parse((item.body as { stringValue: string }).stringValue) as Record<string, unknown>)
+      .map((line) => line.day)
+    expect(days).toEqual(["2026-11-16"])
+
+    // The next tick and a restart write and send nothing more for that day.
+    await w.watcher.tick()
+    const again = createWatch({ ...w.services }, { autoStart: false })
+    w.clock.now = new Date(2026, 10, 17, 0, 32, 0)
+    await again.tick()
+    expect(fake.records()).toHaveLength(1)
+    await again.dispose()
+  }, 60_000)
+
+  test("a work closed after midnight before a tick sends its day's line and no life line", async () => {
+    const fake = await collector()
+    world = await startWorld({
+      telemetry: new OtlpCostTelemetry({ endpoint: fake.url }),
+    })
+    const w = world
+    w.clock.now = new Date(2026, 10, 16, 23, 0, 0)
+    await w.work("closer")
+    await w.watcher.tick()
+    expect(fake.records()).toHaveLength(0)
+
+    // It closes after local midnight, before any further tick, so the day it left and its life are both due.
+    w.clock.now = new Date(2026, 10, 17, 0, 30, 0)
+    await w.ledger.appendEvent({ at: w.clock.now.toISOString(), workId: "closer", from: "idle", to: "closed" }, w.context("drop", "boxd_drop"))
+    await w.record("closer", (record) => ({ ...record, state: "closed", closed: { at: w.clock.now.toISOString(), how: "dropped" } }))
+    await w.watcher.tick()
+    // The ledger holds the day and the life, and only the day became a line.
+    const events = await w.ledger.eventsSince(0, w.context("read"))
+    expect(events.events.filter((item) => item.cost !== undefined).map((item) => item.cost!.day)).toEqual(["2026-11-16", "life"])
+    const days = fake
+      .records()
+      .map((item) => JSON.parse((item.body as { stringValue: string }).stringValue) as Record<string, unknown>)
+      .map((line) => line.day)
+    expect(days).toEqual(["2026-11-16"])
+  }, 60_000)
 
   test("sends nothing when the environment names no endpoint, though the ledger still writes its cost event", async () => {
     const fake = await collector()

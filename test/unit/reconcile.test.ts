@@ -222,6 +222,39 @@ describe("a day's cost by product", () => {
     expect(reconcileDay({ day, start, end, records: [moved], events: [], usage: member, billing: billingRefused, rates: RATES_EUR }).totals.estimate).toBe(0)
   })
 
+  test("a day a phase change kept on the record answers after `hours.at` moved past midnight, with no cost event written", () => {
+    const keptDay = "2026-11-16"
+    const keptStart = new Date(2026, 10, 16, 0, 0, 0, 0)
+    const keptEnd = new Date(2026, 10, 17, 0, 0, 0, 0)
+    // The counters now end on the next day, and no `cost:<day>` event exists yet: the kept day carries the estimate.
+    const moved = record("moved", {
+      createdAt: keptStart.toISOString(),
+      labels: { product: "shop" },
+      hours: hours({
+        day: "2026-11-17",
+        at: new Date(2026, 10, 17, 0, 30, 0).toISOString(),
+        todayExistedSeconds: 0,
+        todayRunningSeconds: 0,
+        todayCost: 0,
+        ended: [
+          {
+            day: keptDay,
+            seconds: { existed: 86_400, running: 43_200, asleep: 0 },
+            amount: 0.75,
+            currency: "EUR",
+            ratesSource: "usage",
+          },
+        ],
+      }),
+    })
+    const member: Usage = { available: false, reason: "owners and admins" }
+    const block = reconcileDay({ day: keptDay, start: keptStart, end: keptEnd, records: [moved], events: [], usage: member, billing: billingRefused, rates: RATES_EUR })
+    expect(block.totals.estimate).toBe(0.75)
+    expect(block.lines).toEqual([{ product: "shop", works: 1, estimate: 0.75, metered: null, difference: null }])
+    // A day the record keeps nothing of still answers zero, as before.
+    expect(reconcileDay({ day, start, end, records: [moved], events: [], usage: member, billing: billingRefused, rates: RATES_EUR }).totals.estimate).toBe(0)
+  })
+
   test("a work closed before the day, or created after it, is not counted", () => {
     const before = record("before", {
       createdAt: new Date(2026, 10, 13, 0, 0, 0).toISOString(),
