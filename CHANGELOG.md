@@ -1,20 +1,5 @@
 # Changelog
 
-## Unreleased
-
-- `boxd_status({ include: ["machines"] })` answers the organisation's machine classes and its limit figures to an
-  agent, a Code Mode program or a script, not only to a person running `/boxd`: `machines.counts` has each class,
-  `machines.orphans` lists the machines no work owns with their region, state, why, whether a rule may act on them and
-  one next call, actionable first, and `machines.more` counts the rest. `limit`, `inUse`, `free`, `byState`, `works` and
-  `perRegion` sit beside them. A `view` or `limit` beside the include carries the works too, with the `cost` and `hours`
-  each work gains from `include: ["cost"]`, and `include: ["cost"]` carries the cost block. The orphan list takes the
-  schema's default limit of 25, not the report's 10. A machine listing that fails is refused with the listing's own code
-  and reason rather than answered as a fleet with no orphan, and `by` beside the include is refused.
-- A `boxd_resume` that brings a slot work's guest to this laptop's OpenCode sends the work's slot, so the upgrade
-  restarts that slot's own server instead of the machine's slotless one. An early `boxd_ensure` answer that comes
-  before the work has a machine (a golden image still building, or a step the call has no time for) names a slot
-  work's shared machine `oc-shared-<name>` instead of `oc-<workId>`, which no create makes for it.
-
 ## 0.1.3 (2026-12-06)
 
 - `boxd_ensure` with only `{ workId, labels }` on an open work relabels it: it records the labels and sets `work.*` on
@@ -62,6 +47,24 @@
   otherwise places the registry in the first enabled region the option `regions` allows. A create boxd refuses as
   `REGION_DISABLED` is retried in the next enabled region in the same sweep, so one closed refused claim or one
   disabled region no longer wedges the copy on every sweep (boxd-plugin#248).
+- A `boxd_resume` that brings a slot work's guest to this laptop's OpenCode sends the work's slot, so the upgrade
+  restarts that slot's own server instead of the machine's slotless one. An early `boxd_ensure` answer that comes
+  before the work has a machine (a golden image still building, or a step the call has no time for) names a slot
+  work's shared machine `oc-shared-<name>` instead of `oc-<workId>`, which no create makes for it.
+- `boxd_status({ include: ["machines"] })` answers the organisation's machine classes and its limit figures to an
+  agent, a Code Mode program or a script, not only to a person running `/boxd`: `machines.counts` has each class,
+  `machines.orphans` lists the machines no work owns with their region, state, why, whether a rule may act on them and
+  one next call, actionable first, and `machines.more` counts the rest. `limit`, `inUse`, `free`, `byState`, `works` and
+  `perRegion` sit beside them. A `view` or `limit` beside the include carries the works too, with the `cost` and `hours`
+  each work gains from `include: ["cost"]`, and `include: ["cost"]` carries the cost block. The orphan list takes the
+  schema's default limit of 25, not the report's 10. A machine listing that fails is refused with the listing's own code
+  and reason rather than answered as a fleet with no orphan, and `by` beside the include is refused.
+- `boxd_ensure({ select: "orphans" })` takes `workIds` and `limit`: `workIds` adopts only the named orphans, and
+  `limit` adopts at most that many eligible actionable orphans in machine name then region order, so a fleet of
+  hundreds is cleared in bounded batches instead of one long call. A named work id with no adoptable orphan answers one
+  `skipped` result with its reason, and no machine the call did not name comes back. A `dryRun` applies the same
+  listing-level skips as the call, so a `next` of none means the orphan can be adopted. Without either field the call
+  behaves as before.
 
 ## 0.1.2 (2026-12-01)
 
