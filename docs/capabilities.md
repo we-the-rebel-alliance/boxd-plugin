@@ -226,3 +226,8 @@ out. The limit figures sit beside them, as `/boxd` shows them: `limit`, `inUse`,
 region's row in `perRegion`. A call that names `view` or `limit` beside `include: ["machines"]` carries the works it
 asked for too, and one that names `include: ["cost"]` carries the cost block, so every figure a caller wants arrives in
 one answer. The orphan list is bounded by `limit`, 25 by default, not the shorter list `/boxd` reads.
+
+A machine listing that fails leaves nothing to classify, so `include: ["machines"]` is refused with the listing's own
+code and reason, as `/boxd` says the figures were not read, and never answered as a fleet with no orphan. `by` beside
+`include: ["machines"]` is refused too: the include answers classes, the label groups answer one label's works, and the
+message names the call for each.

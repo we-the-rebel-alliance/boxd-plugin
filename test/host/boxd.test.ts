@@ -565,6 +565,18 @@ describe("the plugin on OpenCode 2.4.1", () => {
       const cost = await attempt(host, sessionID, "build", "boxd_status", "reject", { include: ["cost"] })
       expect(cost.ok).toBe(true)
       expect(Object.keys(cost.output as object).sort()).toEqual(["asOf", "cost", "state"])
+      // The cost block beside the machine classes, with a view: the works carry cost and hours, which the contract's
+      // own check of this answer would refuse if the work shape did not declare them.
+      const both = await attempt(host, sessionID, "build", "boxd_status", "reject", { include: ["cost", "machines"], view: "all" })
+      expect(both.ok, String(both.error)).toBe(true)
+      expect(both.output).toMatchObject({
+        state: "ok",
+        machines: { works: 1 },
+        works: [expect.objectContaining({ workId: "ours", cost: { machine: null, model: null }, hours: expect.objectContaining({ seconds: expect.any(Object) }) })],
+      })
+      const attention = await attempt(host, sessionID, "build", "boxd_status", "reject", { include: ["cost", "machines"], limit: 1 })
+      expect(attention.ok, String(attention.error)).toBe(true)
+      expect(attention.output).toMatchObject({ state: "ok", machines: { works: 1 }, counts: { ready: 1 } })
     } finally {
       await host.close()
     }
@@ -860,6 +872,21 @@ describe("the plugin on OpenCode 2.4.1", () => {
       const calls = host.boxd.calls()
       expect(calls.some((call) => call.startsWith("manage usage --since ") && call.includes("--until ") && call.endsWith("--json"))).toBe(true)
       expect(calls.some((call) => call.startsWith("manage billing activity --since ") && call.includes("--all"))).toBe(true)
+    } finally {
+      await host.close()
+    }
+  })
+
+  test("a machine listing that failed is refused by include machines, never answered as zero orphans", async () => {
+    const host = await startHost()
+    try {
+      const sessionID = await session(host, "build")
+      // The CLI answers this one listing with its signed-out answer, which boxd's provider reports as a sign-in.
+      host.boxd.fake.fault("machine list", { stderr: "Not logged in. Run `boxd auth login` first.", code: 1 })
+      const refused = await attempt(host, sessionID, "build", "boxd_status", "reject", { include: ["machines"] })
+      expect(refused.ok).toBe(false)
+      expect(refused.error).toContain("NEEDS_SIGN_IN")
+      expect(refused.error).toContain("machine listing failed")
     } finally {
       await host.close()
     }

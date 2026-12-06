@@ -435,11 +435,13 @@ export async function fleetStatus(services: FleetServices, input: StatusInput, c
 
   let listing: Listing | undefined
   let listingError: string | undefined
+  let listingCode: Code | undefined
   try {
     listing = await services.boxd.list({ maxAgeMs: TIMEOUTS.phaseListingMaxAgeMs }, op())
   } catch (error) {
     if (error instanceof BoxdError && error.code === "CANCELLED") throw error
     listingError = reasonOf(error)
+    listingCode = error instanceof BoxdError ? error.code : "BOXD_FAILED"
   }
 
   // Guest reads: busy, starting or unknown works only, never an idle one, under the read rule and the call's budget.
@@ -689,7 +691,7 @@ export async function fleetStatus(services: FleetServices, input: StatusInput, c
     ...(costs.budget ? { budget: costs.budget } : {}),
     ...(images ? { images } : {}),
     ...(warnings.size ? { warnings: [...warnings].sort() } : {}),
-    cli: { signedIn: listingError === undefined, version: null },
+    cli: { signedIn: listingError === undefined, version: null, ...(listingError === undefined ? {} : { error: listingError, ...(listingCode === undefined ? {} : { code: listingCode }) }) },
     health: {
       loopLagMaxMs: health.loopLagMaxMs,
       children: { now: health.children.now, cap: health.children.cap },

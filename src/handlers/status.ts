@@ -2,6 +2,7 @@
 import { NO_ACCOUNTS, STATUS_SCHEMA, statusAnswer } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import type { JsonSchema } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import type { MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
+import { boxdError } from "../errors.js"
 import { manifest, VERSION } from "../manifest.js"
 import { REGIONS, WORK_LABEL_KEYS } from "../ports.js"
 import type { StatusResult } from "../results.js"
@@ -225,6 +226,16 @@ const LABELS: JsonSchema = {
 }
 
 /** One work as view: "all" lists it, with everything a consumer needs to choose its next call. */
+const WORK_COST: JsonSchema = {
+  type: "object",
+  properties: {
+    machine: { anyOf: [{ type: "number" }, { type: "null" }] },
+    model: { anyOf: [{ type: "number" }, { type: "null" }] },
+  },
+  required: ["machine", "model"],
+  additionalProperties: false,
+}
+
 const WORK_PROPERTIES: Record<string, JsonSchema> = {
   workId: { type: "string" },
   machine: { type: "string" },
@@ -240,6 +251,9 @@ const WORK_PROPERTIES: Record<string, JsonSchema> = {
     required: ["at", "summary", "prs"],
     additionalProperties: false,
   },
+  // With include: ["cost"]: the work's machine and model cost, and its machine-seconds.
+  cost: WORK_COST,
+  hours: WORK_HOURS,
   stale: { type: "boolean", enum: [true] },
 }
 
@@ -461,6 +475,14 @@ export function statusHandler(deps: StatusDeps): MethodHandler {
         )
         if (wantsMachines) {
           if ("error" in fleet) throw fleet.error
+          // A listing that failed leaves no machine to classify: answering all zeros would read as a fleet with no
+          // orphan at all, which is exactly what an operator must not be told. Refuse with the listing's own reason.
+          if (!fleet.value.cli.signedIn) {
+            throw boxdError(
+              fleet.value.cli.code ?? "BOXD_FAILED",
+              `boxd's machine listing failed (${fleet.value.cli.error ?? "no reason given"}), so no machine could be classified and no orphan is known.`,
+            )
+          }
           // The works answer and the cost block come along when the call asked for them, so one call answers every
           // figure it named. Without them the answer is the machine classes, the orphans and the limit figures alone.
           return {

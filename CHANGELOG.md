@@ -10,8 +10,10 @@
   agent, a Code Mode program or a script, not only to a person running `/boxd`: `machines.counts` has each class,
   `machines.orphans` lists the machines no work owns with their region, state, why, whether a rule may act on them and
   one next call, actionable first, and `machines.more` counts the rest. `limit`, `inUse`, `free`, `byState`, `works` and
-  `perRegion` sit beside them. A `view` or `limit` beside the include carries the works too, and `include: ["cost"]`
-  carries the cost block. The orphan list takes the schema's default limit of 25, not the report's 10.
+  `perRegion` sit beside them. A `view` or `limit` beside the include carries the works too, with the `cost` and `hours`
+  each work gains from `include: ["cost"]`, and `include: ["cost"]` carries the cost block. The orphan list takes the
+  schema's default limit of 25, not the report's 10. A machine listing that fails is refused with the listing's own code
+  and reason rather than answered as a fleet with no orphan, and `by` beside the include is refused.
 - `boxd_status` takes `view` (`attention`, `all` or `counts`) and `limit` (1 to 300). `view: "all"` answers every open
   work with its labels, region, phase, outcome, saved state, done report, lastActivityAt and machine, and
   `view: "attention"` the works that need a decision with each why and next call, folding more than three that share a

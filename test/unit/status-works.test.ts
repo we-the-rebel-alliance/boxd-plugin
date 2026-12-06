@@ -215,8 +215,9 @@ describe("status's machines include", () => {
   })
 
   test("machines answers the classes, the orphans actionable first, and the limit figures", async () => {
-    world = await seeded()
-    const answer = (await statusHandler(handler(world!)).run({ include: ["machines"] }, call)) as {
+    const w = await seeded()
+    world = w
+    const answer = (await statusHandler(handler(w)).run({ include: ["machines"] }, call)) as {
       readonly state: string
       readonly trust: string
       readonly machines: {
@@ -244,8 +245,9 @@ describe("status's machines include", () => {
   })
 
   test("limit bounds the orphan list, and the works answer is left out until a view or limit asks for it", async () => {
-    world = await seeded()
-    const one = (await statusHandler(handler(world!)).run({ include: ["machines"], limit: 1 }, call)) as {
+    const w = await seeded()
+    world = w
+    const one = (await statusHandler(handler(w)).run({ include: ["machines"], limit: 1 }, call)) as {
       readonly machines: { readonly orphans: ReadonlyArray<{ machine: string }>; readonly more: number }
       readonly counts: Record<string, number>
       readonly more: number
@@ -258,31 +260,34 @@ describe("status's machines include", () => {
   })
 
   test("cost beside machines answers both blocks", async () => {
-    world = await seeded()
-    const both = (await statusHandler(handler(world!)).run({ include: ["cost", "machines"] }, call)) as Record<string, unknown>
+    const w = await seeded()
+    world = w
+    const both = (await statusHandler(handler(w)).run({ include: ["cost", "machines"] }, call)) as Record<string, unknown>
     expect(both).toMatchObject({ state: "ok" })
     expect(both.machines).toMatchObject({ inUse: 5, works: 2 })
     expect(both.cost).toMatchObject({ currency: expect.any(String) })
     // cost alone keeps its exact existing shape, with no machines block.
-    const cost = (await statusHandler(handler(world!)).run({ include: ["cost"] }, call)) as Record<string, unknown>
+    const cost = (await statusHandler(handler(w)).run({ include: ["cost"] }, call)) as Record<string, unknown>
     expect(cost).not.toHaveProperty("machines")
     expect(Object.keys(cost).sort()).toEqual(["asOf", "cost", "state"])
   })
 
   test("the orphan list is bounded by the schema's default limit, not the report's 10", async () => {
-    world = await startWorld()
+    const w = await startWorld()
+    world = w
     // Twelve actionable orphans: more than the report's cut, fewer than the schema's default.
     for (let index = 0; index < 12; index++) {
-      world.counter.fake.machine({ name: `oc-left-${String(index).padStart(2, "0")}`, region: "fra", labels: { owner: "boxd", role: "session", work: `left-${String(index).padStart(2, "0")}` } })
+      w.counter.fake.machine({ name: `oc-left-${String(index).padStart(2, "0")}`, region: "fra", labels: { owner: "boxd", role: "session", work: `left-${String(index).padStart(2, "0")}` } })
     }
-    const answer = (await statusHandler(handler(world!)).run({ include: ["machines"] }, call)) as { readonly machines: { readonly orphans: readonly unknown[]; readonly more: number } }
+    const answer = (await statusHandler(handler(w)).run({ include: ["machines"] }, call)) as { readonly machines: { readonly orphans: readonly unknown[]; readonly more: number } }
     expect(answer.machines.orphans).toHaveLength(12)
     expect(answer.machines.more).toBe(0)
   })
 
   test("a bare call still answers the contract's plugin status, and no machines block", async () => {
-    world = await seeded()
-    const page = (await statusHandler(handler(world!)).run({}, call)) as Record<string, unknown>
+    const w = await seeded()
+    world = w
+    const page = (await statusHandler(handler(w)).run({}, call)) as Record<string, unknown>
     expect(Object.keys(page).sort()).toEqual(["accounts", "host", "name", "nextStep", "state", "unguardedAgents", "version"])
   })
 
@@ -290,5 +295,62 @@ describe("status's machines include", () => {
     expect(() => statusInput({ include: ["machines"], by: "product" })).toThrow(/cannot be combined with by/)
     // Together they would answer neither the classes nor the groups, so the caller is told to ask each on its own.
     expect(statusInput({ by: "product" })).toMatchObject({ by: "product", include: [] })
+  })
+
+  test("machines beside cost carries the cost and hours on every work, and passes the answer schema", async () => {
+    const w = await seeded()
+    world = w
+    // A finished, unsaved work reaches attention, so both work shapes carry the cost the fleet read attaches.
+    await w.record("a-lane", (record) => ({ ...record, run: { outcome: "completed", at: w.clock.now.toISOString() } }))
+    // The branch of the declared answer schema that describes this answer: the one carrying `machines`, whose work
+    // shape the contract checks with additionalProperties: false.
+    const output = statusHandler(handler(w)).output as { anyOf: ReadonlyArray<{ properties?: Record<string, { properties?: Record<string, unknown> }> }> }
+    const branch = output.anyOf.find((entry) => entry.properties?.machines !== undefined)
+    expect(branch).toBeDefined()
+    type ItemShape = { items?: { properties?: Record<string, unknown>; additionalProperties?: boolean } } | undefined
+    // One shape per list the answer can carry: the works of view "all", and the attention items of the default view.
+    const shapes: Record<string, string[]> = {}
+    for (const key of ["works", "attention"]) {
+      const shape = branch?.properties?.[key] as ItemShape
+      expect(shape?.items?.additionalProperties).toBe(false)
+      shapes[key] = Object.keys(shape?.items?.properties ?? {})
+    }
+    for (const input of [
+      { include: ["cost", "machines"], view: "all" },
+      { include: ["cost", "machines"], limit: 1 },
+    ] as const) {
+      const answer = (await statusHandler(handler(w)).run(input, call)) as Record<string, unknown>
+      // Every key the answer carries at its top level is one the schema branch declares, so the contract's own check
+      // of the answer passes.
+      expect(Object.keys(answer).filter((key) => !Object.keys(branch?.properties ?? {}).includes(key))).toEqual([])
+      const key = answer.works !== undefined ? "works" : "attention"
+      const allowed = shapes[key] ?? []
+      const items = answer[key] as ReadonlyArray<Record<string, unknown>>
+      expect(items.length).toBeGreaterThan(0)
+      for (const item of items) {
+        // The work shape the contract checks with additionalProperties: false must allow what the fleet read attaches.
+        expect(item.cost).toEqual({ machine: null, model: null })
+        expect(item.hours).toMatchObject({ seconds: expect.any(Object), estimate: expect.any(Object) })
+        expect(Object.keys(item).filter((key) => !allowed.includes(key))).toEqual([])
+      }
+      expect(answer).toMatchObject({ state: "ok", machines: { inUse: 5 } })
+      expect(answer.cost).toBeDefined()
+    }
+  })
+
+  test("a listing that failed is refused, not answered as a fleet with no orphan", async () => {
+    const w = await seeded()
+    world = w
+    w.counter.fake.fault("machine list", { stderr: "Not logged in. Run `boxd auth login` first.", code: 1 })
+    const refused = await statusHandler(handler(w)).run({ include: ["machines"] }, call).then(
+      () => undefined,
+      (error: unknown) => error as { refusal?: { code?: string; what?: string } },
+    )
+    // The contract's own code for a sign-in the CLI wants, with the listing's reason in the sentence.
+    expect(refused?.refusal?.code).toBe("NEEDS_SIGN_IN")
+    expect(refused?.refusal?.what).toContain("machine listing failed")
+    // The same failure leaves the bare status an answer, and it names the sign-in as its problem.
+    const page = (await statusHandler(handler(w)).run({}, call)) as Record<string, unknown>
+    expect(Object.keys(page).sort()).toEqual(["accounts", "host", "name", "nextStep", "state", "unguardedAgents", "version"])
   })
 })
