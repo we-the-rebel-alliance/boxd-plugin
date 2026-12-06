@@ -38,6 +38,10 @@
   reason and a code into one `groups` line with its count, work ids and next call; `attention` answers at most `limit`
   works and says how many more there are in `more`. Without `view` or `limit` the call answers the plugin status as
   before.
+- A shared machine no work records is no longer treated as a single work: `oc-shared-<name>` names no work id, and an
+  unrecorded shared machine, by its `shared=` label or its name, is an orphan no rule may act on. `boxd_status` gives it
+  the next step "leave it: a shared machine holds a slot per work", and `boxd_ensure({ select: "orphans" })` leaves it
+  and every slot on it untouched instead of reading its slotless home and writing one bogus record (boxd-plugin#240).
 
 ## 0.1.2 (2026-12-01)
 
