@@ -244,8 +244,8 @@ export interface CostBlock {
   readonly hours: CostHours
   /** With `include: ["cost"]` and `day`: that past day's cost by product, against boxd's metered usage and billing activity. */
   readonly reconcile?: ReconcileBlock
-  /** With `include: ["cost"]`, at most `limit`. */
-  readonly works?: ReadonlyArray<{ readonly workId: string; readonly machine: number | null; readonly model: number | null; readonly perHour: number }>
+  /** With `include: ["cost"]`, at most `limit`: each work's money figures and the machine-seconds its ledger counted. */
+  readonly works?: ReadonlyArray<{ readonly workId: string; readonly machine: number | null; readonly model: number | null; readonly perHour: number; readonly hours: WorkHours }>
 }
 
 /** One suggested cleanup action, biggest saving first; each is one call (§C.4). */

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `boxd_status` with `include: ["cost"]` shows each work's ledger-counted machine-seconds on its `cost.works` row, as
+  `hours: { seconds: { existed, running, asleep }, estimate: { amount, currency, ratesSource } }` beside the money
+  figures, as `docs/capabilities.md` describes. The figures come from the ledger alone, so they show without an owner's
+  sign-in (boxd-plugin#252).
 - `boxd_status` takes `view` (`attention`, `all` or `counts`) and `limit` (1 to 300). `view: "all"` answers every open
   work with its labels, region, phase, outcome, saved state, done report, lastActivityAt and machine, and
   `view: "attention"` the works that need a decision with each why and next call, folding more than three that share a
