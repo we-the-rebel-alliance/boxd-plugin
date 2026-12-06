@@ -123,6 +123,62 @@ describe("cost events", () => {
     await again.dispose()
   }, 60_000)
 
+  test("a work that sleeps after midnight before a tick still reports the day it left, once", async () => {
+    world = await startWorld()
+    const w = world
+    w.clock.now = new Date(2026, 10, 16, 23, 0, 0)
+    await w.work("sleeper")
+    // One tick before midnight starts the counters, and writes no day event for today.
+    await w.watcher.tick()
+    expect(await costEvents(w)).toHaveLength(0)
+    // A phase change after local midnight, before any tick: the counters move to the new day and keep the one it left.
+    w.clock.now = new Date(2026, 10, 17, 0, 30, 0)
+    await w.ledger.appendEvent({ at: w.clock.now.toISOString(), workId: "sleeper", from: "idle", to: "asleep" }, w.context("sleep", "boxd_sleep"))
+    await w.watcher.tick()
+
+    const events = await costEvents(w)
+    expect(events.map((event) => [event.workId, event.cost!.day])).toEqual([["sleeper", "2026-11-16"]])
+    // The kept day is the whole hour before midnight, at the phase that was current then.
+    expect(events[0]!.cost!.seconds).toMatchObject({ existed: 3600, running: 3600, asleep: 0 })
+
+    // Neither the next tick nor a restart on the same ledger writes it again.
+    w.clock.now = new Date(2026, 10, 17, 0, 31, 0)
+    await w.watcher.tick()
+    const again = createWatch({ ...w.services }, { autoStart: false })
+    w.clock.now = new Date(2026, 10, 17, 0, 32, 0)
+    await again.tick()
+    expect((await costEvents(w)).filter((event) => event.cost!.day === "2026-11-16")).toHaveLength(1)
+    await again.dispose()
+  }, 60_000)
+
+  test("a work closed after midnight before a tick has its day event and its life event, and no day twice", async () => {
+    world = await startWorld()
+    const w = world
+    w.clock.now = new Date(2026, 10, 16, 23, 0, 0)
+    await w.work("closer")
+    // One tick before midnight starts the counters, and writes no day event for today.
+    await w.watcher.tick()
+    // It closes half an hour after local midnight, before any further tick ran.
+    w.clock.now = new Date(2026, 10, 17, 0, 30, 0)
+    await w.ledger.appendEvent({ at: w.clock.now.toISOString(), workId: "closer", from: "idle", to: "closed" }, w.context("drop", "boxd_drop"))
+    await w.record("closer", (record) => ({ ...record, state: "closed", closed: { at: w.clock.now.toISOString(), how: "dropped" } }))
+    await w.watcher.tick()
+
+    const events = await costEvents(w)
+    expect(events.map((event) => [event.cost!.day, event.cost!.seconds.existed])).toEqual([
+      ["2026-11-16", 3600],
+      ["life", 5400],
+    ])
+    expect(events[0]).toMatchObject({ from: "closed", to: "closed" })
+
+    // A later tick and a restart write nothing more.
+    const again = createWatch({ ...w.services }, { autoStart: false })
+    w.clock.now = new Date(2026, 10, 17, 1, 0, 0)
+    await again.tick()
+    expect(await costEvents(w)).toHaveLength(2)
+    await again.dispose()
+  }, 60_000)
+
   test("eventOf names a cost event's day, seconds, amount, rates and product labels", () => {
     const cost = {
       day: "2026-11-27",

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A work that changes phase or closes after local midnight before the watcher's next tick keeps the day it left, so its
+  `cost:<YYYY-MM-DD>` event, its OTLP `cost.line` and its `cost.reconcile` estimate are no longer lost (boxd-plugin#251).
+  A closed work now reports those days up to its close as well as its `cost:life`, as `docs/automations.md` says.
 - `boxd_ensure({ select: "orphans" })` takes `workIds` and `limit`: `workIds` adopts only the named orphans, and
   `limit` adopts at most that many eligible actionable orphans in machine name then region order, so a fleet of
   hundreds is cleared in bounded batches instead of one long call. A named work id with no adoptable orphan answers one
