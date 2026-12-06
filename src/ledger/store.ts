@@ -16,7 +16,7 @@ import { basename, dirname, join, resolve, sep } from "node:path"
 import { PUBLIC_RATES } from "../cost/rates.js"
 import { boxdError, BoxdError } from "../errors.js"
 import { EventLog } from "./events.js"
-import { countHours } from "./hours.js"
+import { countHours, withoutEnded } from "./hours.js"
 import type { Expected, LedgerFile, MachineName, Rates, Reading, Region, StagedFile, StagedFolder, WorkEvent } from "../ports.js"
 import { commitFile, copyFileAtomic, type Digest, digestFile, ensureDir, errnoOf, exists, FILE_MODE, fsyncDir, randomPart, remove, tempBeside, writeFileAtomic, writeJsonAtomic } from "./fsx.js"
 import { alive, LockSet, type LockHandle } from "./lock.js"
@@ -434,7 +434,10 @@ export class Ledger {
         } else if (record.costLife) {
           return undefined
         }
-        const marked: WorkRecord = claim === "day" ? { ...record, costDay: key } : { ...record, costLife: true }
+        const marked: WorkRecord =
+          claim === "day"
+            ? { ...record, costDay: key, ...(record.hours ? { hours: withoutEnded(record.hours, key) } : {}) }
+            : { ...record, costLife: true }
         await this.write(workId, marked)
         try {
           return await this.events.append(event, signal)

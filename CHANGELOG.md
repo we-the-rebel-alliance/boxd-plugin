@@ -1,21 +1,6 @@
 # Changelog
 
-## Unreleased
-
-- `boxd_status` takes `view` (`attention`, `all` or `counts`) and `limit` (1 to 300). `view: "all"` answers every open
-  work with its labels, region, phase, outcome, saved state, done report, lastActivityAt and machine, and
-  `view: "attention"` the works that need a decision with each why and next call, folding more than three that share a
-  reason and a code into one `groups` line with its count, work ids and next call; `attention` answers at most `limit`
-  works and says how many more there are in `more`. Without `view` or `limit` the call answers the plugin status as
-  before.
-- `boxd_drop` closes a work whose machine is gone when boxd has not enabled a region: the gone check asks only the
-  regions the organisation has enabled, treats a not-enabled answer as no machine there, and also treats a machine
-  recorded in such a region as gone (boxd-plugin#196).
-- `boxd_harvest` and `boxd_drop` with `select: "adopted-idle"` leave out an adopted work whose machine matches a
-  selector in the `keep` option, and `boxd_status` gives it no `adopted` attention line. `keep` names machines owned
-  elsewhere, so only the rule leaves such a work alone; it stays a work in this ledger and is driven as before.
-
-## 0.1.3 (2026-12-03)
+## 0.1.3 (2026-12-06)
 
 - `boxd_ensure` with only `{ workId, labels }` on an open work relabels it: it records the labels and sets `work.*` on
   a machine of its own, and never wakes a hibernated or standby machine, checks the budget, resizes, runs setup, mints
@@ -34,6 +19,10 @@
 - `boxd_status` with `by` answers today's estimated machine cost for each label group in `todayCost`, in the cost
   block's currency to two decimals, beside today's running machine-hours; a work closed today still adds its cost, so
   the groups' figures add up to the ledger's own `hours.today` estimate.
+- `boxd_status` with `include: ["cost"]` shows each work's ledger-counted machine-seconds on its `cost.works` row, as
+  `hours: { seconds: { existed, running, asleep }, estimate: { amount, currency, ratesSource } }` beside the money
+  figures, as `docs/capabilities.md` describes. The figures come from the ledger alone, so they show without an owner's
+  sign-in (boxd-plugin#252).
 - **The works of a build before the rebuild are taken over in place.** `boxd_ensure({ select: "orphans" })` adopts a
   machine the old build started with its running OpenCode server and its root session, so the same conversation
   continues, and fences the old build off with a stub that answers `WORK_MOVED`. The guest helper gains the `legacy`
@@ -41,6 +30,66 @@
 - `boxd_status` with `include: ["cost"]` and `day` now answers `cost.reconcile.charged`, what boxd actually charged the
   organisation for that day from its billing activity (`usage_charge` entries only), and `totals.chargedDifference`,
   `metered - charged`; both are `null` without an owner's or admin's sign-in.
+- `boxd_harvest` and `boxd_drop` with `select: "adopted-idle"` leave out an adopted work whose machine matches a
+  selector in the `keep` option, and `boxd_status` gives it no `adopted` attention line. `keep` names machines owned
+  elsewhere, so only the rule leaves such a work alone; it stays a work in this ledger and is driven as before.
+- `boxd_drop` closes a work whose machine is gone when boxd has not enabled a region: the gone check asks only the
+  regions the organisation has enabled, treats a not-enabled answer as no machine there, and also treats a machine
+  recorded in such a region as gone (boxd-plugin#196).
+- `boxd_status` takes `view` (`attention`, `all` or `counts`) and `limit` (1 to 300). `view: "all"` answers every open
+  work with its labels, region, phase, outcome, saved state, done report, lastActivityAt and machine, and
+  `view: "attention"` the works that need a decision with each why and next call, folding more than three that share a
+  reason and a code into one `groups` line with its count, work ids and next call; `attention` answers at most `limit`
+  works and says how many more there are in `more`. Without `view` or `limit` the call answers the plugin status as
+  before.
+- A shared machine no work records is no longer treated as a single work: `oc-shared-<name>` names no work id, and an
+  unrecorded shared machine, by its `shared=` label or its name, is an orphan no rule may act on. `boxd_status` gives it
+  the next step "leave it: a shared machine holds a slot per work", and `boxd_ensure({ select: "orphans" })` leaves it
+  and every slot on it untouched instead of reading its slotless home and writing one bogus record (boxd-plugin#240).
+- The registry machine `oc-reg-<ledgerId>` is no longer placed in a region the organisation has not enabled: the sweep
+  passes over the oldest work's region when its create was refused there or boxd says the region is not enabled, and
+  otherwise places the registry in the first enabled region the option `regions` allows. A create boxd refuses as
+  `REGION_DISABLED` is retried in the next enabled region in the same sweep, so one closed refused claim or one
+  disabled region no longer wedges the copy on every sweep (boxd-plugin#248).
+- A ledger shared by two OpenCode processes (as in `docs/guides/switchover.md`) copies to its registry one process at a
+  time: `registry.sync` takes `registry.lock` and skips its tick when a live process holds it, reads `registry.json`
+  again under that lock so it continues from the other process's copy, and writes it back before it lets the lock go.
+  `boxd_ensure({ select: "registry" })` holds the same lock around its restore, so a sweep's copy never uploads a work
+  list made of the works a restore has written so far (boxd-plugin#247).
+- A hibernated registry machine is woken before a copy, and the copy waits until boxd lists it `running`: the watcher's
+  sweep wakes `oc-reg-<ledgerId>` only when the ledger changed, so an idle registry stays hibernated, and
+  `boxd_ensure({ select: "registry" })` wakes it and waits before it copies the ledger back (boxd-plugin#246).
+
+- A `boxd_resume` that brings a slot work's guest to this laptop's OpenCode sends the work's slot, so the upgrade
+  restarts that slot's own server instead of the machine's slotless one. An early `boxd_ensure` answer that comes
+  before the work has a machine (a golden image still building, or a step the call has no time for) names a slot
+  work's shared machine `oc-shared-<name>` instead of `oc-<workId>`, which no create makes for it.
+
+- `boxd_ensure({ select: "orphans" })` takes `workIds` and `limit`: `workIds` adopts only the named orphans, and
+  `limit` adopts at most that many eligible actionable orphans in machine name then region order, so a fleet of
+  hundreds is cleared in bounded batches instead of one long call. A named work id with no adoptable orphan answers one
+  `skipped` result with its reason, and no machine the call did not name comes back. A `dryRun` applies the same
+  listing-level skips as the call, so a `next` of none means the orphan can be adopted. Without either field the call
+  behaves as before.
+
+- A work that changes phase or closes after local midnight before the watcher's next tick keeps the day it left, so its
+  `cost:<YYYY-MM-DD>` event, its OTLP `cost.line` and its `cost.reconcile` estimate are no longer lost (boxd-plugin#251).
+  A closed work now reports those days up to its close as well as its `cost:life`, as `docs/automations.md` says.
+
+- `boxd_harvest` starts a sleeping slot work's own OpenCode server before it exports, as `boxd_drop` and `boxd_submit`
+  already do, and its record stops saying asleep. A slot work slept alone leaves its shared machine running for the other
+  slots, or a machine woken for it comes back with no slot server, so harvesting it answered `GUEST_SERVER_DOWN` and
+  `boxd_drop` then refused `NOT_SAVED`; `select: "unsaved-finished"` includes asleep works, so the factory could not reap
+  a sleeping lane on a shared machine (boxd-plugin#238).
+
+- `boxd_status({ include: ["machines"] })` answers the organisation's machine classes and its limit figures to an
+  agent, a Code Mode program or a script, not only to a person running `/boxd`: `machines.counts` has each class,
+  `machines.orphans` lists the machines no work owns with their region, state, why, whether a rule may act on them and
+  one next call, actionable first, and `machines.more` counts the rest. `limit`, `inUse`, `free`, `byState`, `works` and
+  `perRegion` sit beside them. A `view` or `limit` beside the include carries the works too, with the `cost` and `hours`
+  each work gains from `include: ["cost"]`, and `include: ["cost"]` carries the cost block. The orphan list takes the
+  schema's default limit of 25, not the report's 10. A machine listing that fails is refused with the listing's own code
+  and reason rather than answered as a fleet with no orphan, and `by` beside the include is refused.
 
 ## 0.1.2 (2026-12-01)
 

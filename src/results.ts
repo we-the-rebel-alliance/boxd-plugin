@@ -244,8 +244,8 @@ export interface CostBlock {
   readonly hours: CostHours
   /** With `include: ["cost"]` and `day`: that past day's cost by product, against boxd's metered usage and billing activity. */
   readonly reconcile?: ReconcileBlock
-  /** With `include: ["cost"]`, at most `limit`. */
-  readonly works?: ReadonlyArray<{ readonly workId: string; readonly machine: number | null; readonly model: number | null; readonly perHour: number }>
+  /** With `include: ["cost"]`, at most `limit`: each work's money figures and the machine-seconds its ledger counted. */
+  readonly works?: ReadonlyArray<{ readonly workId: string; readonly machine: number | null; readonly model: number | null; readonly perHour: number; readonly hours: WorkHours }>
 }
 
 /** One suggested cleanup action, biggest saving first; each is one call (§C.4). */
@@ -445,7 +445,14 @@ export interface StatusResult {
   readonly budget?: BudgetState
   readonly images?: ReadonlyArray<{ readonly region: Region; readonly name: string; readonly opencode: string; readonly size: Size; readonly inUse: boolean }>
   readonly warnings?: readonly WarningCode[]
-  readonly cli: { readonly signedIn: boolean; readonly version: string | null }
+  /** Whether boxd's own machine listing answered: the machine classes and the orphans are unread when it did not. */
+  readonly cli: {
+    readonly signedIn: boolean
+    readonly version: string | null
+    /** The listing's failure, redacted, with its code: the reason `signedIn` is false. */
+    readonly error?: string
+    readonly code?: Code
+  }
   readonly health: {
     readonly loopLagMaxMs: number
     readonly children: { readonly now: number; readonly cap: number }

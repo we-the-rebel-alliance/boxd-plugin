@@ -1,10 +1,14 @@
 /**
- * The local days a work's counters already cover before `at`, split at every local midnight and priced, so the watcher
- * can append one cost event for each day that ended. This is #132's read of #130's counters: it adds no counter of its
- * own, and a day already reported is dropped by `appendEventOnce`'s marker.
+ * The local days a work's counters cover before `at`, split at every local midnight and priced, so the watcher can
+ * append one cost event for each day that ended. This is #132's read of #130's counters: it adds no counter of its own,
+ * and a day already reported is dropped by `appendEventOnce`'s marker.
+ *
+ * The counters keep each day whose midnight a phase change crossed in `hours.ended` (#251), with the exact seconds and
+ * money that day had, so a work that changes phase or closes after midnight still reports the day it left. A day in
+ * `ended` wins over the same day split from `hours.at`, which no longer holds it.
  */
 import { isRunning, money, perHour } from "./rates.js"
-import { dayStart, localDay } from "../ledger/hours.js"
+import { dayStart, localDay, nextDay } from "../ledger/hours.js"
 import type { CostSeconds, MeteredDay, MeteredHours, Phase } from "../ledger/types.js"
 import type { Rates, Reading, Size } from "../ports.js"
 
@@ -17,12 +21,11 @@ export interface Pricing {
 
 const exists = (phase: Phase) => phase !== "gone" && phase !== "closed"
 
-const startOfDay = (day: string): number => dayStart(day)!.getTime()
-
-const nextDay = (day: string): string => {
-  const next = new Date(startOfDay(day))
-  next.setDate(next.getDate() + 1)
-  return localDay(next)
+/** The first instant of a local `YYYY-MM-DD` day. */
+function midnightOf(day: string): Date {
+  const start = dayStart(day)
+  if (!start) throw new Error(`"${day}" is not a local YYYY-MM-DD day`)
+  return start
 }
 
 const add = (seconds: CostSeconds, phase: Phase, elapsed: number): CostSeconds => ({
@@ -32,21 +35,23 @@ const add = (seconds: CostSeconds, phase: Phase, elapsed: number): CostSeconds =
 })
 
 /**
- * The local days before `at` that the record's last change covers, from its own day to yesterday, split at local
- * midnight and priced at the given reading and share. The first day starts from the counters' `today*` figures; every
- * later day starts from zero.
+ * The local days before `at` that the record's counters cover, from its first unfinished day to yesterday, split at local
+ * midnight and priced at the given reading and share. A day the counters already ended is taken as it was kept; the
+ * first day after those starts from the counters' `today*` figures, and every later day starts from zero.
  */
 export function endedDays(hours: MeteredHours, at: Date, pricing: Pricing): MeteredDay[] {
   const today = localDay(at)
+  const kept = (hours.ended ?? []).filter((entry) => entry.day < today)
+  const from = kept.length > 0 ? nextDay(kept[kept.length - 1]?.day ?? hours.day) : hours.day
   const hourRate = perHour(hours.phase, pricing.size, pricing.reading ?? hours.reading, pricing.rates) * (pricing.share ?? hours.share ?? 1)
   const last = Date.parse(hours.at)
-  const start = Number.isNaN(last) ? at.getTime() : Math.min(last, at.getTime())
-  const days: MeteredDay[] = []
-  for (let day = hours.day; day < today; day = nextDay(day)) {
-    const from = Math.max(start, startOfDay(day))
-    const end = new Date(startOfDay(day))
+  const since = Number.isNaN(last) ? at.getTime() : Math.min(last, at.getTime())
+  const days: MeteredDay[] = [...kept]
+  for (let midnight = midnightOf(from); localDay(midnight) < today; midnight.setDate(midnight.getDate() + 1)) {
+    const day = localDay(midnight)
+    const end = new Date(midnight)
     end.setDate(end.getDate() + 1)
-    const elapsed = Math.max(0, end.getTime() - from) / 1000
+    const elapsed = Math.max(0, end.getTime() - Math.max(since, midnight.getTime())) / 1000
     const own = day === hours.day
     const base = own
       ? { existed: hours.todayExistedSeconds, running: hours.todayRunningSeconds, asleep: hours.todayAsleepSeconds }

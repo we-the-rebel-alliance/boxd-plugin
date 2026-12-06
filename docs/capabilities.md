@@ -75,7 +75,8 @@ None.
   machine of its own: the first work that names it creates it at that work's region and size, later works join it, and
   the option `slotsPerMachine` caps its open works. Each slot has its own folder, password, OpenCode server, logs and
   declared variables. `submit`, `job`, `read`, `harvest` and the watcher act on that slot alone, so each work keeps its
-  own phase and notices; a harvest saves only that work's sessions, git and files. `drop` removes only that work's slot
+  own phase and notices; a harvest saves only that work's sessions, git and files, and starts that slot's server first
+  when the work slept. `drop` removes only that work's slot
   and releases the shared machine when it was the last open work on it; `sleep` stops only that slot's server and
   hibernates the machine when every open work on it is asleep. `resume` wakes a slot, or rebuilds the shared machine and
   restores the work into its slot; `reassign` of a slot work, and any resize, is refused. The cost block counts the
@@ -98,26 +99,29 @@ None.
 - **Cost events.** The works source appends one cost event for each work for every local day that ended, and one for its
   whole life when it closes. A day event says `cost:<YYYY-MM-DD>`, `running-seconds:<n>`, `asleep-seconds:<n>`,
   `amount:<amount>`, `currency:<code>` and `rates:<usage or public>`; a life event says `cost:life` with the same labels.
-  A cost event keeps `from` equal to `to`, so it never looks like a phase change. The record keeps the last day it
-  reported, so a restart, a second OpenCode process on one ledger or a missed sweep writes no day twice. The record's
-  `product`, `role`, `feature` and `task` labels travel on the event when it holds them, so an automation can sum a
-  product's day from the events alone. Read them with `events_list` and its cursor; no boxd call and no machine is
-  woken.
+  A cost event keeps `from` equal to `to`, so it never looks like a phase change. A phase change or a close that crosses
+  local midnight keeps each day it left on the record, with that day's exact seconds and money, so a work that sleeps,
+  takes a prompt or is dropped after midnight still reports the day before its next tick. A closed work reports those
+  days up to its close, and then its life event. The record keeps the last day it reported, so a restart, a second
+  OpenCode process on one ledger or a missed sweep writes no day twice. The record's `product`, `role`, `feature` and
+  `task` labels travel on the event when it holds them, so an automation can sum a product's day from the events alone.
+  Read them with `events_list` and its cursor; no boxd call and no machine is woken.
 - **A day's reconciliation.** `boxd_status` with `include: ["cost"]` takes `day`, a local `YYYY-MM-DD` before today, and
   answers `cost.reconcile`: for each `product` label, with works without one under `unlabelled`, the ledger's estimate
   for that day, boxd's metered cost for the machines those works held that day, and `difference: estimate - metered`; a
   line with `product: null` holds the rest of boxd's day total that no work of this ledger held, so the lines' metered
   figures sum to `totals.metered`. The estimate is the watcher's cost event for the day, else the counters' own part of
-  it, with closed works included. The metered figure is one `boxd manage usage --since <the day's local midnight>
-  --until <the next>` read, matched to works by machine id; a shared machine's cost is split across its slot works in
-  proportion to their estimates, so it is counted once. `charged` is what boxd actually charged the organisation for the
-  same window, from one `boxd manage billing activity --since <the day's local midnight> --until <the next> --all` read
-  whose `usage_charge` entries are summed as a positive amount; `totals.chargedDifference` is `metered - charged`.
-  Billing activity settles every 15 minutes, so the day's last settlement can fall just after midnight and a difference
-  of up to one settlement is expected. The product lines stay the metered split, because boxd charges the organisation,
-  not a machine. Without an owner's or admin's sign-in every metered figure and `charged` are `null`, `unavailable` gives
-  boxd's reason, and the estimate stands alone; `complete` is false while boxd has not marked the day complete. A `day`
-  that is today or later, malformed, or sent without `include: ["cost"]` is an input refusal.
+  it, including a day kept from before a midnight crossing, with closed works included. The metered figure is one
+  `boxd manage usage --since <the day's local midnight> --until <the next>` read, matched to works by machine id; a
+  shared machine's cost is split across its slot works in proportion to their estimates, so it is counted once.
+  `charged` is what boxd actually charged the organisation for the same window, from one `boxd manage billing activity
+  --since <the day's local midnight> --until <the next> --all` read whose `usage_charge` entries are summed as a
+  positive amount; `totals.chargedDifference` is `metered - charged`. Billing activity settles every 15 minutes, so the
+  day's last settlement can fall just after midnight and a difference of up to one settlement is expected. The product
+  lines stay the metered split, because boxd charges the organisation, not a machine. Without an owner's or admin's
+  sign-in every metered figure and `charged` are `null`, `unavailable` gives boxd's reason, and the estimate stands
+  alone; `complete` is false while boxd has not marked the day complete. A `day` that is today or later, malformed, or
+  sent without `include: ["cost"]` is an input refusal.
 - **Machines against the limit.** The `/boxd` report counts the organisation's machines against boxd's limit from the
   all-region listing and the machine limit the fleet read already takes, with no usage read and no owner's sign-in. Its
   `Machines:` line reads, for example, `1,180 of 1,250 in use (40 running, 12 standby, 1,128 hibernated); 31 are this
@@ -160,9 +164,12 @@ None.
   `boxd_job` and the status works list return them, and an adopted orphan's `work.*` labels are read back into its
   record.
 - **The registry.** The watcher keeps a durable copy of the ledger on `oc-reg-<ledgerId>`, made on first need in the
-  first work's region with daily disk backups. It copies the `ledger-id` file, records, exports, patches and
-  `untracked/` sets whose digest changed, never locks. `/boxd` shows the machine, the time of the last complete copy,
-  the works it holds and a warning when the copy failed or is more than one sweep behind. On an empty ledger,
+  region of the ledger's oldest work that boxd has not refused, or in the first region the option `regions` allows that
+  the organisation has enabled, with daily disk backups. It copies the `ledger-id` file, records, exports, patches and
+  `untracked/` sets whose digest changed, never locks. A hibernated registry is woken only when there is something to
+  copy, and the copy waits until boxd lists it `running`, so an idle registry stays asleep. `/boxd` shows the machine,
+  the time of the last complete copy, the works it holds and a warning when the copy failed or is more than one sweep
+  behind. On an empty ledger,
   `ensure` with `{ select: "registry" }` restores that copy: it chooses the organisation's registry (or the one
   `ledger: "<id>"` names; when more than one matches and `ledger` is omitted, the refusal lists them), wakes it, copies
   every record, export, patch and `untracked/` set down, checks each digest, takes the copy's ledger id, and then adopts
@@ -172,7 +179,10 @@ None.
   kept by a `keep` selector, a golden builder, or an orphan with its reason and whether the plugin may act on it.
   `ensure` with
   `{ select: "orphans" }` adopts every actionable orphan: it reads the guest's `describe`, writes a record and sets this
-  ledger's labels, without setup, clone, upgrade or resize. A busy or waiting orphan is adopted and left running; a
+  ledger's labels, without setup, clone, upgrade or resize. `workIds` names the orphans to adopt, and `limit` takes at
+  most that many eligible ones in machine name then region order, so a large organisation is cleared in batches and
+  the loads stay bounded. A named work id with no adoptable orphan answers one `skipped` result with its reason, and no
+  machine the call did not name comes back. A busy or waiting orphan is adopted and left running; a
   hibernated orphan is woken for the read and left running. One whose `describe` fails is skipped with its error. A
   machine the build before the rebuild started (a session with another `owner` and no `ledger` label) is taken over
   first: the plugin's helper adopts its running server's password, so the same session continues, and a stub fences
@@ -215,5 +225,19 @@ ledger:
 
 Each orphan carries its region, status, why and whether the plugin may act on it. The why is one of "no ledger label",
 "this ledger's label with no record" or "legacy labels only". Only a session machine is actionable; any other orphan
-has the next step "label it, or add a selector to keep". Counts by class sit beside the list, which is capped with
-`more`.
+has the next step "label it, or add a selector to keep". A shared machine, `oc-shared-<name>` or one carrying
+`shared=`, is never actionable either: it holds a slot per work, so it is never one work to adopt, and its next step is
+"leave it: a shared machine holds a slot per work". Counts by class sit beside the list, which is capped with `more`.
+
+`boxd_status({ include: ["machines"] })` answers the same classification to an agent, a Code Mode program or a script:
+`machines.counts` has each class, `machines.orphans` lists the machines no work owns, each with its region, state, why,
+whether a rule may act on it and one next call, actionable first, and `machines.more` counts the orphans the limit left
+out. The limit figures sit beside them, as `/boxd` shows them: `limit`, `inUse`, `free`, `byState`, `works` and each
+region's row in `perRegion`. A call that names `view` or `limit` beside `include: ["machines"]` carries the works it
+asked for too, and one that names `include: ["cost"]` carries the cost block, so every figure a caller wants arrives in
+one answer. The orphan list is bounded by `limit`, 25 by default, not the shorter list `/boxd` reads.
+
+A machine listing that fails leaves nothing to classify, so `include: ["machines"]` is refused with the listing's own
+code and reason, as `/boxd` says the figures were not read, and never answered as a fleet with no orphan. `by` beside
+`include: ["machines"]` is refused too: the include answers classes, the label groups answer one label's works, and the
+message names the call for each.

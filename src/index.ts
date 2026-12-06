@@ -97,10 +97,12 @@ export function createBoxdPlugin(seam: BoxdSeam = {}) {
 
       let reads = 0
       // The plugin status and the /boxd report want a short attention list, so a call that names neither view nor limit
-      // is cut to 10. A works call takes the schema's own default, which the method's answer documents.
+      // is cut to 10. A works call takes the schema's own default, which the method's answer documents, and so does a
+      // machines call: its orphan list is bounded by that default unless the caller sets limit.
       const fleetRead = (input: Record<string, unknown> = {}) => {
         const works = input.view !== undefined || input.limit !== undefined
-        return fleetStatus(fleet, statusInput({ view: "attention", ...(works ? {} : { limit: 10 }), include: [], order: "activity", ...input }), {
+        const machines = Array.isArray(input.include) && (input.include as readonly unknown[]).includes("machines")
+        return fleetStatus(fleet, statusInput({ view: "attention", ...(works || machines ? {} : { limit: 10 }), include: [], order: "activity", ...input }), {
           tag: { callId: `status-${++reads}`, source: "status-command" },
           guestReads: false,
         })

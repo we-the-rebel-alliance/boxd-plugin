@@ -836,6 +836,240 @@ describe("boxd_ensure select orphans", () => {
   })
 })
 
+describe("boxd_ensure select orphans with workIds or limit", () => {
+  /** An orphan machine with the helper installed and a checkout in its work folder, as an operator's own session leaves it. */
+  async function seeded(k: Kit, workId: string, labels: Record<string, string> = { owner: "boxd", role: "session", work: workId }, options: { status?: string; region?: "fra" | "nyc"; sharing?: "private" | "shared"; isolated?: boolean } = {}) {
+    const machine = k.counter.fake.machine({ name: `oc-${workId}`, region: options.region ?? "fra", labels, ...(options.sharing ? { sharing: options.sharing } : {}), ...(options.isolated ? { isolated: true } : {}) })
+    await k.install(machine.region, machine.name, machine.id)
+    if (options.status) {
+      const status = options.status
+      k.counter.fake.update((state) => {
+        const entry = state.machines.find((row) => row.id === machine.id)
+        if (entry) entry.status = status
+      })
+    }
+    const directory = join(k.counter.fake.disk(machine), "home/boxd/work", workId)
+    mkdirSync(directory, { recursive: true })
+    Bun.spawnSync(["git", "-C", directory, "init", "--quiet"])
+    writeFileSync(join(directory, "README.md"), `# ${workId}\n`)
+    Bun.spawnSync(["git", "-C", directory, "add", "."])
+    Bun.spawnSync(["git", "-C", directory, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "init"])
+    return machine
+  }
+
+  const adoptedIds = (result: ListResult<OrphanResult>) => result.results.flatMap((item) => (item as OrphanResult).state === "adopted" && (item as OrphanResult).workId ? [(item as OrphanResult).workId] : [])
+
+  test("limit adopts at most that many actionable orphans, in machine name order, and leaves the rest for later", async () => {
+    const k = await kit()
+    for (const workId of ["charlie", "alpha", "bravo"]) await seeded(k, workId)
+    k.reset()
+    const first = (await k.runs.boxd_ensure({ select: "orphans", limit: 2 }, k.call())) as ListResult<OrphanResult>
+    expect(adoptedIds(first)).toEqual(["alpha", "bravo"])
+    expect(first.results).toHaveLength(2)
+    expect(await k.record("alpha")).toMatchObject({ state: "open", adopted: { from: "orphan" } })
+    expect(await k.record("charlie")).toBeUndefined()
+
+    k.reset()
+    const second = (await k.runs.boxd_ensure({ select: "orphans", limit: 2 }, k.call())) as ListResult<OrphanResult>
+    expect(adoptedIds(second)).toEqual(["charlie"])
+    expect(await k.record("charlie")).toMatchObject({ state: "open", adopted: { from: "orphan" } })
+  })
+
+  test("limit counts only eligible orphans, so an ineligible one that sorts first never takes a place in the batch", async () => {
+    const k = await kit()
+    // An ineligible orphan that is actionable, and so sorts first: a record in fra names the work a-holding, while the
+    // listing holds an unrecorded oc-a-holding in nyc. Names sort before oc-alpha, and actionable ones sort before the
+    // rest, so a limit applied before the eligibility filter would adopt oc-a-holding instead of oc-alpha.
+    await k.write(workRecord("a-holding", { state: "open" }))
+    await seeded(k, "a-holding", undefined, { region: "nyc" })
+    // Two more the call may not adopt: a shared machine and one that is not a session machine. Both are not actionable,
+    // so they sort after every actionable orphan and only prove the filter keeps them out of the batch it does take.
+    await k.counter.fake.machine({ name: "oc-aaa-shared", region: "fra", labels: { owner: "boxd", role: "session", shared: "aaa" } })
+    await k.counter.fake.machine({ name: "oc-aab-not-session", region: "fra", labels: {} })
+    await seeded(k, "alpha")
+    await seeded(k, "zebra")
+    const result = (await k.runs.boxd_ensure({ select: "orphans", limit: 1 }, k.call())) as ListResult<OrphanResult>
+    expect(adoptedIds(result)).toEqual(["alpha"])
+    expect(await k.record("alpha")).toMatchObject({ state: "open", adopted: { from: "orphan" } })
+    expect(await k.record("zebra")).toBeUndefined()
+    expect(await k.record("a-holding")).toMatchObject({ state: "open" })
+    // The nyc machine stayed untouched: no guest read and no label on it.
+    expect(k.counter.fake.read().machines.find((entry) => entry.name === "oc-a-holding" && entry.region === "nyc")?.labels).toEqual({ owner: "boxd", role: "session", work: "a-holding" })
+  })
+
+  test("workIds adopts only the named orphans, returns no unrequested machine, and answers an unknown id as skipped", async () => {
+    const k = await kit()
+    await seeded(k, "wanted")
+    await seeded(k, "other")
+    k.counter.fake.machine({ name: "oc-not-a-session", region: "fra", labels: {} })
+    const started = Date.now()
+    const result = (await k.runs.boxd_ensure({ select: "orphans", workIds: ["wanted", "absent"] }, k.call())) as ListResult<OrphanResult>
+    expect(adoptedIds(result)).toEqual(["wanted"])
+    const byWork = new Map(result.results.map((item) => [(item as OrphanResult).workId, item as OrphanResult]))
+    expect(byWork.get("absent")).toMatchObject({ state: "skipped", workId: "absent", machine: "oc-absent" })
+    expect(byWork.get("absent")?.why).toContain("no machine in the organisation is named oc-absent")
+    expect(byWork.has("other")).toBe(false)
+    expect(byWork.has("not-a-session")).toBe(false)
+    expect(result.results).toHaveLength(2)
+    expect(await k.record("other")).toBeUndefined()
+    expect(k.counter.fake.spawns().filter((spawn) => spawn.startedAt >= started && spawn.action).map((spawn) => spawn.action)).toEqual(["describe"])
+  })
+
+  test("workIds adopts a pre-rebuild owner=opencode-boxd orphan and leaves the other orphans alone", async () => {
+    const k = await kit()
+    const machine = k.counter.fake.machine({ name: "oc-old", region: "fra", labels: { owner: "opencode-boxd", role: "session", work: "old" } })
+    const disk = k.counter.fake.disk(machine)
+    const directory = join(disk, "home/boxd/work/old")
+    mkdirSync(directory, { recursive: true })
+    Bun.spawnSync(["git", "-C", directory, "init", "--quiet"])
+    writeFileSync(join(directory, "README.md"), "# old\n")
+    Bun.spawnSync(["git", "-C", directory, "add", "."])
+    Bun.spawnSync(["git", "-C", directory, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "init"])
+    const legacyHome = join(disk, "home/boxd/.opencode-boxd")
+    mkdirSync(legacyHome, { recursive: true })
+    writeFileSync(join(legacyHome, "guest.py"), "# the old build's helper\n")
+    writeFileSync(join(legacyHome, "password"), "old-server-password\n")
+    writeFileSync(join(legacyHome, "server.pid"), "4242\n")
+    k.guest.sessions.set("ses_old", { id: "ses_old", busy: false, directory: "/home/boxd/work/old", messages: [], inbox: [], updated: Date.now() })
+    const store = join(disk, "home/boxd/.local/share/opencode")
+    mkdirSync(store, { recursive: true })
+    const db = new Database(join(store, "opencode.db"))
+    db.run("create table session_v2 (id text, parent_id text, directory text, time_busy integer, time_idle integer)")
+    db.run("insert into session_v2 values (?, ?, ?, ?, ?)", ["ses_old", null, "/home/boxd/work/old", null, 2])
+    db.close()
+    await seeded(k, "fresh")
+
+    const result = (await k.runs.boxd_ensure({ select: "orphans", workIds: ["old"] }, k.call())) as ListResult<OrphanResult>
+    expect(adoptedIds(result)).toEqual(["old"])
+    expect(result.results).toHaveLength(1)
+    expect(await k.record("old")).toMatchObject({ state: "open", machineId: machine.id, guestDirectory: "/home/boxd/work/old", session: { rootId: "ses_old" }, adopted: { from: "orphan" } })
+    expect(await k.record("fresh")).toBeUndefined()
+    expect(k.counter.fake.read().machines.find((entry) => entry.id === machine.id)?.labels).toMatchObject({ owner: "boxd", role: "session", work: "old" })
+  })
+
+  test("a scoped call's pending next names its own work ids, never an unscoped selector", async () => {
+    // A bound that ends before any item starts: every item answers cancelled, with the call that carries it on.
+    const k = await kit({ seam: { boundMs: 0 } })
+    await seeded(k, "alpha")
+    await seeded(k, "bravo")
+    const named = (await k.runs.boxd_ensure({ select: "orphans", workIds: ["alpha", "bravo"] }, k.call())) as ListResult<OrphanResult>
+    expect(named.results.map((item) => (item as OrphanResult).next)).toEqual(['boxd_ensure({ select: "orphans", workIds: ["alpha", "bravo"] })', 'boxd_ensure({ select: "orphans", workIds: ["alpha", "bravo"] })'])
+    // A limit names the batch it took, so the next call does not silently adopt a different one.
+    const limited = (await k.runs.boxd_ensure({ select: "orphans", limit: 1 }, k.call())) as ListResult<OrphanResult>
+    expect(limited.results.map((item) => (item as OrphanResult).next)).toEqual(['boxd_ensure({ select: "orphans", workIds: ["alpha"] })'])
+    // Without either field the whole-selector retry stands.
+    const bare = (await k.runs.boxd_ensure({ select: "orphans" }, k.call())) as ListResult<OrphanResult>
+    expect(bare.results.every((item) => (item as OrphanResult).next === 'boxd_ensure({ select: "orphans" })')).toBe(true)
+    expect(await k.record("alpha")).toBeUndefined()
+  })
+
+  test("workIds with more than one orphan machine for the id skips both, so no adoption guesses", async () => {
+    const k = await kit()
+    await seeded(k, "twin", undefined, { region: "fra" })
+    await seeded(k, "twin", undefined, { region: "nyc" })
+    const result = (await k.runs.boxd_ensure({ select: "orphans", workIds: ["twin"] }, k.call())) as ListResult<OrphanResult>
+    expect(result.results).toHaveLength(1)
+    const answer = result.results[0] as OrphanResult
+    expect(answer.state).toBe("skipped")
+    expect(answer.workId).toBe("twin")
+    expect(answer.why).toContain("2 orphan machines name the work twin")
+    expect(await k.record("twin")).toBeUndefined()
+    expect(k.calls().some((call) => call.startsWith("machine label"))).toBe(false)
+  })
+
+  test("dryRun marks a shared orphan, an isolated orphan and a name that is not oc-<id> with their next step, so only an adoptable orphan has none", async () => {
+    const k = await kit()
+    // A listing that carries isolation, as boxd's will: until then a call reads the machine itself, which a dry run does not.
+    k.counter.fake.update((state) => {
+      state.listIsolation = true
+    })
+    await seeded(k, "ready-one")
+    // A private machine another work made shared holds one slot per work, so it is never one work; a `role=session` one
+    // marked shared is not actionable either.
+    const shared = k.counter.fake.machine({ name: "oc-shared-team", region: "fra", labels: { owner: "boxd", role: "session", shared: "team" } })
+    await k.install(shared.region, shared.name, shared.id)
+    await seeded(k, "teammate", undefined, { sharing: "shared" })
+    await seeded(k, "isolated-one", undefined, { isolated: true })
+    await seeded(k, "no-name", { owner: "boxd", role: "session", work: "no-name" })
+    k.counter.fake.machine({ name: "plain-machine", region: "fra", labels: { owner: "boxd", role: "session" } })
+    const started = Date.now()
+    const result = (await k.runs.boxd_ensure({ select: "orphans", dryRun: true }, k.call())) as ListResult<OrphanResult>
+    const byMachine = new Map(result.results.map((item) => [(item as OrphanResult).machine, item as OrphanResult]))
+    expect(byMachine.get("oc-ready-one")).toMatchObject({ state: "skipped", workId: "ready-one" })
+    expect(byMachine.get("oc-ready-one")?.next).toBeUndefined()
+    expect(byMachine.get("oc-shared-team")).toMatchObject({ state: "skipped", why: "it is a shared machine, which holds a slot per work", next: "leave it: a shared machine holds a slot per work" })
+    expect(byMachine.get("oc-teammate")).toMatchObject({ state: "skipped", why: "it is shared with the organisation", next: "leave it: a shared machine loses its guest sign-in when shared" })
+    expect(byMachine.get("oc-isolated-one")).toMatchObject({ state: "skipped", why: "it is isolated", next: "leave it: an isolated machine has no git integration or in-VM CLI" })
+    expect(byMachine.get("plain-machine")).toMatchObject({ state: "skipped", why: "its name is not oc-<id>, so no work id can be recorded" })
+    expect(byMachine.get("plain-machine")?.next).toContain("boxd machine rename")
+    // A dry run writes nothing, labels nothing and reads no guest.
+    expect(await k.record("ready-one")).toBeUndefined()
+    expect(k.calls().some((call) => call.startsWith("machine label") || call.startsWith("machine wake"))).toBe(false)
+    expect(k.counter.fake.spawns().filter((spawn) => spawn.startedAt >= started && spawn.action)).toEqual([])
+  })
+
+  test("dryRun takes workIds and limit too, so the answer names only what the call would act on", async () => {
+    const k = await kit()
+    for (const workId of ["alpha", "bravo", "charlie"]) await seeded(k, workId)
+    const named = (await k.runs.boxd_ensure({ select: "orphans", dryRun: true, workIds: ["bravo"] }, k.call())) as ListResult<OrphanResult>
+    expect(named.results.map((item) => (item as OrphanResult).workId)).toEqual(["bravo"])
+    const capped = (await k.runs.boxd_ensure({ select: "orphans", dryRun: true, limit: 2 }, k.call())) as ListResult<OrphanResult>
+    expect(capped.results.map((item) => (item as OrphanResult).workId)).toEqual(["alpha", "bravo"])
+  })
+
+  test("workIds and limit are refused with workId, works, select registry, or a repeated id", async () => {
+    const k = await kit()
+    const withWorkId = await errorOf(k.runs.boxd_ensure({ workId: "one", workIds: ["one"] }, k.call()))
+    expect(withWorkId.code).toBe("NAME_INVALID")
+    expect(withWorkId.details?.field).toBe("workIds")
+    const withWorks = await errorOf(k.runs.boxd_ensure({ works: [{ workId: "one" }], limit: 1 }, k.call()))
+    expect(withWorks.code).toBe("NAME_INVALID")
+    expect(withWorks.details?.field).toBe("limit")
+    const registry = await errorOf(k.runs.boxd_ensure({ select: "registry", workIds: ["one"] }, k.call()))
+    expect(registry.code).toBe("NAME_INVALID")
+    expect(registry.details?.field).toBe("workIds")
+    const doubled = await errorOf(k.runs.boxd_ensure({ select: "orphans", workIds: ["one", "one"] }, k.call()))
+    expect(doubled.code).toBe("NAME_INVALID")
+    expect(doubled.details?.field).toBe("workIds")
+    const empty = await errorOf(k.runs.boxd_ensure({ select: "orphans", workIds: [] }, k.call()))
+    expect(empty.code).toBe("NAME_INVALID")
+    const badLimit = await errorOf(k.runs.boxd_ensure({ select: "orphans", limit: 0 }, k.call()))
+    expect(badLimit.code).toBe("NAME_INVALID")
+    expect(badLimit.details?.field).toBe("limit")
+  })
+
+  test("a shared machine named by workIds is skipped and keeps no work id, so it is never answered as one work", async () => {
+    const k = await kit()
+    const shared = k.counter.fake.machine({ name: "oc-shared-team", region: "fra", labels: { owner: "boxd", role: "session", shared: "team" } })
+    // An orphan the same call could adopt: without the shared machine's own answer, the call would adopt this one under
+    // the name the caller gave and answer as if it were the shared machine's work.
+    const other = await seeded(k, "other")
+    k.reset()
+    const result = (await k.runs.boxd_ensure({ select: "orphans", workIds: ["shared-team"] }, k.call())) as ListResult<OrphanResult>
+    expect(result.results).toHaveLength(1)
+    const answer = result.results[0] as OrphanResult
+    expect(answer).toMatchObject({ state: "skipped", machine: "oc-shared-team", why: "it is a shared machine, which holds a slot per work" })
+    expect(answer.workId).toBeUndefined()
+    expect(k.counter.fake.read().machines.find((entry) => entry.id === shared.id)?.labels).toEqual({ owner: "boxd", role: "session", shared: "team" })
+    // The other orphan is left alone: it is not the work id the call named, and no machine came back for it.
+    expect(await k.record("other")).toBeUndefined()
+    expect(k.counter.fake.read().machines.find((entry) => entry.id === other.id)?.labels).toEqual({ owner: "boxd", role: "session", work: "other" })
+    expect(k.calls().some((call) => call.startsWith("machine label") || call.startsWith("machine exec"))).toBe(false)
+  })
+
+  test("a work id a record already holds is skipped by workIds, never adopted over its record", async () => {
+    const k = await kit()
+    const machine = await seeded(k, "held")
+    await k.write(workRecord("held", { machineId: machine.id as never }))
+    const result = (await k.runs.boxd_ensure({ select: "orphans", workIds: ["held"] }, k.call())) as ListResult<OrphanResult>
+    expect(result.results).toHaveLength(1)
+    expect(result.results[0]).toMatchObject({ state: "skipped", workId: "held", why: "a work in this ledger already records it" })
+    // Its next step names the work, so a person can converge it rather than being told to leave it alone.
+    expect((result.results[0] as OrphanResult).next).toBe('boxd_ensure({ workId: "held" }) converges it')
+    expect(k.calls().some((call) => call.startsWith("machine label"))).toBe(false)
+  })
+})
+
 describe("boxd_ensure: an existing work converges", () => {
   test("asleep: woken by id after the by-id check, then set up", async () => {
     const k = await kit()
@@ -2394,6 +2628,62 @@ describe("boxd_ensure: a slot on a shared machine", () => {
     expect(joined).toMatchObject({ state: "ready", machine: "oc-shared-common", rebuilt: false })
     expect(k.calls().some((entry) => entry.startsWith("machine new"))).toBe(false)
     expect(await k.record("review")).toMatchObject({ slot: true, machine: "oc-shared-common", machineId: rebuilt.id })
+  })
+
+  test("resume of a slot work on another OpenCode passes the work's slot to the upgrade", async () => {
+    const k = await kit()
+    await k.golden("fra")
+    const made = (await k.runs.boxd_ensure({ workId: "docs", machine: "common", region: "fra" }, k.call())) as EnsureResult
+    const machine = k.counter.fake.read().machines.find((entry) => entry.id === made.machineId)!
+    // The guest's OpenCode is another release, so a resume brings it to this laptop's before the transcript moves.
+    writeFileSync(join(k.counter.fake.disk(machine), ".opencode-version"), "2.4.3\n")
+    const folder = join(k.services.ledger.workFolder("docs"), "exports")
+    mkdirSync(folder, { recursive: true })
+    writeFileSync(join(folder, "ses_docs.json"), JSON.stringify({ info: { id: "ses_docs", title: "docs" }, messages: [] }))
+    await k.write({
+      ...(await k.record("docs"))!,
+      saved: { at: new Date().toISOString(), complete: true, guestVersion: "2.4.3", sessions: [{ id: "ses_docs", parentId: null, sha256: "0".repeat(64), bytes: 10, lastMessageId: null, messages: 0, updated: 0 }] },
+    })
+    k.reset()
+    const upgrades: Array<{ version: string; slot?: string }> = []
+    const upgrade = k.services.guest.upgrade
+    k.services.guest.upgrade = async (target, input, context) => {
+      upgrades.push(input)
+      return upgrade(target, input, context)
+    }
+    // The import itself is another call's proof: this one stops before the guest helper reads the export.
+    const imported: Array<{ slot?: string }> = []
+    const importing = k.services.guest.import
+    k.services.guest.import = async (_target, input) => {
+      imported.push({ slot: input.slot })
+      return { rootId: "ses_docs" }
+    }
+    let resumed: unknown
+    try {
+      resumed = await k.runs.boxd_resume({ workId: "docs" }, k.call())
+    } finally {
+      k.services.guest.upgrade = upgrade
+      k.services.guest.import = importing
+    }
+    // The slot's own server is restarted, never the machine's slotless one.
+    expect(upgrades).toEqual([{ version: VERSION, slot: "docs" }])
+    expect(imported).toEqual([{ slot: "docs" }])
+    expect(resumed).toMatchObject({ state: "ready", machine: "oc-shared-common" })
+  })
+
+  test("an early building answer for a slot work names oc-shared-<name>, not oc-<workId>", async () => {
+    const k = await kit({ seam: { boundMs: 300 } })
+    const result = (await k.runs.boxd_ensure({ workId: "docs", machine: "common", region: "fra" }, k.call())) as EnsureResult
+    expect(result).toMatchObject({ state: "creating", machine: "oc-shared-common", machineId: null })
+  })
+
+  test("an early answer for time on a slot work names oc-shared-<name>, not oc-<workId>", async () => {
+    const k = await kit({ seam: { boundMs: 40_000 } })
+    await k.golden("fra")
+    k.reset()
+    const result = (await k.runs.boxd_ensure({ workId: "docs", machine: "common", region: "fra" }, k.call())) as EnsureResult
+    expect(result).toMatchObject({ state: "creating", machine: "oc-shared-common", machineId: null })
+    expect(k.calls().some((entry) => entry.startsWith("machine new"))).toBe(false)
   })
 
   test("reassign refuses a slot work before any machine change", async () => {

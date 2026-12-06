@@ -10,7 +10,7 @@
  */
 import { isRunning, money, perHour, PUBLIC_RATES } from "../cost/rates.js"
 import type { Rates, Reading, Size } from "../ports.js"
-import type { MeteredHours, Phase, WorkRecord } from "./types.js"
+import type { CostSeconds, MeteredDay, MeteredHours, Phase, WorkRecord } from "./types.js"
 
 /** Phases in which the work's machine exists: every phase but gone and closed. */
 const exists = (phase: Phase) => phase !== "gone" && phase !== "closed"
@@ -37,6 +37,51 @@ function startOfDay(at: Date): number {
   const local = new Date(at)
   local.setHours(0, 0, 0, 0)
   return local.getTime()
+}
+
+/** The local day after `day` (`YYYY-MM-DD`), in this machine's local calendar. */
+export function nextDay(day: string): string {
+  const start = dayStart(day)
+  if (!start) throw new Error(`"${day}" is not a local YYYY-MM-DD day`)
+  start.setDate(start.getDate() + 1)
+  return localDay(start)
+}
+
+/**
+ * The local days an interval that starts in `previous.day` and ends at `now` has left behind: one entry for each day
+ * before `now`'s, split at local midnight. The day the counters already covered starts from their `today*` figures and
+ * money; every later day starts from zero. Each is priced at this change's hour rate and share, in `currency`, so a
+ * work that changes phase or closes after midnight keeps the exact seconds and money of the day it left.
+ */
+function splitDays(previous: MeteredHours, at: Date, start: number, now: number, hour: number, share: number, rates: Rates): MeteredDay[] {
+  const today = localDay(at)
+  const days: MeteredDay[] = []
+  for (let day = previous.day; day < today; day = nextDay(day)) {
+    const midnight = dayStart(day)!
+    const next = new Date(midnight)
+    next.setDate(next.getDate() + 1)
+    const from = Math.max(start, midnight.getTime())
+    const elapsed = Math.max(0, Math.min(now, next.getTime()) - from) / 1000
+    const own = day === previous.day
+    const base: CostSeconds = own
+      ? { existed: previous.todayExistedSeconds, running: previous.todayRunningSeconds, asleep: previous.todayAsleepSeconds ?? 0 }
+      : { existed: 0, running: 0, asleep: 0 }
+    // The day the counters already covered keeps its own money and currency; a day after it is priced at this change's.
+    // Another currency starts the money counted again (as `cost` does), rather than adding two currencies.
+    const kept = own && (previous.currency ?? rates.currency) === rates.currency
+    days.push({
+      day,
+      seconds: {
+        existed: base.existed + (exists(previous.phase) ? elapsed : 0),
+        running: base.running + (isRunning(previous.phase) ? elapsed : 0),
+        asleep: base.asleep + (previous.phase === "asleep" ? elapsed : 0),
+      },
+      amount: money((kept ? (previous.todayCost ?? 0) : 0) + (elapsed / 3600) * hour * share),
+      currency: kept ? previous.currency : rates.currency,
+      ratesSource: kept ? previous.ratesSource : rates.source,
+    })
+  }
+  return days
 }
 
 /** What prices one counted interval: the work's machine, the last guest reading, the rates and its share of the machine. */
@@ -94,11 +139,15 @@ export function countHours(previous: MeteredHours | undefined, phase: Phase, at:
   const hour = perHour(previous.phase, facts.size, reading, facts.rates)
   const intervalCost = (elapsed / 3600) * hour * share
   const todayIntervalCost = (today / 3600) * hour * share
+  // A gap that crosses local midnight keeps the days it left: each ended day's exact seconds and money goes to `ended`,
+  // so a later cost event can still report it, rather than folding it into the cumulative counters alone.
+  const ended = [...(previous.ended ?? []), ...(sameDay ? [] : splitDays(previous, at, start, now, hour, share, facts.rates))]
   // Another currency starts the money counters again, rather than adding two currencies. An interval that costs
   // nothing (gone, or no elapsed time) leaves the recorded money, its currency and its source as they were.
   const priced = intervalCost > 0 || todayIntervalCost > 0
   const switched = priced && !sameCurrency
   return {
+    ...(ended.length > 0 ? { ended } : {}),
     existedSeconds: previous.existedSeconds + (exists(previous.phase) ? elapsed : 0),
     runningSeconds: previous.runningSeconds + (isRunning(previous.phase) ? elapsed : 0),
     asleepSeconds: (previous.asleepSeconds ?? 0) + (previous.phase === "asleep" ? elapsed : 0),
@@ -115,6 +164,18 @@ export function countHours(previous: MeteredHours | undefined, phase: Phase, at:
     phase,
     at: at.toISOString(),
   }
+}
+
+/**
+ * The counters with every `ended` day at or before `costDay` dropped: a day the watcher reported is no longer held,
+ * so a restart or a concurrent watcher never reports it a second time.
+ */
+export function withoutEnded(hours: MeteredHours, costDay: string): MeteredHours {
+  const ended = (hours.ended ?? []).filter((entry) => entry.day > costDay)
+  if (ended.length === (hours.ended ?? []).length) return hours
+  if (ended.length > 0) return { ...hours, ended }
+  const { ended: _reported, ...rest } = hours
+  return rest
 }
 
 /**

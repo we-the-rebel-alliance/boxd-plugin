@@ -91,7 +91,9 @@ of:
 
 `/boxd` lists each orphan with its region, status and why: no `ledger` label, this ledger's label with no record, or
 the plugin's legacy labels only. Only a session machine is actionable. Any other orphan is left alone, with the next
-step "label it, or add a selector to keep". Counts by class sit beside the list, and the list is capped with `more`.
+step "label it, or add a selector to keep". A shared machine, `oc-shared-<name>` or one carrying `shared=`, is never
+actionable: each of its works holds a slot, so it is never one work, and its next step says to leave it. Counts by
+class sit beside the list, and the list is capped with `more`.
 
 `keep` is how you declare the machines you own elsewhere, such as a lead's or a runner's. Each entry is a boxd label
 selector: `key=value` matches that value, and a bare key matches the label's presence. For example,
@@ -100,8 +102,10 @@ label.
 
 `boxd_ensure` with `select: "orphans"` adopts every actionable orphan that `/boxd` lists. It reads the guest's
 `describe`, writes a record from the machine's folder, repository and root session, and sets this ledger's labels. It
-runs no setup, clone, upgrade or resize. A busy orphan, or one waiting on a person, is adopted and left running; one
-whose `describe` fails is skipped with its error.
+runs no setup, clone, upgrade or resize. `workIds` names the orphans to adopt, and `limit` takes at most that many
+eligible ones in machine name then region order, so a large organisation is cleared in bounded batches. A busy orphan,
+or one waiting on a person, is adopted and left running; one whose `describe` fails is skipped with its error. A
+dry run answers the same skip reasons the call would, with no next step only on an orphan it can adopt.
 
 An adopted orphan is removed by rule: `boxd_harvest` with `select: "adopted-idle"` saves every adopted orphan whose
 sessions are idle or absent and that waits on no person, then `boxd_drop` with the same select removes each that passes
@@ -146,7 +150,8 @@ A project with a git identity and a machine budget that refuses rather than warn
   with `boxd_ensure({ machine: "<name>" })`: the first work that names it creates `oc-shared-<name>` at that work's
   region and size, later works join it, and a differing size or region is refused rather than resizing the machine. Each
   slot has its own folder, password, OpenCode server, logs and declared variables, and `submit`, `job`, `read`,
-  `harvest` and the watcher act on that slot alone. A slot work's `drop` removes only its slot and releases the shared
+  `harvest` and the watcher act on that slot alone; a harvest of a sleeping slot work starts that slot's server first.
+  A slot work's `drop` removes only its slot and releases the shared
   machine when it was the last open work on it; `sleep` stops only its slot's server and hibernates the machine when
   every open work on it is asleep; `resume` wakes it or rebuilds the machine and restores it into its slot; `reassign`
   and a resize are refused. The cost block counts the machine once and splits its per-hour estimate and boxd's machine

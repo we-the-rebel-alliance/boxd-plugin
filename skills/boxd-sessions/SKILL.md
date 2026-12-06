@@ -91,11 +91,20 @@ recovers it in this order:
 ## Orphans
 
 A machine belongs to a work here, to another ledger, to a `keep` selector, to a golden builder, or to no one. The last
-are orphans: the fleet status lists each with its reason and whether the plugin may act on it. Only a session machine is
-actionable. `tools.boxd.ensure({ select: "orphans" })` adopts every actionable orphan: it reads the guest's `describe`,
+are orphans: the fleet status lists each with its reason and whether the plugin may act on it, and
+`tools.boxd.status({ include: ["machines"] })` answers the same to an agent or an automation, without a person opening
+`/boxd`: `machines.counts` has each class, `machines.orphans` lists each orphan with its region, state, why, whether a
+rule may act on it and one next call, actionable first, and `machines.more` counts the ones the limit left out. Only a
+session machine is actionable, and a shared machine never is: it holds a slot per work, so it is never one work to adopt.
+A machine listing that fails is refused with the listing's own reason, never answered as a fleet with no orphan.
+`tools.boxd.ensure({ select: "orphans" })` adopts every actionable orphan: it reads the guest's `describe`,
 writes a record from the machine's folder, repository and root session, and sets this ledger's labels. It runs no setup,
-clone, upgrade or resize. A busy orphan, or one waiting on a person, is adopted and left running; a hibernated orphan is
-woken for the read and left running. An orphan whose `describe` fails is skipped with its error. An adopted orphan is
+clone, upgrade or resize. `workIds` names the orphans to adopt, and `limit` takes at most that many eligible ones in
+machine name then region order, so a fleet of hundreds is cleared in bounded batches; a named work id with no adoptable
+orphan answers one `skipped` result, and no unrequested machine comes back. `dryRun` marks each orphan the call would
+skip with its reason and next step, so a `next` of none means it can be adopted. A busy orphan, or one waiting on a
+person, is adopted and left running; a hibernated orphan is woken for the read and left running. An orphan whose
+`describe` fails is skipped with its error. An adopted orphan is
 then removed by rule: `tools.boxd.harvest({ select: "adopted-idle" })` saves every adopted orphan whose sessions are
 idle or absent and that waits on no person, then `tools.boxd.drop({ select: "adopted-idle" })` removes each that
 passes drop's whole guard. A busy or waiting adopted orphan is never selected. A work whose machine matches a `keep`
