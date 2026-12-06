@@ -2,6 +2,7 @@
 // (the day's cost event, else the counters), the metered figure is boxd's, and a shared machine is split across its
 // slot works so it is counted once. The line with no product holds the rest of boxd's total.
 import { afterEach, describe, expect, test } from "bun:test"
+import { checkOutput } from "@we-the-rebel-alliance/plugin-contract/outputs"
 import type { MethodCall } from "@we-the-rebel-alliance/plugin-contract/register"
 import { dayBounds, reconcileDay } from "../../src/cost/reconcile.js"
 import { PUBLIC_RATES } from "../../src/cost/rates.js"
@@ -357,6 +358,40 @@ describe("the status read", () => {
         readonly cost: { readonly reconcile: unknown }
       }
       expect(door).toMatchObject({ state: "ok", asOf: answer.asOf, cost: { reconcile: answer.cost.reconcile } })
+    } finally {
+      await world.dispose()
+    }
+  })
+
+  test("the status tool's cost include answers each work's ledger-counted hours on cost.works", async () => {
+    const world = await startWorld({ cost: "real" })
+    try {
+      world.clock.now = new Date(2026, 10, 16, 12, 0, 0)
+      const at = world.clock.now
+      // Counted to the call's own clock, asleep since, so no interval accrues after the record's last change.
+      await world.bulk([{ workId: "metered", status: "hibernated", createdAt: at.toISOString(), hours: { ...hours(), day: localDay(at), at: at.toISOString(), phase: "asleep" } }])
+      await world.watcher.tick()
+      const handler = statusHandler({
+        hostVersion: "2.4.1",
+        problems: () => [],
+        fleet: (input = {}) => fleetStatus(world.services, statusInput(input, world.clock.now), { tag: { callId: "status-door", source: "boxd_status" }, guestReads: false }),
+        works: () => fleetStatus(world.services, { view: "all", limit: 300, include: [], order: "activity" }, { tag: { callId: "works-door", source: "status-command" }, guestReads: false }),
+      })
+      const answer = (await handler.run({ include: ["cost"] }, { unguardedAgents: async () => ({ ok: true, agents: [] }) } as unknown as MethodCall)) as {
+        readonly cost: { readonly works: ReadonlyArray<{ readonly workId: string; readonly hours: unknown }> }
+      }
+      // The documented per-work hours, on the row beside the money figures.
+      expect(answer.cost.works?.[0]).toMatchObject({
+        workId: "metered",
+        hours: {
+          seconds: { existed: 86_400, running: 86_400, asleep: 0 },
+          estimate: { amount: 0.9024, currency: "EUR", ratesSource: "usage" },
+        },
+      })
+      // The register's own check of a handler's answer, as it runs over RPC: a row without its hours fails here, whether
+      // the value went missing from `cost.works` or from the COST schema's required keys.
+      const checked = checkOutput("x-boxd/status-cost", answer, handler.output)
+      expect(checked.ok, checked.ok ? "" : checked.problems.join("; ")).toBe(true)
     } finally {
       await world.dispose()
     }
