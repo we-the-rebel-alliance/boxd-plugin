@@ -162,8 +162,10 @@ None.
 - **The registry.** The watcher keeps a durable copy of the ledger on `oc-reg-<ledgerId>`, made on first need in the
   region of the ledger's oldest work that boxd has not refused, or in the first region the option `regions` allows that
   the organisation has enabled, with daily disk backups. It copies the `ledger-id` file, records, exports, patches and
-  `untracked/` sets whose digest changed, never locks. `/boxd` shows the machine, the time of the last complete copy,
-  the works it holds and a warning when the copy failed or is more than one sweep behind. On an empty ledger,
+  `untracked/` sets whose digest changed, never locks. A hibernated registry is woken only when there is something to
+  copy, and the copy waits until boxd lists it `running`, so an idle registry stays asleep. `/boxd` shows the machine,
+  the time of the last complete copy, the works it holds and a warning when the copy failed or is more than one sweep
+  behind. On an empty ledger,
   `ensure` with `{ select: "registry" }` restores that copy: it chooses the organisation's registry (or the one
   `ledger: "<id>"` names; when more than one matches and `ledger` is omitted, the refusal lists them), wakes it, copies
   every record, export, patch and `untracked/` set down, checks each digest, takes the copy's ledger id, and then adopts
@@ -173,7 +175,10 @@ None.
   kept by a `keep` selector, a golden builder, or an orphan with its reason and whether the plugin may act on it.
   `ensure` with
   `{ select: "orphans" }` adopts every actionable orphan: it reads the guest's `describe`, writes a record and sets this
-  ledger's labels, without setup, clone, upgrade or resize. A busy or waiting orphan is adopted and left running; a
+  ledger's labels, without setup, clone, upgrade or resize. `workIds` names the orphans to adopt, and `limit` takes at
+  most that many eligible ones in machine name then region order, so a large organisation is cleared in batches and
+  the loads stay bounded. A named work id with no adoptable orphan answers one `skipped` result with its reason, and no
+  machine the call did not name comes back. A busy or waiting orphan is adopted and left running; a
   hibernated orphan is woken for the read and left running. One whose `describe` fails is skipped with its error. A
   machine the build before the rebuild started (a session with another `owner` and no `ledger` label) is taken over
   first: the plugin's helper adopts its running server's password, so the same session continues, and a stub fences
