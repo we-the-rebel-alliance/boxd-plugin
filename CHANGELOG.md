@@ -42,6 +42,11 @@
   unrecorded shared machine, by its `shared=` label or its name, is an orphan no rule may act on. `boxd_status` gives it
   the next step "leave it: a shared machine holds a slot per work", and `boxd_ensure({ select: "orphans" })` leaves it
   and every slot on it untouched instead of reading its slotless home and writing one bogus record (boxd-plugin#240).
+- The registry machine `oc-reg-<ledgerId>` is no longer placed in a region the organisation has not enabled: the sweep
+  passes over the oldest work's region when its create was refused there or boxd says the region is not enabled, and
+  otherwise places the registry in the first enabled region the option `regions` allows. A create boxd refuses as
+  `REGION_DISABLED` is retried in the next enabled region in the same sweep, so one closed refused claim or one
+  disabled region no longer wedges the copy on every sweep (boxd-plugin#248).
 
 ## 0.1.2 (2026-12-01)
 
