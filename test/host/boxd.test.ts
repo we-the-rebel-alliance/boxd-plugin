@@ -903,6 +903,54 @@ describe("the plugin on OpenCode 2.4.1", () => {
     }
   })
 
+  test("boxd_ensure select orphans adopts one batch with limit and then the rest with workIds", async () => {
+    const host = await startHost()
+    try {
+      const sessionID = await session(host, "build")
+      const seed = await attempt(host, sessionID, "build", "boxd_ensure", "reject", { workId: "seed" })
+      expect(seed.ok).toBe(true)
+      const seedMachine = host.boxd.machines().find((machine) => machine.name === "oc-seed")
+      if (!seedMachine) throw new Error("the seed work's machine is missing")
+      const helper = join(host.boxd.fake.disk(seedMachine), "home/boxd/.boxd-plugin")
+      const orphan = (workId: string) => {
+        const machine = host.boxd.seed(`oc-${workId}`, { region: "fra", status: "running", labels: { owner: "boxd", role: "session", work: workId } })
+        cpSync(helper, join(host.boxd.fake.disk(machine), "home/boxd/.boxd-plugin"), { recursive: true })
+        const directory = join(host.boxd.fake.disk(machine), "home/boxd/work", workId)
+        mkdirSync(directory, { recursive: true })
+        Bun.spawnSync(["git", "-C", directory, "init", "--quiet"])
+        writeFileSync(join(directory, "README.md"), `# ${workId}\n`)
+        Bun.spawnSync(["git", "-C", directory, "add", "."])
+        Bun.spawnSync(["git", "-C", directory, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "init"])
+        host.guest.sessions.set(`ses_${workId}`, { id: `ses_${workId}`, busy: false, directory: `/home/boxd/work/${workId}`, messages: [], inbox: [], updated: Date.now() })
+        return machine
+      }
+      orphan("alpha")
+      orphan("bravo")
+      const adopted = (output: unknown) => (output as { results: Array<{ state: string; workId?: string }> }).results.filter((item) => item.state === "adopted").map((item) => item.workId)
+
+      // One bounded batch: the call takes the first orphan in name order and leaves the other for a later call.
+      const first = await attempt(host, sessionID, "build", "boxd_ensure", "reject", { select: "orphans", limit: 1 })
+      expect(first.ok).toBe(true)
+      expect(adopted(first.output)).toEqual(["alpha"])
+      expect(host.boxd.machines().find((machine) => machine.name === "oc-bravo")?.labels.ledger).toBeUndefined()
+
+      // The rest named by work id: only that orphan is read and adopted.
+      host.boxd.fake.update((state) => { state.log = [] })
+      const started = Date.now()
+      const second = await attempt(host, sessionID, "build", "boxd_ensure", "reject", { select: "orphans", workIds: ["bravo"] })
+      expect(second.ok).toBe(true)
+      expect(adopted(second.output)).toEqual(["bravo"])
+      expect((second.output as { results: unknown[] }).results).toHaveLength(1)
+      expect(host.boxd.fake.spawns().filter((spawn) => spawn.startedAt >= started && spawn.action).map((spawn) => spawn.action)).toEqual(["describe"])
+      const labels = new Map(host.boxd.machines().map((machine) => [machine.name, machine.labels]))
+      // Both machines are this ledger's works now, under the same ledger.
+      expect(labels.get("oc-alpha")?.ledger).toMatch(/^[0-9a-f]{10}$/)
+      expect(labels.get("oc-bravo")?.ledger).toBe(labels.get("oc-alpha")?.ledger)
+    } finally {
+      await host.close()
+    }
+  })
+
   test("boxd_ensure select orphans takes over a machine the old build started, with its busy session", async () => {
     const host = await startHost()
     try {
