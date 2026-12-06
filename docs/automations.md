@@ -9,28 +9,57 @@ automation reads it with `tools.boxd.events_list`, keeps the cursor in its durab
 | `boxd.works` | `tools.boxd.events_list` | — | 1 min | `bus` |
 <!-- /generated:automations -->
 
+## An automation is a CodeAction
+
+An OpenCode automation is one call, `tools.automation.create`, with a `name`, a `trigger` and an `action`. The trigger
+is one of `{ type: "at", at }`, `{ type: "every", every }`, `{ type: "cron", cron }`, or `{ type: "event", server,
+event }` for a connected server's event. The action is a `prompt`, a `shell` command, or a `code` string: a Code Mode
+program that runs with no model, so nothing about it costs tokens.
+
+The program receives `input = { state, now, runs, args }`. `state` is the JSON the previous run returned, `null` on the
+first run; `now` is the epoch millisecond time; `runs` counts the runs before this one; and `args` is the `args` the
+action was created with. A tool is called statically, as `tools.<namespace>.<tool>(...)`, and every tool the program
+names is authorized once, at creation, to run unattended. The program returns nothing, to stay quiet, or an object:
+
+- `state` is kept and handed back on the next run.
+- `done: true` stops the automation.
+- `send: { prompt }` steers the session that created it, and `send: { prompt, to: { subagent } }` starts a permitted
+  child of that session instead. It sends at most one prompt per run, and a rejected prompt keeps neither the state nor
+  `done`.
+
+The recipes below are `tools.automation.create` calls, so each is one Code Mode call in a session. Its `code` is a
+`String.raw` template, so the escapes inside it reach the program as written.
+
 ## The timer recipe
 
-An OpenCode automation runs on a schedule and gets its state back on the next run. This one lists the changes
-since the last run and reports them in one line:
+An OpenCode automation runs on a schedule and gets its state back on the next run. This one lists the changes since the
+last run and reports them in one line:
 
-```ts
-import type { Automation } from "@opencode/plugin"
-
-export default {
+```js
+await tools.automation.create({
   name: "boxd-works",
-  every: "5 minutes",
-  async run({ state }) {
-    const input = state?.cursor === undefined ? { since: new Date(Date.now() - 300_000).toISOString() } : { cursor: state.cursor }
-    const page = await tools.boxd.events_list(input)
-    const next = { cursor: page.cursor }
-    if (page.events.length === 0 && page.gap === undefined) return { state: next }
-    const text = `boxd: ${page.events.length} change${page.events.length === 1 ? "" : "s"}${page.gap ? " (the log rotated; this page restarts at its oldest kept event)" : ""}`
-    return { state: next, prompt: text }
+  trigger: { type: "every", every: "5 minutes" },
+  action: {
+    type: "code",
+    code: String.raw`
+      const page = await tools.boxd.events_list(
+        input.state?.cursor === undefined
+          ? { since: new Date(input.now - 300_000).toISOString() }
+          : { cursor: input.state.cursor },
+      )
+      const next = { cursor: page.cursor }
+      if (page.events.length === 0 && page.gap === undefined) return { state: next }
+      const count = page.events.length
+      const rotated = page.gap ? " (the log rotated; this page restarts at its oldest kept event)" : ""
+      const text = "boxd: " + count + " change" + (count === 1 ? "" : "s") + rotated
+      return { state: next, send: { prompt: text } }
+    `,
   },
-} satisfies Automation
+})
 ```
 
+- The first run names `since`, from `input.now` back five minutes; every later run names the cursor the page returned,
+  so no change is counted twice and none is skipped.
 - The cursor is bound to the plugin, the source and the local identity; a cursor from another source or identity is
   `CURSOR_INVALID`. A log rotation answers `gap: { reason: "expired", since }` and starts again at the oldest kept event.
 - `events_list` never calls boxd and never wakes a machine. A change that needs a decision is a `boxd_job` or `/boxd`
@@ -56,18 +85,66 @@ Every event carries at most one `change:` label. An event that fits none of the 
 `asleep` or `closed`, carries no label. A `busy` to `busy` event also carries none: it exists only to start or clear a
 wait, and the event that starts the wait carries `change:waiting`.
 
+An SDK client subscribes to the bus and reads the page itself, so it acts on the change as it arrives. A bus event is
+only a nudge: it says to read the log again, and carries nothing about the work. The RPC door takes the contract's
+envelope, `{ sessionID, input }`, and the plugin's id is the RPC id:
+
 ```ts
-// The automation's durable state holds the cursor between runs.
-const input = state.cursor === undefined ? { since: new Date(Date.now() - 60_000).toISOString() } : { cursor: state.cursor }
-const page = await tools.boxd.events_list(input)
-const next = { cursor: page.cursor }
-for (const event of page.events) {
-  const change = event.labels.find((label) => label.startsWith("change:"))
-  if (change === "change:waiting") await answerThePerson(event.thread)
-  if (change === "change:finished") await harvestTheWork(event.thread)
-  if (change === "change:failed") await reportTheFailure(event)
+import { OpenCode } from "@opencode/client"
+
+// baseUrl is the OpenCode server's address, and sessionID is a session whose rules allow the read.
+const client = OpenCode.make({ baseUrl })
+const since = new Date(Date.now() - 60_000).toISOString()
+let cursor: string | undefined
+
+for await (const nudge of client.event.subscribe({ types: ["rpc.boxd.changed"] })) {
+  const { output } = await client.rpc.call({
+    rpcID: "boxd",
+    method: "events_list",
+    input: { sessionID, input: cursor === undefined ? { source: "works", since } : { source: "works", cursor } },
+  })
+  const page = output as { cursor: string; events: Array<{ title: string; thread: string; labels: string[] }> }
+  cursor = page.cursor
+  for (const item of page.events) {
+    const change = item.labels.find((label) => label.startsWith("change:"))
+    if (change === "change:waiting") answerThePerson(item.thread)
+    if (change === "change:finished") harvestTheWork(item.thread)
+    if (change === "change:failed") reportTheFailure(item)
+  }
 }
-return { state: next }
+```
+
+`cursor` starts undefined, so the first read names `since` and every later read names the cursor the page returned. Pass
+the plugin's location when it is not the server's default one, and ask for `source: "works"`.
+
+A CodeAction cannot wait on the bus: its triggers are a time, an interval, a cron, or a connected server's event. When
+an automation should do the same work, it runs the same cursor check on its own slot, and returns `{ state: next,
+send: { prompt } }` only when it acted:
+
+```js
+await tools.automation.create({
+  name: "boxd-events",
+  trigger: { type: "every", every: "1 minute" },
+  action: {
+    type: "code",
+    code: String.raw`
+      const page = await tools.boxd.events_list(
+        input.state?.cursor === undefined
+          ? { since: new Date(input.now - 60_000).toISOString() }
+          : { cursor: input.state.cursor },
+      )
+      const next = { cursor: page.cursor }
+      const acted = []
+      for (const event of page.events) {
+        const change = event.labels.find((label) => label.startsWith("change:"))
+        if (change === "change:waiting") acted.push("boxd: " + event.thread + " waits on a person")
+        if (change === "change:finished") acted.push("boxd: " + event.thread + " finished; harvest it")
+        if (change === "change:failed") acted.push("boxd: " + event.thread + " failed: " + event.title)
+      }
+      return acted.length === 0 ? { state: next } : { state: next, send: { prompt: acted.join("\n") } }
+    `,
+  },
+})
 ```
 
 The thread is `boxd-work:<workId>`, so one label names both the work and what happened to it. The existing `phase:`,
@@ -81,32 +158,39 @@ labels carry the figures: `cost:<YYYY-MM-DD or life>`, `running-seconds:<n>`, `a
 record holds them. Keep the cursor and add each day's `amount` to its product, so a product's day is a sum of its
 events alone:
 
-```ts
-import type { Automation } from "@opencode/plugin"
-
-export default {
+```js
+await tools.automation.create({
   name: "boxd-cost",
-  every: "1 hour",
-  async run({ state }) {
-    const page = await tools.boxd.events_list(state?.cursor === undefined ? { since: new Date(Date.now() - 86_400_000).toISOString() } : { cursor: state.cursor })
-    const days = new Map<string, { amount: number; currency: string }>()
-    for (const event of page.events) {
-      const labels = new Map(event.labels.map((label) => [label.slice(0, label.indexOf(":")), label.slice(label.indexOf(":") + 1)]))
-      const day = labels.get("cost")
-      if (day === undefined || day === "life") continue
-      const product = labels.get("product") ?? "unlabelled"
-      const key = `${product}|${day}|${labels.get("currency") ?? ""}`
-      const row = days.get(key) ?? { amount: 0, currency: labels.get("currency") ?? "" }
-      row.amount += Number(labels.get("amount") ?? 0)
-      days.set(key, row)
-    }
-    const lines = [...days].map(([key, row]) => {
-      const [product, day] = key.split("|")
-      return `${product} ${day}: ${row.currency} ${row.amount.toFixed(2)}`
-    })
-    return { state: { cursor: page.cursor }, ...(lines.length ? { prompt: `boxd cost\n${lines.join("\n")}` } : {}) }
+  trigger: { type: "every", every: "1 hour" },
+  action: {
+    type: "code",
+    code: String.raw`
+      const page = await tools.boxd.events_list(
+        input.state?.cursor === undefined
+          ? { since: new Date(input.now - 86_400_000).toISOString() }
+          : { cursor: input.state.cursor },
+      )
+      const days = new Map()
+      for (const event of page.events) {
+        const labels = new Map(event.labels.map((label) => [label.slice(0, label.indexOf(":")), label.slice(label.indexOf(":") + 1)]))
+        const day = labels.get("cost")
+        if (day === undefined || day === "life") continue
+        const product = labels.get("product") ?? "unlabelled"
+        const currency = labels.get("currency") ?? ""
+        const key = product + "|" + day + "|" + currency
+        const row = days.get(key) ?? { amount: 0, currency }
+        row.amount += Number(labels.get("amount") ?? 0)
+        days.set(key, row)
+      }
+      const lines = [...days].map(([key, row]) => {
+        const [product, day] = key.split("|")
+        return product + " " + day + ": " + row.currency + " " + row.amount.toFixed(2)
+      })
+      const next = { cursor: page.cursor }
+      return lines.length === 0 ? { state: next } : { state: next, send: { prompt: "boxd cost\n" + lines.join("\n") } }
+    `,
   },
-} satisfies Automation
+})
 ```
 
 A life event's `cost:life` covers the work's whole life, so a day's sum skips it; a work that closes today still has its
@@ -143,24 +227,26 @@ already on its machine: one `{ repo, setup }` for each, where `setup` is a scrip
 checkout. The nightly automation rebuilds every warm image in every allowed region the organisation has enabled, and
 reports each failure in one line; a region the organisation has not enabled is skipped, not failed:
 
-```ts
-import type { Automation } from "@opencode/plugin"
-
-export default {
+```js
+await tools.automation.create({
   name: "boxd-warm-images",
-  every: "24 hours",
-  async run() {
-    const result = await tools.boxd.golden({ warm: "all", rebuild: true })
-    const failures = result.failures ?? []
-    const building = result.building ?? []
-    if (failures.length === 0 && building.length === 0) return { state: { built: result.images.length, building: 0, failed: 0 } }
-    const lines = [
-      ...(building.length > 0 ? [`building: ${building.length} (the next run joins or starts them)`] : []),
-      ...failures.map((failure) => `${failure.repo} (${failure.region}): ${failure.error}: ${failure.message}`),
-    ]
-    return { state: { built: result.images.length, building: building.length, failed: failures.length }, prompt: lines.join("\n") }
+  trigger: { type: "every", every: "24 hours" },
+  action: {
+    type: "code",
+    code: String.raw`
+      const result = await tools.boxd.golden({ warm: "all", rebuild: true })
+      const failures = result.failures ?? []
+      const building = result.building ?? []
+      const state = { built: result.images.length, building: building.length, failed: failures.length }
+      if (failures.length === 0 && building.length === 0) return { state }
+      const lines = [
+        ...(building.length > 0 ? ["building: " + building.length + " (the next run joins or starts them)"] : []),
+        ...failures.map((failure) => failure.repo + " (" + failure.region + "): " + failure.error + ": " + failure.message),
+      ]
+      return { state, send: { prompt: lines.join("\n") } }
+    `,
   },
-} satisfies Automation
+})
 ```
 
 - Each `{ repo, setup }` in `warm` names a repository and a script here that installs its toolchain and dependencies
