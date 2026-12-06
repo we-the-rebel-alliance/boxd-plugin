@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `boxd_ensure({ select: "orphans" })` takes `workIds` and `limit`: `workIds` adopts only the named orphans, and
+  `limit` adopts at most that many eligible actionable orphans in machine name then region order, so a fleet of
+  hundreds is cleared in bounded batches instead of one long call. A named work id with no adoptable orphan answers one
+  `skipped` result with its reason, and no machine the call did not name comes back. A `dryRun` applies the same
+  listing-level skips as the call, so a `next` of none means the orphan can be adopted. Without either field the call
+  behaves as before.
 - A `boxd_resume` that brings a slot work's guest to this laptop's OpenCode sends the work's slot, so the upgrade
   restarts that slot's own server instead of the machine's slotless one. An early `boxd_ensure` answer that comes
   before the work has a machine (a golden image still building, or a step the call has no time for) names a slot
