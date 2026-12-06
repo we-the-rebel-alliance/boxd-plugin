@@ -1,6 +1,7 @@
 // The Code Mode path on the stock host: a model turn runs a program through the host's `execute` tool, which is how a
-// model reaches a plugin's tools. A read and a change run by default, a change asks under an agent that asks and runs
-// nothing when declined, and an unknown method is denied. The tools RPC path is `boxd.test.ts`; this file is the other half of that proof.
+// model reaches a plugin's tools. A read runs, and a change runs its plan then its commit, by default; a commit asks
+// under an agent that asks and runs nothing when declined, and an unknown method is denied. The tools RPC path is
+// `boxd.test.ts`; this file is the other half of that proof.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { cleanup, startHost, until } from "./harness.js"
 
@@ -28,8 +29,12 @@ describe("the Code Mode path", () => {
       expect(read.text).toContain("after-tool:")
       expect(await host.probe().permission.list({ sessionID: read.sessionID })).toEqual([])
 
-      // A change is allowed by default too, so the program reaches the tool with no prompt.
-      const wrote = await code(host, `const r = await tools.boxd.ensure({ workId: "review-api" }); return "ensure:" + r.state`, "ensure:ready")
+      // A change is allowed by default too, so the program reaches the plan and its commit with no prompt.
+      const wrote = await code(
+        host,
+        `const plan = await tools.boxd.plan_ensure({ workId: "review-api" }); const r = await tools.boxd.ensure({ planId: plan.planId }); return "ensure:" + r.state`,
+        "ensure:ready",
+      )
       expect(wrote.text).toContain("after-tool:")
       expect(await host.probe().permission.list({ sessionID: wrote.sessionID })).toEqual([])
 
@@ -38,7 +43,8 @@ describe("the Code Mode path", () => {
       const asking = await host.client.session.create({ location: { directory: host.location.directory }, agent: "build", permissions: [{ action: "boxd.drop", resource: "*", effect: "ask" }] })
       await host.client.session.prompt({
         sessionID: asking.id,
-        text: `[[mock:tool:execute:${JSON.stringify({ code: 'return await tools.boxd.drop({ workId: "review-api" })' })}]]`,
+        // The plan is a read, so it runs; its commit is the write the agent asks about.
+        text: `[[mock:tool:execute:${JSON.stringify({ code: 'const plan = await tools.boxd.plan_drop({ workId: "review-api" }); return await tools.boxd.drop({ planId: plan.planId })' })}]]`,
       })
       const question = await until("the drop asks", async () => (await host.probe().permission.list({ sessionID: asking.id })).find((entry) => entry.action === "boxd.drop"), 30_000)
       await host.probe().permission.reply({ sessionID: asking.id, requestID: question.id, decision: "reject", message: "not now" })
