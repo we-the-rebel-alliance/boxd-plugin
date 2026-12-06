@@ -36,11 +36,17 @@ function overlaps(record: WorkRecord, start: number, end: number): boolean {
   return Number.isNaN(closed) || closed > start
 }
 
-/** The work's estimate for the day, from the cost event when the watcher wrote one, else from its counters. */
+/**
+ * The work's estimate for the day, from the cost event when the watcher wrote one, else from its counters. A day a phase
+ * change kept on the record is exact (#251), so a work whose counters have moved past midnight still answers for the day
+ * it left; otherwise the counters are split at that day as before.
+ */
 function estimateOf(record: WorkRecord, event: WorkEvent | undefined, day: string, end: Date, rates: Rates): number {
   if (event?.cost !== undefined) return event.cost.amount
   const hours = record.hours
   if (!hours) return 0
+  const kept = (hours.ended ?? []).find((entry) => entry.day === day)
+  if (kept) return kept.amount
   const last = Date.parse(hours.at)
   // Counters counted from a change after the day's end no longer hold that day; its event would.
   if (!Number.isNaN(last) && last >= end.getTime()) return 0
