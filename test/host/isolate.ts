@@ -10,6 +10,14 @@ import { join, resolve } from "node:path"
 
 /** A folder whose node_modules holds another tested @opencode/sdk, such as 2.4.2, to host the suite instead. */
 export const HOST_SDK_DIR = process.env.HOST_SDK_DIR ? resolve(process.env.HOST_SDK_DIR) : undefined
+/**
+ * The stock OpenCode 2.4.1 binary a host test may drive, captured before the environment is replaced below: the one
+ * `OPENCODE_BIN_2_4_1` names, or the machine's own. A path is not a credential and OpenCode does not read it, so it is
+ * the one value the suite keeps. A test gates on it with `stockGate`.
+ */
+export const STOCK_BIN_2_4_1 = process.env.OPENCODE_BIN_2_4_1 ?? "/usr/local/bin/opencode"
+/** The environment as this run found it, for a test that must read `CI` after the suite replaced it. */
+export const ORIGINAL_ENV = { ...process.env }
 export const ROOT = realpathSync(mkdtempSync(join(realpathSync("/tmp"), "boxd-host-")))
 const init = spawnSync("git", ["init", "--quiet", ROOT], { encoding: "utf8" })
 if (init.status !== 0) throw new Error(`git init ${ROOT} failed: ${init.stderr}`)

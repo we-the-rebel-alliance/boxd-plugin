@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A host proof drives the real `guest/guest.py` `phase` and `export` against stock OpenCode 2.4.1 whose model called
+  `boxd_done`: after that turn the work reads `phase: "idle"`, `outcome: "completed"` and its `done` report, `export`
+  carries the same `run.done`, a new prompt clears it, and the helper's `setup` makes the tool callable on a server that
+  was never restarted (boxd-plugin#233).
 - `boxd_status` takes `view` (`attention`, `all` or `counts`) and `limit` (1 to 300). `view: "all"` answers every open
   work with its labels, region, phase, outcome, saved state, done report, lastActivityAt and machine, and
   `view: "attention"` the works that need a decision with each why and next call, folding more than three that share a
