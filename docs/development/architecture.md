@@ -62,7 +62,9 @@ another ledger (its `ledger=` label is not this ledger's id), a kept machine (it
 option), a golden builder, or an orphan. An orphan also says why it has no owner: no ledger label, this ledger's label
 without a record, or only the
 plugin's legacy labels. Only a session machine is actionable: `role=session`, or an `oc-<id>` name with the legacy
-labels. Any other orphan is listed with the next step "label it, or add a selector to keep", and no rule ever acts on it.
+labels. A shared machine is never actionable, whether its name is `oc-shared-<name>` or it carries `shared=`: it holds a
+slot per work, so it is never one work to adopt, and it names no work id (`oc-shared-common` is not `oc-common`). Any
+other orphan is listed with the next step "label it, or add a selector to keep", and no rule ever acts on it.
 
 `boxd_ensure({ select: "orphans" })` adopts every actionable orphan: it reads the guest's `describe`, writes a record
 from the machine's own folder, repository and root session, and sets this ledger's labels. It changes nothing on the
