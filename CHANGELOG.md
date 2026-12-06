@@ -1,34 +1,5 @@
 # Changelog
 
-## Unreleased
-
-- `boxd_status({ include: ["machines"] })` answers the organisation's machine classes and its limit figures to an
-  agent, a Code Mode program or a script, not only to a person running `/boxd`: `machines.counts` has each class,
-  `machines.orphans` lists the machines no work owns with their region, state, why, whether a rule may act on them and
-  one next call, actionable first, and `machines.more` counts the rest. `limit`, `inUse`, `free`, `byState`, `works` and
-  `perRegion` sit beside them. A `view` or `limit` beside the include carries the works too, with the `cost` and `hours`
-  each work gains from `include: ["cost"]`, and `include: ["cost"]` carries the cost block. The orphan list takes the
-  schema's default limit of 25, not the report's 10. A machine listing that fails is refused with the listing's own code
-  and reason rather than answered as a fleet with no orphan, and `by` beside the include is refused.
-- `boxd_harvest` starts a sleeping slot work's own OpenCode server before it exports, as `boxd_drop` and `boxd_submit`
-  already do, and its record stops saying asleep. A slot work slept alone leaves its shared machine running for the other
-  slots, or a machine woken for it comes back with no slot server, so harvesting it answered `GUEST_SERVER_DOWN` and
-  `boxd_drop` then refused `NOT_SAVED`; `select: "unsaved-finished"` includes asleep works, so the factory could not reap
-  a sleeping lane on a shared machine (boxd-plugin#238).
-- A work that changes phase or closes after local midnight before the watcher's next tick keeps the day it left, so its
-  `cost:<YYYY-MM-DD>` event, its OTLP `cost.line` and its `cost.reconcile` estimate are no longer lost (boxd-plugin#251).
-  A closed work now reports those days up to its close as well as its `cost:life`, as `docs/automations.md` says.
-- `boxd_ensure({ select: "orphans" })` takes `workIds` and `limit`: `workIds` adopts only the named orphans, and
-  `limit` adopts at most that many eligible actionable orphans in machine name then region order, so a fleet of
-  hundreds is cleared in bounded batches instead of one long call. A named work id with no adoptable orphan answers one
-  `skipped` result with its reason, and no machine the call did not name comes back. A `dryRun` applies the same
-  listing-level skips as the call, so a `next` of none means the orphan can be adopted. Without either field the call
-  behaves as before.
-- A `boxd_resume` that brings a slot work's guest to this laptop's OpenCode sends the work's slot, so the upgrade
-  restarts that slot's own server instead of the machine's slotless one. An early `boxd_ensure` answer that comes
-  before the work has a machine (a golden image still building, or a step the call has no time for) names a slot
-  work's shared machine `oc-shared-<name>` instead of `oc-<workId>`, which no create makes for it.
-
 ## 0.1.3 (2026-12-06)
 
 - `boxd_ensure` with only `{ workId, labels }` on an open work relabels it: it records the labels and sets `work.*` on
@@ -88,6 +59,37 @@
 - A hibernated registry machine is woken before a copy, and the copy waits until boxd lists it `running`: the watcher's
   sweep wakes `oc-reg-<ledgerId>` only when the ledger changed, so an idle registry stays hibernated, and
   `boxd_ensure({ select: "registry" })` wakes it and waits before it copies the ledger back (boxd-plugin#246).
+
+- A `boxd_resume` that brings a slot work's guest to this laptop's OpenCode sends the work's slot, so the upgrade
+  restarts that slot's own server instead of the machine's slotless one. An early `boxd_ensure` answer that comes
+  before the work has a machine (a golden image still building, or a step the call has no time for) names a slot
+  work's shared machine `oc-shared-<name>` instead of `oc-<workId>`, which no create makes for it.
+
+- `boxd_ensure({ select: "orphans" })` takes `workIds` and `limit`: `workIds` adopts only the named orphans, and
+  `limit` adopts at most that many eligible actionable orphans in machine name then region order, so a fleet of
+  hundreds is cleared in bounded batches instead of one long call. A named work id with no adoptable orphan answers one
+  `skipped` result with its reason, and no machine the call did not name comes back. A `dryRun` applies the same
+  listing-level skips as the call, so a `next` of none means the orphan can be adopted. Without either field the call
+  behaves as before.
+
+- A work that changes phase or closes after local midnight before the watcher's next tick keeps the day it left, so its
+  `cost:<YYYY-MM-DD>` event, its OTLP `cost.line` and its `cost.reconcile` estimate are no longer lost (boxd-plugin#251).
+  A closed work now reports those days up to its close as well as its `cost:life`, as `docs/automations.md` says.
+
+- `boxd_harvest` starts a sleeping slot work's own OpenCode server before it exports, as `boxd_drop` and `boxd_submit`
+  already do, and its record stops saying asleep. A slot work slept alone leaves its shared machine running for the other
+  slots, or a machine woken for it comes back with no slot server, so harvesting it answered `GUEST_SERVER_DOWN` and
+  `boxd_drop` then refused `NOT_SAVED`; `select: "unsaved-finished"` includes asleep works, so the factory could not reap
+  a sleeping lane on a shared machine (boxd-plugin#238).
+
+- `boxd_status({ include: ["machines"] })` answers the organisation's machine classes and its limit figures to an
+  agent, a Code Mode program or a script, not only to a person running `/boxd`: `machines.counts` has each class,
+  `machines.orphans` lists the machines no work owns with their region, state, why, whether a rule may act on them and
+  one next call, actionable first, and `machines.more` counts the rest. `limit`, `inUse`, `free`, `byState`, `works` and
+  `perRegion` sit beside them. A `view` or `limit` beside the include carries the works too, with the `cost` and `hours`
+  each work gains from `include: ["cost"]`, and `include: ["cost"]` carries the cost block. The orphan list takes the
+  schema's default limit of 25, not the report's 10. A machine listing that fails is refused with the listing's own code
+  and reason rather than answered as a fleet with no orphan, and `by` beside the include is refused.
 
 ## 0.1.2 (2026-12-01)
 
