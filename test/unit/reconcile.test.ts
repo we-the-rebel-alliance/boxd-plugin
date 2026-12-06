@@ -2,6 +2,7 @@
 // (the day's cost event, else the counters), the metered figure is boxd's, and a shared machine is split across its
 // slot works so it is counted once. The line with no product holds the rest of boxd's total.
 import { afterEach, describe, expect, test } from "bun:test"
+import { checkOutput } from "@we-the-rebel-alliance/plugin-contract/outputs"
 import type { MethodCall } from "@we-the-rebel-alliance/plugin-contract/register"
 import { dayBounds, reconcileDay } from "../../src/cost/reconcile.js"
 import { PUBLIC_RATES } from "../../src/cost/rates.js"
@@ -346,7 +347,7 @@ describe("the status read", () => {
       const answer = (await handler.run({ include: ["cost"] }, { unguardedAgents: async () => ({ ok: true, agents: [] }) } as unknown as MethodCall)) as {
         readonly cost: { readonly works: ReadonlyArray<{ readonly workId: string; readonly hours: unknown }> }
       }
-      // The documented per-work hours, on the row beside the money figures; the schema's own check runs on this answer.
+      // The documented per-work hours, on the row beside the money figures.
       expect(answer.cost.works?.[0]).toMatchObject({
         workId: "metered",
         hours: {
@@ -354,6 +355,10 @@ describe("the status read", () => {
           estimate: { amount: 0.9024, currency: "EUR", ratesSource: "usage" },
         },
       })
+      // The register's own check of a handler's answer, as it runs over RPC: a row without its hours fails here, whether
+      // the value went missing from `cost.works` or from the COST schema's required keys.
+      const checked = checkOutput("x-boxd/status-cost", answer, handler.output)
+      expect(checked.ok, checked.ok ? "" : checked.problems.join("; ")).toBe(true)
     } finally {
       await world.dispose()
     }
