@@ -160,7 +160,8 @@ None.
   `boxd_job` and the status works list return them, and an adopted orphan's `work.*` labels are read back into its
   record.
 - **The registry.** The watcher keeps a durable copy of the ledger on `oc-reg-<ledgerId>`, made on first need in the
-  first work's region with daily disk backups. It copies the `ledger-id` file, records, exports, patches and
+  region of the ledger's oldest work that boxd has not refused, or in the first region the option `regions` allows that
+  the organisation has enabled, with daily disk backups. It copies the `ledger-id` file, records, exports, patches and
   `untracked/` sets whose digest changed, never locks. `/boxd` shows the machine, the time of the last complete copy,
   the works it holds and a warning when the copy failed or is more than one sweep behind. On an empty ledger,
   `ensure` with `{ select: "registry" }` restores that copy: it chooses the organisation's registry (or the one
