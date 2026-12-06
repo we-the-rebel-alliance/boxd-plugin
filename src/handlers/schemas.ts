@@ -176,6 +176,18 @@ export const ENSURE_INPUT = listable(ENSURE_ITEM, ["workId"], "an object like th
     'Act on a selector instead of naming works. "orphans" adopts every actionable orphan that boxd_status lists: it reads each guest\'s describe and work.* labels, records the work it finds and sets this ledger\'s labels, without setup, clone, upgrade or resize. "registry" restores an empty ledger from its registry machine: it wakes the registry, copies every record, export, patch and untracked set down, checks each digest, takes the copy\'s ledger id, then adopts the works made after the last copy. A ledger with records is refused. Pass either select, works or workId.',
   ),
   ledger: { type: "string", pattern: "^[0-9a-f]{10}$", description: 'With select: "registry": the ledger id whose copy to restore, when more than one registry machine is in the organisation.' },
+  workIds: {
+    type: "array",
+    minItems: 1,
+    maxItems: LIST_MAX_ITEMS,
+    items: { type: "string", pattern: WORK_PATTERN },
+    description: `With select: "orphans": adopt only the orphans whose work id is named here, 1 to ${LIST_MAX_ITEMS} ids. A named work id with no adoptable orphan answers one skipped result with its reason, and no machine the call did not name is answered.`,
+  },
+  limit: integer(
+    1,
+    LIST_MAX_ITEMS,
+    `With select: "orphans": adopt at most this many orphans, 1 to ${LIST_MAX_ITEMS}. Without workIds the call takes the eligible actionable ones in machine name then region order, where eligible means a session machine named oc-<id> that no record holds and that is neither shared nor isolated; the orphans left over wait for a later call. With workIds it caps the named list.`,
+  ),
   dryRun: boolean("With select: list what it would restore or adopt, and write nothing to the ledger."),
 })
 
