@@ -16,7 +16,8 @@ import { boxdError, isBoxdError } from "../errors.js"
 import { digestFile, errnoOf, exists, remove, writeJsonAtomic, type Digest } from "../ledger/fsx.js"
 import { LEDGER_PATHS, WORK_FILES } from "../ledger/types.js"
 import type { WorkRecord } from "../ledger/types.js"
-import { REGIONS, REGISTRY_LABELS, REGISTRY_PREFIX, TIMEOUTS, type ChangeTarget, type MachineId, type MachineName, type MachineRow, type OpContext, type Region } from "../ports.js"
+import { asleep, untilRunning } from "../fleet/sessions-common.js"
+import { REGIONS, REGISTRY_LABELS, REGISTRY_PREFIX, TIMEOUTS, type ChangeTarget, type MachineId, type MachineName, type MachineRow, type MachineStatus, type OpContext, type Region } from "../ports.js"
 import type { RegistryStatus } from "../results.js"
 import type { CoreServices } from "../services.js"
 
@@ -164,12 +165,19 @@ export function createRegistry(core: RegistryCore): Registry {
     return machines.find((machine) => machine.name === name && machine.labels.role === REGISTRY_LABELS.role && machine.labels.ledger === ledgerId)
   }
 
+  /** The registry machine as this attempt read it: its target, the status that same answer showed, and its backup setting. */
+  interface Ensured {
+    readonly target: ChangeTarget
+    readonly status: MachineStatus
+    readonly configured: boolean
+  }
+
   /**
    * The registry machine, adopted when it exists and made in `region` when it does not. A create boxd refuses as a
    * region the organisation has not enabled made no machine: the region is ruled out and the registry is placed in the
    * next enabled region in this same attempt, rather than failing every sweep on it.
    */
-  async function ensureMachine(region: Region, ledgerId: string, context: OpContext): Promise<{ readonly target: ChangeTarget; readonly configured: boolean }> {
+  async function ensureMachine(region: Region, ledgerId: string, context: OpContext): Promise<Ensured> {
     const name = `${REGISTRY_PREFIX}${ledgerId}` as MachineName
     const listing = await core.boxd.list({ maxAgeMs: TIMEOUTS.phaseListingMaxAgeMs }, context)
     const row = rowOf(listing.machines, ledgerId)
@@ -179,7 +187,7 @@ export function createRegistry(core: RegistryCore): Registry {
         throw new Error(`The machine named ${name} in ${row.region} is not this ledger's registry.`)
       }
       const owned = await core.boxd.checkOwned(row.region, name, info.id, context)
-      return { target: owned.target, configured: state?.machine.id === info.id && state.configured }
+      return { target: owned.target, status: owned.status, configured: state?.machine.id === info.id && state.configured }
     }
     const tried = new Set<Region>()
     for (let where: Region | undefined = region; where !== undefined; where = enabled().find((candidate) => !tried.has(candidate))) {
@@ -188,7 +196,7 @@ export function createRegistry(core: RegistryCore): Registry {
         const created = await core.runner.withMachineLock({ create: { region: where, name } }, context, () =>
           core.boxd.create({ kind: "registry", region: where, name, ledger: ledgerId }, context),
         )
-        return { target: created.owned.target, configured: false }
+        return { target: created.owned.target, status: created.owned.status, configured: false }
       } catch (error) {
         // The CLI port added the region to `notEnabled`, so `enabled()` now leaves it out and the next pass places the
         // registry elsewhere. With every allowed region refused, the throw below covers all of them.
@@ -196,6 +204,16 @@ export function createRegistry(core: RegistryCore): Registry {
       }
     }
     throw boxdError("REGION_DISABLED", `Every region the option "regions" allows is one boxd says the organisation has not enabled, so the machine ${name} was not made.`)
+  }
+
+  /**
+   * A sleeping registry machine woken before a copy, and every machine still `starting` waited for: `machine cp` does
+   * not wake a cold machine, and a copy to one still booting fails. Only a copy that has something to send calls this,
+   * so an idle registry stays hibernated (boxd-plugin#246). The caller holds the machine lock.
+   */
+  async function readyForCopy(ensured: Ensured, context: OpContext): Promise<void> {
+    if (asleep(ensured.status)) await core.boxd.wake(ensured.target, context)
+    if (asleep(ensured.status) || ensured.status === "starting") await untilRunning(core, ensured.target, context)
   }
 
   /** Sets the backup schedule once per machine; a failed setting is retried by the next sweep. */
@@ -346,7 +364,10 @@ export function createRegistry(core: RegistryCore): Registry {
       const manifest = join(core.ledgerRoot, `.registry-manifest.${randomBytes(6).toString("hex")}.tmp`)
       try {
         await writeJsonAtomic(manifest, { format: MANIFEST_FORMAT, ledgerId, at, works, files: Object.fromEntries(found.map((entry) => [entry.key, entry.stamp])) })
-        await core.runner.withMachineLock({ id: ensured.target.machineId }, context, () => stageAndSwap(ensured.target, ledgerId, changed, manifest, context))
+        await core.runner.withMachineLock({ id: ensured.target.machineId }, context, async () => {
+          await readyForCopy(ensured, context)
+          await stageAndSwap(ensured.target, ledgerId, changed, manifest, context)
+        })
       } finally {
         await remove(manifest)
       }

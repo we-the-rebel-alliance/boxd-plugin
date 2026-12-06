@@ -162,8 +162,10 @@ None.
 - **The registry.** The watcher keeps a durable copy of the ledger on `oc-reg-<ledgerId>`, made on first need in the
   region of the ledger's oldest work that boxd has not refused, or in the first region the option `regions` allows that
   the organisation has enabled, with daily disk backups. It copies the `ledger-id` file, records, exports, patches and
-  `untracked/` sets whose digest changed, never locks. `/boxd` shows the machine, the time of the last complete copy,
-  the works it holds and a warning when the copy failed or is more than one sweep behind. On an empty ledger,
+  `untracked/` sets whose digest changed, never locks. A hibernated registry is woken only when there is something to
+  copy, and the copy waits until boxd lists it `running`, so an idle registry stays asleep. `/boxd` shows the machine,
+  the time of the last complete copy, the works it holds and a warning when the copy failed or is more than one sweep
+  behind. On an empty ledger,
   `ensure` with `{ select: "registry" }` restores that copy: it chooses the organisation's registry (or the one
   `ledger: "<id>"` names; when more than one matches and `ledger` is omitted, the refusal lists them), wakes it, copies
   every record, export, patch and `untracked/` set down, checks each digest, takes the copy's ledger id, and then adopts

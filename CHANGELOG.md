@@ -60,6 +60,9 @@
   otherwise places the registry in the first enabled region the option `regions` allows. A create boxd refuses as
   `REGION_DISABLED` is retried in the next enabled region in the same sweep, so one closed refused claim or one
   disabled region no longer wedges the copy on every sweep (boxd-plugin#248).
+- A hibernated registry machine is woken before a copy, and the copy waits until boxd lists it `running`: the watcher's
+  sweep wakes `oc-reg-<ledgerId>` only when the ledger changed, so an idle registry stays hibernated, and
+  `boxd_ensure({ select: "registry" })` wakes it and waits before it copies the ledger back (boxd-plugin#246).
 
 ## 0.1.2 (2026-12-01)
 
