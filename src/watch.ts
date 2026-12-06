@@ -27,11 +27,11 @@ import { join } from "node:path"
 import { endedDays } from "./cost/days.js"
 import { PUBLIC_RATES } from "./cost/rates.js"
 import { hoursAt, localDay } from "./ledger/hours.js"
-import { LEDGER_PATHS, type CostSeconds, type Phase, type WorkRecord } from "./ledger/types.js"
+import { LEDGER_PATHS, type CostSeconds, type MeteredDay, type Phase, type WorkRecord } from "./ledger/types.js"
 import { base, codeOf, notRead, observe, observeFailure, outcomeOf, phaseOf, promptedSince, readGuest, recordPhase, STATUS_TEXT_LIMIT, wantsRead, type Observed } from "./fleet/model.js"
 import { FileNoticeCursors } from "./notice-cursors.js"
 import { checkTarget, NoticeQueue, type DroppedNotice, type GoneCause } from "./notices.js"
-import type { DoneReport, FleetSnapshot, FleetWatch, Listing, OpContext, Rates, WorkEvent, WorkEventCost, WorkSnapshot } from "./ports.js"
+import type { DoneReport, FleetSnapshot, FleetWatch, Listing, OpContext, Rates, Reading, WorkEvent, WorkEventCost, WorkSnapshot } from "./ports.js"
 import { TIMEOUTS } from "./ports.js"
 import { reasonOf } from "./redact.js"
 import { createRegistry, type Registry } from "./registry/index.js"
@@ -342,6 +342,20 @@ export function createWatch(core: CoreServices, options: WatchOptions = {}): Wat
     return localDay(before)
   }
 
+  /**
+   * The local days before `until` that the record's counters cover and no event has reported, oldest first: the days a
+   * phase change kept in `hours.ended`, then the days still split from the counters' own last change.
+   */
+  function dueDays(record: WorkRecord, until: Date, reading: Reading | undefined): readonly MeteredDay[] {
+    if (!record.hours) return []
+    const today = localDay(until)
+    const created = localDay(new Date(record.createdAt))
+    const pricing = { rates: rates(), size: record.size, ...(reading ? { reading } : {}) }
+    return endedDays(record.hours, until, pricing)
+      .filter((entry) => entry.day < today && entry.day >= created && (record.costDay === undefined || entry.day > record.costDay))
+      .sort((a, b) => a.day.localeCompare(b.day))
+  }
+
   /** Sends one cost line; a refusal keeps it for the next tick. Never throws. */
   async function sendCost(record: WorkRecord, event: WorkEvent, rate: Rates, op: OpContext): Promise<boolean> {
     if (options.telemetry === undefined) return true
@@ -381,9 +395,11 @@ export function createWatch(core: CoreServices, options: WatchOptions = {}): Wat
   }
 
   /**
-   * Writes the cost events that are due: one per open work for the local day that ended, from the counters the ledger
-   * kept, and one life event for each closed work. A record whose day or life is already written writes nothing, so a
-   * restart or a second watcher adds no duplicate. Answers how many it wrote.
+   * Writes the cost events that are due: one per work for each local day that ended, open or closed, and one life event
+   * for each closed work. An open work is bounded by now; a closed one by its close, and it reports the days before that
+   * from the counters and from the days a crossing kept, so a work that closed after midnight still has its day events.
+   * A record whose day or life is already written writes nothing, so a restart or a second watcher adds no duplicate.
+   * Answers how many it wrote.
    */
   async function reportCosts(open: readonly WorkRecord[], closed: readonly WorkRecord[], op: OpContext): Promise<number> {
     const at = now()
@@ -391,18 +407,10 @@ export function createWatch(core: CoreServices, options: WatchOptions = {}): Wat
     const rate = rates()
     let wrote = 0
     for (const record of open) {
-      if (record.hours) {
-        const reading = observed.get(record.workId)?.reading
-        const pricing = { rates: rate, size: record.size, ...(reading ? { reading } : {}) }
-        const days = endedDays(record.hours, at, pricing)
-        const created = localDay(new Date(record.createdAt))
-        for (const day of days
-          .filter((entry) => entry.day < today && entry.day >= created && (record.costDay === undefined || entry.day > record.costDay))
-          .sort((a, b) => a.day.localeCompare(b.day))) {
-          wrote += await appendCost(record, day, rate, op)
-        }
-        continue
-      }
+      const reading = observed.get(record.workId)?.reading
+      const days = dueDays(record, at, reading)
+      for (const day of days) wrote += await appendCost(record, day, rate, op)
+      if (record.hours) continue
       // A work recorded before midnight with no phase change yet still existed: report a day of no machine time.
       const created = Date.parse(record.createdAt)
       if (Number.isNaN(created) || localDay(new Date(created)) >= today) continue
@@ -413,16 +421,20 @@ export function createWatch(core: CoreServices, options: WatchOptions = {}): Wat
     }
     for (const record of closed) {
       if (record.costLife) continue
+      const closedAt = record.closed?.at === undefined ? at : new Date(record.closed.at)
+      const until = Number.isNaN(closedAt.getTime()) ? at : closedAt
+      const reading = observed.get(record.workId)?.reading
+      // The days it left before its close, from its counters and from the days a crossing kept.
+      for (const day of dueDays(record, until, reading)) wrote += await appendCost(record, day, rate, op, until.toISOString())
       const hours = hoursAt(record, at, rate)
-      const seconds: CostSeconds = { existed: hours.existedSeconds, running: hours.runningSeconds, asleep: hours.asleepSeconds ?? 0 }
       const cost: WorkEventCost = {
         day: "life",
-        seconds,
+        seconds: { existed: hours.existedSeconds, running: hours.runningSeconds, asleep: hours.asleepSeconds ?? 0 },
         amount: hours.cost ?? 0,
         currency: hours.currency ?? rate.currency,
         ratesSource: hours.ratesSource ?? rate.source,
       }
-      wrote += await appendCost(record, cost, rate, op, record.closed?.at ?? at.toISOString())
+      wrote += await appendCost(record, cost, rate, op, until.toISOString())
     }
     return wrote
   }
