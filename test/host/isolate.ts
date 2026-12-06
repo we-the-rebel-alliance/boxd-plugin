@@ -16,8 +16,8 @@ export const HOST_SDK_DIR = process.env.HOST_SDK_DIR ? resolve(process.env.HOST_
  * the one value the suite keeps. A test gates on it with `stockGate`.
  */
 export const STOCK_BIN_2_4_1 = process.env.OPENCODE_BIN_2_4_1 ?? "/usr/local/bin/opencode"
-/** The environment as this run found it, for a test that must read `CI` after the suite replaced it. */
-export const ORIGINAL_ENV = { ...process.env }
+/** Whether this run is CI, captured before the environment is replaced below: a test reads it, not the whole environment. */
+export const ORIGINAL_CI = process.env.CI
 export const ROOT = realpathSync(mkdtempSync(join(realpathSync("/tmp"), "boxd-host-")))
 const init = spawnSync("git", ["init", "--quiet", ROOT], { encoding: "utf8" })
 if (init.status !== 0) throw new Error(`git init ${ROOT} failed: ${init.stderr}`)

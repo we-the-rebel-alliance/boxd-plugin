@@ -14,9 +14,9 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { createServer } from "node:net"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-// Imported before the harness, because it captures the stock binary and the environment before the suite replaces them:
-// a host test never inherits the machine's own variables.
-import { ORIGINAL_ENV, STOCK_BIN_2_4_1 } from "./isolate.js"
+// Imported before the harness, because it captures the stock binary and the CI flag before the suite replaces them: a
+// host test never inherits the machine's own variables.
+import { ORIGINAL_CI, STOCK_BIN_2_4_1 } from "./isolate.js"
 import { stockGate } from "../support/stock-gate.js"
 import { startFakeGuest } from "./fake-guest.js"
 import { attempt, cleanup, session, startHost } from "./harness.js"
@@ -28,7 +28,7 @@ afterAll(cleanup)
 /** The stock binary only when it is the tested release: another version is no proof, and the gate says what to do. */
 const stockVersion = existsSync(STOCK_BIN_2_4_1) ? Bun.spawnSync([STOCK_BIN_2_4_1, "--version"]).stdout.toString().trim() : ""
 if (existsSync(STOCK_BIN_2_4_1) && stockVersion !== "opencode v2.4.1") console.log(`skip: ${STOCK_BIN_2_4_1} is ${stockVersion || "not runnable"}, not opencode v2.4.1`)
-const gate = stockGate("2.4.1", STOCK_BIN_2_4_1, stockVersion === "opencode v2.4.1", ORIGINAL_ENV)
+const gate = stockGate("2.4.1", STOCK_BIN_2_4_1, stockVersion === "opencode v2.4.1", ORIGINAL_CI === undefined ? {} : { CI: ORIGINAL_CI })
 
 /** Runs the guest helper's own setup on a stand-in disk, then answers the plugin file it wrote and the disk. */
 async function writtenPlugin(): Promise<{ disk: string; file: string }> {
@@ -51,7 +51,7 @@ async function writtenPlugin(): Promise<{ disk: string; file: string }> {
     base: server.url,
   }
   const run = Bun.spawnSync(["python3", helper], {
-    env: { ...process.env, BOXD_FAKE_ROOT: disk, PATH: `${bin}:${process.env.PATH ?? ""}` },
+    env: { ...process.env, BOXD_FAKE_ROOT: disk, PATH: `${bin}:${process.env.PATH ?? ""}`, GIT_CONFIG_NOSYSTEM: "1" },
     stdin: Buffer.from(JSON.stringify(request)),
     cwd: home,
     stdout: "pipe",
@@ -136,7 +136,7 @@ const freePort = async (): Promise<number> => {
 }
 
 /** A stock 2.4.1 server on its own root, and the guest's own JSON protocol against it over a loopback auth proxy. */
-interface StockStock {
+interface StockServer {
   /** The proxy's base: the helper never holds the stock server's password. */
   readonly base: string
   readonly session: string
@@ -152,10 +152,21 @@ interface StockStock {
 }
 
 /** Starts the stock server with the mock model and the guest's home as its own, so the plugin's folder is one folder. */
-async function startStockServer(root: string): Promise<{ stock: StockStock; close(): Promise<void> }> {
+async function startStockServer(root: string): Promise<{ stock: StockServer; close(): Promise<void> }> {
   const project = join(root, "project")
   const home = join(root, "home", "boxd")
   const model = startMockModel()
+  // One cleanup for every way this can fail after the model, the server or the proxy exists: nothing is left behind.
+  let server: ReturnType<typeof spawn> | undefined
+  let proxy: ReturnType<typeof Bun.serve> | undefined
+  const close = async (): Promise<void> => {
+    proxy?.stop(true)
+    if (server && server.exitCode === null) {
+      server.kill("SIGTERM")
+      await new Promise((done) => server?.once("exit", done))
+    }
+    model.stop()
+  }
   try {
     mkdirSync(project, { recursive: true })
     for (const path of [home, join(root, "data"), join(root, "cache"), join(root, "state"), join(root, "tmp"), join(home, ".boxd-plugin")]) mkdirSync(path, { recursive: true })
@@ -194,7 +205,7 @@ async function startStockServer(root: string): Promise<{ stock: StockStock; clos
       OPENCODE_DISABLE_AUTOUPDATE: "true",
       OPENCODE_DISABLE_FREE_MODELS: "true",
     }
-    const server = spawn(STOCK_BIN_2_4_1, ["serve", "--hostname", "127.0.0.1", "--port", String(port)], { cwd: project, env, stdio: ["ignore", "pipe", "pipe"] })
+    server = spawn(STOCK_BIN_2_4_1, ["serve", "--hostname", "127.0.0.1", "--port", String(port)], { cwd: project, env, stdio: ["ignore", "pipe", "pipe"] })
     let log = ""
     server.stdout?.on("data", (chunk) => (log += chunk))
     server.stderr?.on("data", (chunk) => (log += chunk))
@@ -206,12 +217,12 @@ async function startStockServer(root: string): Promise<{ stock: StockStock; clos
       for (const deadline = Date.now() + 60_000; ; await Bun.sleep(50)) {
         if (await check()) return
         if (Date.now() > deadline) throw new Error(`timed out waiting until ${what}${log ? `: ${log.slice(-2000)}` : ""}`)
-        if (server.exitCode !== null) throw new Error(`opencode exited before ${what}: ${log.slice(-2000)}`)
+        if (server && server.exitCode !== null) throw new Error(`opencode exited before ${what}: ${log.slice(-2000)}`)
       }
     }
     await until("the stock server answers", async () => (await call("GET", "/api/info").catch(() => undefined))?.ok === true)
     // The helper's custom base carries no password; the proxy adds the stock server's Basic auth on loopback only.
-    const proxy = Bun.serve({
+    proxy = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
       async fetch(request) {
@@ -237,7 +248,7 @@ async function startStockServer(root: string): Promise<{ stock: StockStock; clos
     const { data } = (await created.json()) as { data: { id: string } }
     const session = data.id
     const helper = createHash("sha256").update(readFileSync(GUEST)).digest("hex")
-    const stock: StockStock = {
+    const stock: StockServer = {
       base: `http://127.0.0.1:${proxy.port}`,
       session,
       get,
@@ -256,7 +267,9 @@ async function startStockServer(root: string): Promise<{ stock: StockStock; clos
       },
       async guest(request: Record<string, unknown>) {
         const child = spawn("python3", [GUEST], {
-          env: { PATH: `${dirname(STOCK_BIN_2_4_1)}:/usr/bin:/bin`, HOME: home, BOXD_FAKE_ROOT: root, LANG: "C.UTF-8" },
+          // `setup` runs the helper's operator check, which reads `git credential fill`: no system config, so a
+          // machine's own credential helper (boxd's `git` integration among them) is not what the helper sees.
+          env: { PATH: `${dirname(STOCK_BIN_2_4_1)}:/usr/bin:/bin`, HOME: home, BOXD_FAKE_ROOT: root, LANG: "C.UTF-8", GIT_CONFIG_NOSYSTEM: "1" },
         })
         child.stdin.end(JSON.stringify({ helper, ...request, base: request.base ?? stock.base }))
         let stdout = ""
@@ -274,19 +287,9 @@ async function startStockServer(root: string): Promise<{ stock: StockStock; clos
         return messages.flatMap((message) => (message.content ?? []).filter((part) => part.type === "tool" && part.name === "boxd_done"))
       },
     }
-    return {
-      stock,
-      async close() {
-        proxy.stop(true)
-        if (server.exitCode === null) {
-          server.kill("SIGTERM")
-          await new Promise((done) => server.once("exit", done))
-        }
-        model.stop()
-      },
-    }
+    return { stock, close }
   } catch (error) {
-    model.stop()
+    await close()
     throw error
   }
 }
@@ -296,9 +299,12 @@ describe.skipIf(gate === "skip")("the guest's done report on stock OpenCode 2.4.
     "phase and export carry a real boxd_done call, drop it after a new prompt, and pick the tool up without a restart",
     async () => {
       const root = realpathSync(mkdtempSync(join(realpathSync("/tmp"), "boxd-guest-done-stock-")))
-      const started = await startStockServer(root)
-      const { stock } = started
+      let started: Awaited<ReturnType<typeof startStockServer>> | undefined
       try {
+        started = await startStockServer(root)
+        const { stock } = started
+        // The server's process before the plugin exists: every check below runs on this same process.
+        const pid = await stock.pid()
         // Before setup there is no plugin, so the model's call is the error stock OpenCode answers for an absent tool.
         await stock.turn(`[[mock:tool:boxd_done:${JSON.stringify({ summary: SUMMARY, prs: PRS })}]]`)
         expect((await stock.doneParts()).map((part) => part.state?.status)).toEqual(["error"])
@@ -309,7 +315,7 @@ describe.skipIf(gate === "skip")("the guest's done report on stock OpenCode 2.4.
         // The helper's own setup writes the plugin while the server runs: the same process is still serving.
         const setup = await stock.guest({ action: "setup", directory: "/home/boxd/work/stock-done" })
         expect(setup).toMatchObject({ server: "up", opencode: "2.4.1" })
-        const pid = await stock.pid()
+        expect(await stock.pid()).toBe(pid)
 
         // The next turn calls the tool that did not exist a moment ago, on the server that was never restarted.
         await stock.turn(`[[mock:tool:boxd_done:${JSON.stringify({ summary: SUMMARY, prs: PRS })}]]`)
@@ -338,7 +344,7 @@ describe.skipIf(gate === "skip")("the guest's done report on stock OpenCode 2.4.
         // One server served every turn, from before the plugin existed to after it was read back.
         expect(await stock.pid()).toBe(pid)
       } finally {
-        await started.close()
+        await started?.close()
         rmSync(root, { recursive: true, force: true })
       }
     },
