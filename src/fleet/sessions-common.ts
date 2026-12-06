@@ -114,9 +114,10 @@ export const asleep = (status: MachineStatus | undefined) => status === "hiberna
 
 /**
  * After a wake: the shared listing, polled every second for at most `TIMEOUTS.submitStarting`, until it shows the machine
- * running (L-5). A machine still not running then answers `MACHINE_STARTING`, and nothing else was done.
+ * running (L-5). A machine still not running then answers `MACHINE_STARTING`, and nothing else was done. It reads only
+ * the boxd port, so the registry's copy can wait for its own machine with it too.
  */
-export async function untilRunning(services: Services, target: ChangeTarget, op: OpContext): Promise<void> {
+export async function untilRunning(services: Pick<Services, "boxd">, target: ChangeTarget, op: OpContext): Promise<void> {
   const deadline = Date.now() + TIMEOUTS.submitStarting
   for (let fresh = true; ; fresh = false) {
     const listing = await services.boxd.list({ maxAgeMs: fresh ? 0 : 1_000 }, op)

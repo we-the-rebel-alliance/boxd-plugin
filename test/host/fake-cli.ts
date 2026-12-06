@@ -72,6 +72,8 @@ export interface FakeState {
   disabledRegions?: FakeRegion[]
   /** The listing carries machine ids (upstream ask U14). */
   listIds?: boolean
+  /** The listing carries `isolated`, as boxd will once it is there (upstream ask U14). */
+  listIsolation?: boolean
   /** `machine new --json` answers with this name instead of the one asked for: a create the plugin must not brand. */
   createAnswersName?: string
   /** `--help` answers as the in-VM CLI. */

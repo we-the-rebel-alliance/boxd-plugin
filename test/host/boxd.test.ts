@@ -582,6 +582,36 @@ describe("the plugin on OpenCode 2.4.1", () => {
     }
   })
 
+  test("include machines without view or limit keeps the schema's default limit, not the report's 10", async () => {
+    const host = await startHost()
+    try {
+      // More orphans than either cut: 26 leaves 25 under the schema's default and 10 under the report's, so the
+      // assertion tells the two apart. Seeded before any call, so the first listing the fleet read takes sees them all.
+      for (let index = 0; index < 26; index++) {
+        const id = `left-${String(index).padStart(2, "0")}`
+        host.boxd.seed(`oc-${id}`, { region: "fra", status: "running", labels: { owner: "boxd", role: "session", work: id } })
+      }
+      const sessionID = await session(host, "build")
+      // The issue's own call through the registered host: no view and no limit, so `fleetRead` decides the bound.
+      const answer = await until("status answers every orphan the default limit allows", async () => {
+        const status = await attempt(host, sessionID, "build", "boxd_status", "reject", { include: ["machines"] })
+        if (!status.ok) return false
+        const machines = (status.output as { machines?: { counts?: Record<string, number> } }).machines
+        return machines?.counts?.orphan === 26 ? status : false
+      })
+      expect(answer.output).toMatchObject({
+        state: "ok",
+        machines: { more: 1 },
+      })
+      const machines = (answer.output as { machines: { orphans: ReadonlyArray<{ machine: string }> } }).machines
+      // 25 orphans and one left out: the schema's DEFAULT_LIMIT, where `/boxd`'s cut of 10 would answer 16 more.
+      expect(machines.orphans).toHaveLength(DEFAULT_LIMIT)
+      expect(machines.orphans[0]!.machine).toBe("oc-left-00")
+    } finally {
+      await host.close()
+    }
+  })
+
   test("boxd_status groups the open works by product", async () => {
     const host = await startHost()
     try {
@@ -973,6 +1003,54 @@ describe("the plugin on OpenCode 2.4.1", () => {
     }
   })
 
+  test("boxd_ensure select orphans adopts one batch with limit and then the rest with workIds", async () => {
+    const host = await startHost()
+    try {
+      const sessionID = await session(host, "build")
+      const seed = await attempt(host, sessionID, "build", "boxd_ensure", "reject", { workId: "seed" })
+      expect(seed.ok).toBe(true)
+      const seedMachine = host.boxd.machines().find((machine) => machine.name === "oc-seed")
+      if (!seedMachine) throw new Error("the seed work's machine is missing")
+      const helper = join(host.boxd.fake.disk(seedMachine), "home/boxd/.boxd-plugin")
+      const orphan = (workId: string) => {
+        const machine = host.boxd.seed(`oc-${workId}`, { region: "fra", status: "running", labels: { owner: "boxd", role: "session", work: workId } })
+        cpSync(helper, join(host.boxd.fake.disk(machine), "home/boxd/.boxd-plugin"), { recursive: true })
+        const directory = join(host.boxd.fake.disk(machine), "home/boxd/work", workId)
+        mkdirSync(directory, { recursive: true })
+        Bun.spawnSync(["git", "-C", directory, "init", "--quiet"])
+        writeFileSync(join(directory, "README.md"), `# ${workId}\n`)
+        Bun.spawnSync(["git", "-C", directory, "add", "."])
+        Bun.spawnSync(["git", "-C", directory, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "init"])
+        host.guest.sessions.set(`ses_${workId}`, { id: `ses_${workId}`, busy: false, directory: `/home/boxd/work/${workId}`, messages: [], inbox: [], updated: Date.now() })
+        return machine
+      }
+      orphan("alpha")
+      orphan("bravo")
+      const adopted = (output: unknown) => (output as { results: Array<{ state: string; workId?: string }> }).results.filter((item) => item.state === "adopted").map((item) => item.workId)
+
+      // One bounded batch: the call takes the first orphan in name order and leaves the other for a later call.
+      const first = await attempt(host, sessionID, "build", "boxd_ensure", "reject", { select: "orphans", limit: 1 })
+      expect(first.ok).toBe(true)
+      expect(adopted(first.output)).toEqual(["alpha"])
+      expect(host.boxd.machines().find((machine) => machine.name === "oc-bravo")?.labels.ledger).toBeUndefined()
+
+      // The rest named by work id: only that orphan is read and adopted.
+      host.boxd.fake.update((state) => { state.log = [] })
+      const started = Date.now()
+      const second = await attempt(host, sessionID, "build", "boxd_ensure", "reject", { select: "orphans", workIds: ["bravo"] })
+      expect(second.ok).toBe(true)
+      expect(adopted(second.output)).toEqual(["bravo"])
+      expect((second.output as { results: unknown[] }).results).toHaveLength(1)
+      expect(host.boxd.fake.spawns().filter((spawn) => spawn.startedAt >= started && spawn.action).map((spawn) => spawn.action)).toEqual(["describe"])
+      const labels = new Map(host.boxd.machines().map((machine) => [machine.name, machine.labels]))
+      // Both machines are this ledger's works now, under the same ledger.
+      expect(labels.get("oc-alpha")?.ledger).toMatch(/^[0-9a-f]{10}$/)
+      expect(labels.get("oc-bravo")?.ledger).toBe(labels.get("oc-alpha")?.ledger)
+    } finally {
+      await host.close()
+    }
+  })
+
   test("boxd_ensure select orphans takes over a machine the old build started, with its busy session", async () => {
     const host = await startHost()
     try {
@@ -1233,6 +1311,26 @@ describe("the plugin on OpenCode 2.4.1", () => {
       expect(report).toContain("adopted-idle-unpushed adopted")
       expect(report).not.toContain("adopted-busy adopted")
       expect(report).not.toContain("adopted-kept adopted")
+    } finally {
+      await host.close()
+    }
+  })
+
+  test("boxd_status answers each work's ledger-counted hours on cost.works", async () => {
+    const host = await startHost()
+    try {
+      const sessionID = await session(host, "build")
+      const ready = await attempt(host, sessionID, "build", "boxd_ensure", "reject", { workId: "metered" })
+      expect(ready.ok, String(ready.error)).toBe(true)
+      // The register checks the answer against the handler's own output schema: a row without its hours fails there.
+      type HoursRow = { workId: string; hours: { seconds: Record<string, number>; estimate: Record<string, unknown> } }
+      const row = await until("status answers the work's hours on cost.works", async () => {
+        const status = await attempt(host, sessionID, "build", "boxd_status", "reject", { include: ["cost"] })
+        if (!status.ok) return false
+        return (status.output as { cost?: { works?: HoursRow[] } }).cost?.works?.find((work) => work.workId === "metered")
+      })
+      expect(row.hours.seconds).toMatchObject({ existed: expect.any(Number), running: expect.any(Number), asleep: expect.any(Number) })
+      expect(row.hours.estimate).toMatchObject({ amount: expect.any(Number), currency: expect.any(String), ratesSource: expect.stringMatching(/^(usage|public)$/) })
     } finally {
       await host.close()
     }

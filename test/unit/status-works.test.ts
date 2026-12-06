@@ -297,44 +297,25 @@ describe("status's machines include", () => {
     expect(statusInput({ by: "product" })).toMatchObject({ by: "product", include: [] })
   })
 
-  test("machines beside cost carries the cost and hours on every work, and passes the answer schema", async () => {
+  test("machines beside cost carries the cost and hours on every work, and passes the register's own check", async () => {
     const w = await seeded()
     world = w
-    // A finished, unsaved work reaches attention, so both work shapes carry the cost the fleet read attaches.
+    // A finished, unsaved work reaches attention, so both work shapes carry what include: ["cost"] attaches.
     await w.record("a-lane", (record) => ({ ...record, run: { outcome: "completed", at: w.clock.now.toISOString() } }))
-    // The branch of the declared answer schema that describes this answer: the one carrying `machines`, whose work
-    // shape the contract checks with additionalProperties: false.
-    const output = statusHandler(handler(w)).output as { anyOf: ReadonlyArray<{ properties?: Record<string, { properties?: Record<string, unknown> }> }> }
-    const branch = output.anyOf.find((entry) => entry.properties?.machines !== undefined)
-    expect(branch).toBeDefined()
-    type ItemShape = { items?: { properties?: Record<string, unknown>; additionalProperties?: boolean } } | undefined
-    // One shape per list the answer can carry: the works of view "all", and the attention items of the default view.
-    const shapes: Record<string, string[]> = {}
-    for (const key of ["works", "attention"]) {
-      const shape = branch?.properties?.[key] as ItemShape
-      expect(shape?.items?.additionalProperties).toBe(false)
-      shapes[key] = Object.keys(shape?.items?.properties ?? {})
-    }
+    const output = statusHandler(handler(w)).output
     for (const input of [
       { include: ["cost", "machines"], view: "all" },
       { include: ["cost", "machines"], limit: 1 },
     ] as const) {
       const answer = (await statusHandler(handler(w)).run(input, call)) as Record<string, unknown>
-      // Every key the answer carries at its top level is one the schema branch declares, so the contract's own check
-      // of the answer passes.
-      expect(Object.keys(answer).filter((key) => !Object.keys(branch?.properties ?? {}).includes(key))).toEqual([])
-      const key = answer.works !== undefined ? "works" : "attention"
-      const allowed = shapes[key] ?? []
-      const items = answer[key] as ReadonlyArray<Record<string, unknown>>
+      // The check that refused this call before the fix: the work shape did not declare cost and hours. It is the
+      // register's own `checkOutput` over the whole answer, not a walk of the property names here.
+      const problems = registered(output, answer)
+      expect(problems, problems.join("; ")).toEqual([])
+      const items = (answer.works ?? answer.attention) as ReadonlyArray<Record<string, unknown>>
       expect(items.length).toBeGreaterThan(0)
-      for (const item of items) {
-        // The work shape the contract checks with additionalProperties: false must allow what the fleet read attaches.
-        expect(item.cost).toEqual({ machine: null, model: null })
-        expect(item.hours).toMatchObject({ seconds: expect.any(Object), estimate: expect.any(Object) })
-        expect(Object.keys(item).filter((key) => !allowed.includes(key))).toEqual([])
-      }
-      expect(answer).toMatchObject({ state: "ok", machines: { inUse: 5 } })
-      expect(answer.cost).toBeDefined()
+      for (const item of items) expect(item).toMatchObject({ cost: { machine: null, model: null }, hours: { seconds: expect.any(Object) } })
+      expect(answer).toMatchObject({ state: "ok", machines: { inUse: 5 }, cost: { currency: expect.any(String) } })
     }
   })
 

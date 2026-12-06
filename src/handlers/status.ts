@@ -198,8 +198,9 @@ const COST: JsonSchema = {
           machine: { anyOf: [{ type: "number" }, { type: "null" }] },
           model: { anyOf: [{ type: "number" }, { type: "null" }] },
           perHour: { type: "number" },
+          hours: WORK_HOURS,
         },
-        required: ["workId", "machine", "model", "perHour"],
+        required: ["workId", "machine", "model", "perHour", "hours"],
         additionalProperties: false,
       },
     },
@@ -485,6 +486,8 @@ export function statusHandler(deps: StatusDeps): MethodHandler {
           }
           // The works answer and the cost block come along when the call asked for them, so one call answers every
           // figure it named. Without them the answer is the machine classes, the orphans and the limit figures alone.
+          // A day asks for the reconciliation, which the answer must carry: the cost-only branch below checks the same.
+          if (wantsCost && input.day !== undefined && !fleet.value.cost.reconcile) throw new Error("the status read did not answer the reconciliation it was asked for")
           return {
             state: "ok",
             asOf: fleet.value.asOf,

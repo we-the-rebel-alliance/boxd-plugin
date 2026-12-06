@@ -1043,6 +1043,95 @@ describe("slot works on one shared machine", () => {
     }
   }, 90_000)
 
+  test("a harvest starts a sleeping slot work's own server before its export, and its record is awake again", async () => {
+    const { machine, other } = await sharedPair()
+    try {
+      await sharedWork(machine, "a", "idle")
+      await sharedWork(machine, "b", "idle")
+      guest.complete(sid("a"))
+      other.complete(sid("b"))
+      const slots = (slot: string) => join(counter.fake.disk(machine), "home/boxd/.boxd-plugin/slots", slot)
+      // A pid no process holds: stop removes the file without signalling anything.
+      for (const slot of ["a", "b"]) writeFileSync(join(slots(slot), "server.pid"), "999999\n")
+      expect(await runs.boxd_sleep({ workId: "a" }, call())).toMatchObject({ state: "asleep" })
+      // a sleeps alone: its server stopped, b's stayed up, and the shared machine runs for b.
+      expect(machineState(machine).status).toBe("running")
+      expect(existsSync(join(slots("a"), "server.pid"))).toBe(false)
+      expect(existsSync(join(slots("b"), "server.pid"))).toBe(true)
+
+      const setups: Array<string | undefined> = []
+      const setup = services.guest.setup
+      services.guest.setup = async (target, input, context) => {
+        setups.push(input.slot)
+        return setup(target, input, context)
+      }
+      try {
+        expect(await runs.boxd_harvest({ workId: "a" }, call())).toMatchObject({ state: "saved", sessions: [{ id: sid("a") }] })
+      } finally {
+        services.guest.setup = setup
+      }
+      // Only a's slot was set up, and a's record no longer says asleep, so phaseOf sees a running work.
+      expect(setups).toEqual(["a"])
+      expect((await record("a"))!.slept).toBeUndefined()
+      expect((await record("b"))!.slept).toBeUndefined()
+      // b's own server file was never rewritten: the harvest started a alone.
+      expect(readFileSync(join(slots("b"), "server.pid"), "utf8")).toBe("999999\n")
+      const fleet = await fleetStatus(services, statusInput({ view: "all", limit: 10 }), { tag: { callId: "slot-harvest-status", source: "boxd_status" }, guestReads: true })
+      expect(fleet.works?.map((work) => [work.workId, work.phase])).toEqual([
+        ["a", "idle"],
+        ["b", "idle"],
+      ])
+      // The harvested slot drops, and b keeps its slot on the shared machine.
+      expect(await runs.boxd_drop({ workId: "a" }, call())).toMatchObject({ state: "dropped" })
+      expect(machineState(machine).status).toBe("running")
+      expect(existsSync(slots("a"))).toBe(false)
+      expect(existsSync(join(slots("b"), "server.pid"))).toBe(true)
+    } finally {
+      await other.close()
+    }
+  }, 90_000)
+
+  test("a harvest selected after its shared machine hibernated starts only the named slot's server, and the other work stays asleep", async () => {
+    const { machine, other } = await sharedPair()
+    try {
+      await sharedWork(machine, "a", "idle")
+      await sharedWork(machine, "b", "idle")
+      guest.complete(sid("a"))
+      other.complete(sid("b"))
+      const slots = (slot: string) => join(counter.fake.disk(machine), "home/boxd/.boxd-plugin/slots", slot)
+      for (const slot of ["a", "b"]) writeFileSync(join(slots(slot), "server.pid"), "999999\n")
+      expect(await runs.boxd_sleep({ workId: "a" }, call())).toMatchObject({ state: "asleep" })
+      expect(await runs.boxd_sleep({ workId: "b" }, call())).toMatchObject({ state: "asleep" })
+      expect(machineState(machine).status).toBe("hibernated")
+
+      const setups: Array<string | undefined> = []
+      const setup = services.guest.setup
+      services.guest.setup = async (target, input, context) => {
+        setups.push(input.slot)
+        return setup(target, input, context)
+      }
+      let answer: unknown
+      try {
+        answer = await runs.boxd_harvest({ select: "unsaved-finished" }, call({ matched: ["a"] }))
+      } finally {
+        services.guest.setup = setup
+      }
+      expect(answer).toMatchObject({ state: "done", select: "unsaved-finished", results: [{ state: "saved", workId: "a", sessions: [{ id: sid("a") }] }] })
+      expect(setups).toEqual(["a"])
+      expect(machineState(machine).status).toBe("running")
+      expect((await record("a"))!.slept).toBeUndefined()
+      expect((await record("b"))!.slept?.by).toBe("boxd_sleep")
+      // b's server was never started: the machine was woken for a's harvest alone, and b stays asleep.
+      expect(existsSync(join(slots("b"), "server.pid"))).toBe(false)
+      expect(await runs.boxd_drop({ workId: "a" }, call())).toMatchObject({ state: "dropped" })
+      expect((await record("b"))!.state).toBe("open")
+      expect(machineState(machine).status).toBe("running")
+      expect(existsSync(treeOf(machine, "b"))).toBe(true)
+    } finally {
+      await other.close()
+    }
+  }, 90_000)
+
   test("boxd_read reads the slot's own server log, not the machine's", async () => {
     const { machine, other } = await sharedPair()
     try {

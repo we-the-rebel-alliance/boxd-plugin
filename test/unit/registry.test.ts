@@ -5,12 +5,14 @@ import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test"
 import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { acquireLock } from "../../src/ledger/lock.js"
+import { LEDGER_PATHS } from "../../src/ledger/types.js"
 import { createRegistry } from "../../src/registry/index.js"
 import { fleetStatus, statusInput } from "../../src/fleet/status.js"
 import { classifyMachines, machineSummary } from "../../src/fleet/orphans.js"
 import { machineCounts } from "../../src/cost/machines.js"
 import type { WorkRecord } from "../../src/ledger/types.js"
-import type { MachineRow } from "../../src/ports.js"
+import type { Listing, MachineRow } from "../../src/ports.js"
 import { startWorld, type World } from "../support/fleet-world.js"
 
 setDefaultTimeout(60_000)
@@ -260,6 +262,151 @@ describe("the registry machine", () => {
     await w.watcher.tick()
     expect(w.watcher.registry.status()!.warning).toBeUndefined()
   })
+
+  test("an unchanged sync leaves a hibernated registry hibernated, and wakes nothing", async () => {
+    world = await startWorld()
+    const w = world
+    await w.work("first")
+    await w.watcher.tick()
+    const machine = registryOf(w)!
+    w.counter.fake.update((state) => {
+      state.machines.find((entry) => entry.id === machine.id)!.status = "hibernated"
+    })
+    w.counter.reset()
+    await w.watcher.tick()
+    expect(w.counter.fake.read().machines.find((entry) => entry.id === machine.id)!.status).toBe("hibernated")
+    expect(w.counter.spawns().filter((spawn) => spawn.verb === "machine wake")).toEqual([])
+    expect(cpCalls(w)).toEqual([])
+    // The idle sweep still says its last complete copy stands, with no warning.
+    expect(w.watcher.registry.status()!.warning).toBeUndefined()
+  })
+
+  test("a changed work wakes a hibernated registry, waits until it runs, then copies the file byte for byte", async () => {
+    world = await startWorld()
+    const w = world
+    await w.work("first")
+    await w.watcher.tick()
+    const ledgerId = await w.ledger.id(w.context("id"))
+    const machine = registryOf(w)!
+    w.counter.fake.update((state) => {
+      state.machines.find((entry) => entry.id === machine.id)!.status = "hibernated"
+    })
+    await w.record("first", (record) => ({ ...record, title: "changed while asleep" }))
+    w.counter.reset()
+    await w.watcher.tick()
+    expect(w.counter.fake.read().machines.find((entry) => entry.id === machine.id)!.status).toBe("running")
+    const spawns = w.counter.spawns()
+    const wake = spawns.find((spawn) => spawn.verb === "machine wake")
+    expect(wake).toBeDefined()
+    const firstCopy = spawns.find((spawn) => spawn.verb === "machine cp")
+    expect(firstCopy).toBeDefined()
+    // Between the wake and the copy, a fresh listing shows the machine running: the wait, not just the wake.
+    expect(spawns.some((spawn) => spawn.verb === "machine list" && spawn.startedAt >= wake!.endedAt && spawn.endedAt <= firstCopy!.startedAt)).toBe(true)
+    expect(readFileSync(remote(w, machine, ledgerId, "v1/works/first/work.json"), "utf8")).toBe(local(w, "v1/works/first/work.json"))
+    expect(w.watcher.registry.status()!.warning).toBeUndefined()
+  })
+})
+
+describe("two processes sharing one ledger", () => {
+  test("a sync skips its tick when another live holder holds registry.lock, without copying or reporting", async () => {
+    world = await startWorld()
+    const w = world
+    await w.work("first")
+    const held = await acquireLock(join(w.root, LEDGER_PATHS.registryLock), { purpose: "registry", waitMs: 0 })
+    expect(held).not.toBeNull()
+    w.counter.reset()
+    const registry = createRegistry(w.services)
+    await registry.sync(w.context("registry", "watcher"))
+    expect(w.counter.spawns().filter((spawn) => spawn.verb === "machine cp")).toEqual([])
+    expect(registryOf(w)).toBeUndefined()
+    expect(w.reports.filter((report) => report.area === "registry")).toEqual([])
+    expect(registry.status()).toBeUndefined()
+    // Once the other process lets go, the same instance copies the ledger.
+    await held!.release()
+    await registry.sync(w.context("registry", "watcher"))
+    expect(registryOf(w)).toBeDefined()
+    expect(registry.status()?.works).toEqual(["first"])
+  })
+
+  test("a second instance reads the state the first wrote and copies no unchanged file again", async () => {
+    world = await startWorld()
+    const w = world
+    // Both processes start before either copies, as two OpenCode services sharing this ledger do.
+    const second = createRegistry(w.services)
+    await second.sync(w.context("registry", "watcher"))
+    expect(existsSync(join(w.root, "registry.json"))).toBe(false)
+    await w.work("first")
+    const first = createRegistry(w.services)
+    await first.sync(w.context("registry", "watcher"))
+    const machine = registryOf(w)!
+    expect(first.status()?.works).toEqual(["first"])
+    // The second process reads `registry.json` again under the lock: it must not copy the files the first one copied.
+    w.counter.reset()
+    await second.sync(w.context("registry", "watcher"))
+    expect(cpCalls(w).filter((call) => !call.includes("registry.json"))).toEqual([])
+    expect(w.counter.fake.read().machines.filter((entry) => entry.labels.role === "registry")).toHaveLength(1)
+    expect(second.status()?.machine).toBe(`oc-reg-${await w.ledger.id(w.context("id"))}`)
+    expect(second.status()?.works).toEqual(["first"])
+    // The state on disk is the second process's too: it saw the first one's copy complete.
+    const state = JSON.parse(readFileSync(join(w.root, "registry.json"), "utf8")) as { machine: { id: string } }
+    expect(state.machine.id).toBe(machine.id)
+  })
+
+  test("a sync after another process's copy copies only what changed since that copy", async () => {
+    world = await startWorld()
+    const w = world
+    await w.work("first")
+    const first = createRegistry(w.services)
+    await first.sync(w.context("registry", "watcher"))
+    const machine = registryOf(w)!
+    const ledgerId = await w.ledger.id(w.context("id"))
+    // The second process reads `registry.json` once, then the first process copies a change the second one has not seen.
+    const second = createRegistry(w.services)
+    await second.sync(w.context("registry", "watcher"))
+    await w.record("first", (record) => ({ ...record, title: "from the first process" }))
+    await first.sync(w.context("registry", "watcher"))
+    const copied = readFileSync(remote(w, machine, ledgerId, "v1/works/first/work.json"), "utf8")
+    expect(copied).toBe(local(w, "v1/works/first/work.json"))
+    // The second process reads that file again under the lock: the first one's copy is not moved a second time.
+    w.counter.reset()
+    await second.sync(w.context("registry", "watcher"))
+    expect(cpCalls(w).filter((call) => !call.includes("registry.json"))).toEqual([])
+    expect(readFileSync(remote(w, machine, ledgerId, "v1/works/first/work.json"), "utf8")).toBe(copied)
+    // A change it has not seen is the one thing it moves.
+    await w.record("first", (record) => ({ ...record, title: "from the second process" }))
+    w.counter.reset()
+    await second.sync(w.context("registry", "watcher"))
+    expect(cpCalls(w).filter((call) => call.includes("v1/works/first/work.json"))).toHaveLength(1)
+    expect(readFileSync(remote(w, machine, ledgerId, "v1/works/first/work.json"), "utf8")).toBe(local(w, "v1/works/first/work.json"))
+  })
+
+  test("adopts the registry another process made between its listing and its create", async () => {
+    world = await startWorld()
+    const w = world
+    await w.work("first")
+    const ledgerId = await w.ledger.id(w.context("id"))
+    // Another process sharing this ledger makes the registry after this one's listing, so its create is refused.
+    w.counter.fake.fault("machine new", { stderr: `error: a machine named "oc-reg-${ledgerId}" already exists in fra` })
+    let other: ReturnType<typeof w.counter.fake.machine> | undefined
+    const services = {
+      ...w.services,
+      boxd: {
+        ...w.services.boxd,
+        async list(...args: Parameters<typeof w.services.boxd.list>): Promise<Listing> {
+          const listing = await w.services.boxd.list(...args)
+          // The other process's registry appears only after this process read the listing.
+          other ??= w.counter.fake.machine({ name: `oc-reg-${ledgerId}`, region: "fra", labels: { owner: "boxd", role: "registry", ledger: ledgerId } })
+          return listing
+        },
+      },
+    }
+    const registry = createRegistry(services)
+    await registry.sync(w.context("registry", "watcher"))
+    expect(w.reports.filter((report) => report.area === "registry")).toEqual([])
+    expect(other).toBeDefined()
+    expect(registry.status()?.machine as string).toBe(other!.name)
+    expect(readFileSync(remote(w, other!, ledgerId, "v1/works/first/work.json"), "utf8")).toBe(local(w, "v1/works/first/work.json"))
+  })
 })
 
 describe("the registry machine's class", () => {
@@ -340,4 +487,5 @@ describe("the registry machine's class", () => {
     expect(readFileSync(join(remoteSet, "src", "new.ts"), "utf8")).toBe("export const value = 1\n")
     expect(existsSync(join(remoteSet, "untracked"))).toBe(false)
   })
+
 })

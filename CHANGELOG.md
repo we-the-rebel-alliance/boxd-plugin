@@ -19,6 +19,10 @@
 - `boxd_status` with `by` answers today's estimated machine cost for each label group in `todayCost`, in the cost
   block's currency to two decimals, beside today's running machine-hours; a work closed today still adds its cost, so
   the groups' figures add up to the ledger's own `hours.today` estimate.
+- `boxd_status` with `include: ["cost"]` shows each work's ledger-counted machine-seconds on its `cost.works` row, as
+  `hours: { seconds: { existed, running, asleep }, estimate: { amount, currency, ratesSource } }` beside the money
+  figures, as `docs/capabilities.md` describes. The figures come from the ledger alone, so they show without an owner's
+  sign-in (boxd-plugin#252).
 - **The works of a build before the rebuild are taken over in place.** `boxd_ensure({ select: "orphans" })` adopts a
   machine the old build started with its running OpenCode server and its root session, so the same conversation
   continues, and fences the old build off with a stub that answers `WORK_MOVED`. The guest helper gains the `legacy`
@@ -47,10 +51,37 @@
   otherwise places the registry in the first enabled region the option `regions` allows. A create boxd refuses as
   `REGION_DISABLED` is retried in the next enabled region in the same sweep, so one closed refused claim or one
   disabled region no longer wedges the copy on every sweep (boxd-plugin#248).
+- A ledger shared by two OpenCode processes (as in `docs/guides/switchover.md`) copies to its registry one process at a
+  time: `registry.sync` takes `registry.lock` and skips its tick when a live process holds it, reads `registry.json`
+  again under that lock so it continues from the other process's copy, and writes it back before it lets the lock go.
+  `boxd_ensure({ select: "registry" })` holds the same lock around its restore, so a sweep's copy never uploads a work
+  list made of the works a restore has written so far (boxd-plugin#247).
+- A hibernated registry machine is woken before a copy, and the copy waits until boxd lists it `running`: the watcher's
+  sweep wakes `oc-reg-<ledgerId>` only when the ledger changed, so an idle registry stays hibernated, and
+  `boxd_ensure({ select: "registry" })` wakes it and waits before it copies the ledger back (boxd-plugin#246).
+
 - A `boxd_resume` that brings a slot work's guest to this laptop's OpenCode sends the work's slot, so the upgrade
   restarts that slot's own server instead of the machine's slotless one. An early `boxd_ensure` answer that comes
   before the work has a machine (a golden image still building, or a step the call has no time for) names a slot
   work's shared machine `oc-shared-<name>` instead of `oc-<workId>`, which no create makes for it.
+
+- `boxd_ensure({ select: "orphans" })` takes `workIds` and `limit`: `workIds` adopts only the named orphans, and
+  `limit` adopts at most that many eligible actionable orphans in machine name then region order, so a fleet of
+  hundreds is cleared in bounded batches instead of one long call. A named work id with no adoptable orphan answers one
+  `skipped` result with its reason, and no machine the call did not name comes back. A `dryRun` applies the same
+  listing-level skips as the call, so a `next` of none means the orphan can be adopted. Without either field the call
+  behaves as before.
+
+- A work that changes phase or closes after local midnight before the watcher's next tick keeps the day it left, so its
+  `cost:<YYYY-MM-DD>` event, its OTLP `cost.line` and its `cost.reconcile` estimate are no longer lost (boxd-plugin#251).
+  A closed work now reports those days up to its close as well as its `cost:life`, as `docs/automations.md` says.
+
+- `boxd_harvest` starts a sleeping slot work's own OpenCode server before it exports, as `boxd_drop` and `boxd_submit`
+  already do, and its record stops saying asleep. A slot work slept alone leaves its shared machine running for the other
+  slots, or a machine woken for it comes back with no slot server, so harvesting it answered `GUEST_SERVER_DOWN` and
+  `boxd_drop` then refused `NOT_SAVED`; `select: "unsaved-finished"` includes asleep works, so the factory could not reap
+  a sleeping lane on a shared machine (boxd-plugin#238).
+
 - `boxd_status({ include: ["machines"] })` answers the organisation's machine classes and its limit figures to an
   agent, a Code Mode program or a script, not only to a person running `/boxd`: `machines.counts` has each class,
   `machines.orphans` lists the machines no work owns with their region, state, why, whether a rule may act on them and
@@ -59,12 +90,6 @@
   each work gains from `include: ["cost"]`, and `include: ["cost"]` carries the cost block. The orphan list takes the
   schema's default limit of 25, not the report's 10. A machine listing that fails is refused with the listing's own code
   and reason rather than answered as a fleet with no orphan, and `by` beside the include is refused.
-- `boxd_ensure({ select: "orphans" })` takes `workIds` and `limit`: `workIds` adopts only the named orphans, and
-  `limit` adopts at most that many eligible actionable orphans in machine name then region order, so a fleet of
-  hundreds is cleared in bounded batches instead of one long call. A named work id with no adoptable orphan answers one
-  `skipped` result with its reason, and no machine the call did not name comes back. A `dryRun` applies the same
-  listing-level skips as the call, so a `next` of none means the orphan can be adopted. Without either field the call
-  behaves as before.
 
 ## 0.1.2 (2026-12-01)
 
