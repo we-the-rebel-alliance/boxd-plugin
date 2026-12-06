@@ -19,7 +19,7 @@ program that runs with no model, so nothing about it costs tokens.
 The program receives `input = { state, now, runs, args }`. `state` is the JSON the previous run returned, `null` on the
 first run; `now` is the epoch millisecond time; `runs` counts the runs before this one; and `args` is the `args` the
 action was created with. A tool is called statically, as `tools.<namespace>.<tool>(...)`, and every tool the program
-names is authorized once, at creation, to run unattended. The program returns nothing, to stay quiet, or an object:
+names is authorised once, at creation, to run unattended. The program returns nothing, to stay quiet, or an object:
 
 - `state` is kept and handed back on the next run.
 - `done: true` stops the automation.
