@@ -582,6 +582,36 @@ describe("the plugin on OpenCode 2.4.1", () => {
     }
   })
 
+  test("include machines without view or limit keeps the schema's default limit, not the report's 10", async () => {
+    const host = await startHost()
+    try {
+      // More orphans than either cut: 26 leaves 25 under the schema's default and 10 under the report's, so the
+      // assertion tells the two apart. Seeded before any call, so the first listing the fleet read takes sees them all.
+      for (let index = 0; index < 26; index++) {
+        const id = `left-${String(index).padStart(2, "0")}`
+        host.boxd.seed(`oc-${id}`, { region: "fra", status: "running", labels: { owner: "boxd", role: "session", work: id } })
+      }
+      const sessionID = await session(host, "build")
+      // The issue's own call through the registered host: no view and no limit, so `fleetRead` decides the bound.
+      const answer = await until("status answers every orphan the default limit allows", async () => {
+        const status = await attempt(host, sessionID, "build", "boxd_status", "reject", { include: ["machines"] })
+        if (!status.ok) return false
+        const machines = (status.output as { machines?: { counts?: Record<string, number> } }).machines
+        return machines?.counts?.orphan === 26 ? status : false
+      })
+      expect(answer.output).toMatchObject({
+        state: "ok",
+        machines: { more: 1 },
+      })
+      const machines = (answer.output as { machines: { orphans: ReadonlyArray<{ machine: string }> } }).machines
+      // 25 orphans and one left out: the schema's DEFAULT_LIMIT, where `/boxd`'s cut of 10 would answer 16 more.
+      expect(machines.orphans).toHaveLength(DEFAULT_LIMIT)
+      expect(machines.orphans[0]!.machine).toBe("oc-left-00")
+    } finally {
+      await host.close()
+    }
+  })
+
   test("boxd_status groups the open works by product", async () => {
     const host = await startHost()
     try {
