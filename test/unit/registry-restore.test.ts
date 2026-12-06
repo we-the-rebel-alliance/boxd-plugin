@@ -3,7 +3,10 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { acquireLock } from "../../src/ledger/lock.js"
+import { LEDGER_PATHS } from "../../src/ledger/types.js"
 import { machineRuns } from "../../src/fleet/machines.js"
+import { createRegistry } from "../../src/registry/index.js"
 import type { Listing, OpContext } from "../../src/ports.js"
 import type { ListResult, OrphanResult } from "../../src/results.js"
 import { startWorld, type World } from "../support/fleet-world.js"
@@ -224,5 +227,97 @@ describe("boxd_ensure select registry", () => {
       await w.dispose()
       world = undefined
     }
+  })
+})
+
+describe("a restore and a sync that start at once", () => {
+  test("a sync started mid-restore copies nothing, and the next one copies every restored work", async () => {
+    world = await startWorld()
+    const w = world
+    await w.work("first")
+    await w.work("second")
+    const { ledgerId } = await copied(w, ["first", "second"])
+    rmSync(w.root, { recursive: true, force: true })
+    const registry = createRegistry(w.services)
+    // Hold the restore after its first record: a sweep's tick can run in that window, with the second record unwritten.
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    let imports = 0
+    const slow = {
+      ...w.services,
+      ledger: {
+        ...w.services.ledger,
+        async importRecord(...args: Parameters<typeof w.services.ledger.importRecord>) {
+          const record = await w.services.ledger.importRecord(...args)
+          imports += 1
+          if (imports === 1) await gate
+          return record
+        },
+      },
+    }
+    const restore = machineRuns(slow, { intervalMs: 50 }).boxd_ensure({ select: "registry" }, call())
+    while (imports === 0) await Bun.sleep(10)
+    w.counter.reset()
+    await registry.sync(w.context("registry", "watcher"))
+    // The restore holds registry.lock: no file, and no manifest, moved while its works were half written.
+    expect(w.counter.spawns().filter((spawn) => spawn.verb === "machine cp")).toEqual([])
+    expect(w.reports.filter((report) => report.area === "registry")).toEqual([])
+    release()
+    const result = (await restore) as ListResult<OrphanResult>
+    expect(restoredIds(result)).toEqual(["first", "second"])
+    // The restore is over: the next tick copies the whole ledger, every work in one manifest.
+    w.counter.reset()
+    await registry.sync(w.context("registry", "watcher"))
+    const machine = registryOf(w)
+    const manifest = JSON.parse(readFileSync(remote(w, machine, ledgerId, "registry.json"), "utf8")) as { works: string[] }
+    expect([...manifest.works].sort()).toEqual(["first", "second"])
+  })
+
+  test("a restore waits out a sweep that holds registry.lock, then writes the whole copy", async () => {
+    world = await startWorld()
+    const w = world
+    await w.work("first")
+    await copied(w, ["first"])
+    rmSync(w.root, { recursive: true, force: true })
+    mkdirSync(w.root, { recursive: true })
+    const held = await acquireLock(join(w.root, LEDGER_PATHS.registryLock), { purpose: "registry", waitMs: 0 })
+    expect(held).not.toBeNull()
+    const restore = runsOf(w).boxd_ensure({ select: "registry" }, call())
+    // A live holder keeps the restore out; it waits, and lands when the holder lets go.
+    let settled = false
+    void restore.then(
+      () => (settled = true),
+      () => (settled = true),
+    )
+    await Bun.sleep(150)
+    expect(settled).toBe(false)
+    notWritten(w)
+    await held!.release()
+    const result = (await restore) as ListResult<OrphanResult>
+    expect(result.state).toBe("done")
+    expect(restoredIds(result)).toEqual(["first"])
+    expect(existsSync(join(w.root, "v1", "works", "first", "work.json"))).toBe(true)
+  })
+
+  test("a sync holds registry.lock across its copy, so a restore never reads a half-written ledger", async () => {
+    world = await startWorld()
+    const w = world
+    await w.work("first")
+    // The sync's lock is held while it copies: the restore cannot start on a state that is part written.
+    const readings: boolean[] = []
+    const services = {
+      ...w.services,
+      boxd: {
+        ...w.services.boxd,
+        async copyTo(...args: Parameters<typeof w.services.boxd.copyTo>) {
+          readings.push(existsSync(join(w.root, LEDGER_PATHS.registryLock, "owner.json")))
+          return w.services.boxd.copyTo(...args)
+        },
+      },
+    }
+    await createRegistry(services).sync(w.context("registry", "watcher"))
+    expect(readings.length).toBeGreaterThan(0)
+    expect(readings.every((locked) => locked)).toBe(true)
+    expect(existsSync(join(w.root, LEDGER_PATHS.registryLock))).toBe(false)
   })
 })
