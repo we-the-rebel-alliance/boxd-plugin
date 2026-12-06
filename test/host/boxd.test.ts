@@ -63,7 +63,7 @@ describe("the plugin on OpenCode 2.4.1", () => {
     }
   })
 
-  test("a guest that declares done reads it through job and the works list", async () => {
+  test("a guest that declares done reads it through job, status all, attention, the works list and events_list", async () => {
     const host = await startHost()
     try {
       const sessionID = await session(host, "build")
@@ -83,10 +83,42 @@ describe("the plugin on OpenCode 2.4.1", () => {
       const rpc = host.client.rpc as unknown as { call: (request: object) => Promise<{ output: Record<string, unknown> }> }
       const list = (await rpc.call({ rpcID: "boxd", method: "status", input: { sessionID, input: { list: "works" } }, location: host.location })).output
       expect(list).toMatchObject({ data: { items: [expect.objectContaining({ id: "done-work", text: "idle, completed, done" })], editable: false } })
+      // #232: the same report reaches a consumer through status view: "all", and the answer is the handler's own shape.
+      const all = (await statusInputThroughRpc(host, sessionID, { view: "all", limit: 300 })) as {
+        readonly works: ReadonlyArray<{ workId: string; phase: string; done?: { at: string; summary: string; prs: readonly string[] } }>
+      }
+      const done = all.works.find((work) => work.workId === "done-work")?.done
+      expect(all.works).toEqual([expect.objectContaining({ workId: "done-work", phase: "idle", done: expect.objectContaining({ summary, prs }) })])
+      expect(done === undefined ? Number.NaN : Date.parse(done.at)).not.toBeNaN()
+      // view: "attention" calls it done-unsaved and names the one next call, with the report beside it.
+      const attention = (await statusInputThroughRpc(host, sessionID, { view: "attention" })) as {
+        readonly attention: ReadonlyArray<{ workId: string; why: string; next: string; done?: { summary: string; prs: readonly string[] } }>
+      }
+      expect(attention.attention).toEqual([expect.objectContaining({ workId: "done-work", why: "done-unsaved", done: expect.objectContaining({ summary, prs }), next: 'boxd_harvest({ workId: "done-work" })' })])
+      // events_list reads the idle event the watcher appended: it says finished, carries the done label and the word, and
+      // never the guest's own text.
+      const finished = await until(
+        "the idle event carrying done reaches events_list",
+        async () => {
+          const answer = await attempt(host, sessionID, "build", "boxd_events_list", "reject", { source: "works" })
+          expect(answer.ok, String(answer.error)).toBe(true)
+          const page = answer.output as unknown as WorksPage
+          const event = page.events.find((item) => item.thread === "boxd-work:done-work" && item.labels.includes("phase:idle"))
+          return event === undefined ? false : { page, event }
+        },
+        150_000,
+      )
+      expect(finished.event.labels).toEqual(expect.arrayContaining(["change:finished", "phase:idle", "done"]))
+      expect(finished.event.title).toContain(", done")
+      for (const event of finished.page.events) {
+        expect(`${event.title} ${event.labels.join(" ")}`).not.toContain(summary)
+        expect(`${event.title} ${event.labels.join(" ")}`).not.toContain("example/repo")
+      }
     } finally {
       await host.close()
     }
-  })
+  }, 240_000)
+
 
   test("a work that goes busy nudges the works source on the bus", async () => {
     const host = await startHost()

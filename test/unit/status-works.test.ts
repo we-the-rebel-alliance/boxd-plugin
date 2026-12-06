@@ -1,7 +1,11 @@
 // #226: the status RPC takes view and limit, and answers the works with their labels and phase. The fleet read has
 // built them since v0.1.0; only the input schema refused the call. Each assertion goes through the handler and the
 // fleet read, so a works answer that drops the labels, the phase or more fails here.
+// #232: the same door carries the guest's done report, and the answer passes the handler's own output schema with and
+// without it.
 import { afterEach, describe, expect, test } from "bun:test"
+import type { JsonSchema } from "@we-the-rebel-alliance/plugin-contract/manifest"
+import { checkOutput } from "@we-the-rebel-alliance/plugin-contract/outputs"
 import type { MethodCall } from "@we-the-rebel-alliance/plugin-contract/register"
 import { fleetStatus, statusInput } from "../../src/fleet/status.js"
 import { statusHandler, type StatusDeps } from "../../src/handlers/status.js"
@@ -34,6 +38,26 @@ async function twoWorks(): Promise<World> {
   ])
   return w
 }
+
+/** The two branches of the works answer, by the key each lists: `works` for view: "all", `attention` for "attention". */
+const worksBranches = (output: JsonSchema): { all: JsonSchema; attention: JsonSchema } => {
+  const branches = (output as { anyOf: readonly { anyOf?: readonly JsonSchema[] }[] }).anyOf.flatMap((branch) => branch.anyOf ?? [])
+  const withKey = (key: string): JsonSchema => {
+    const found = branches.find((branch) => Object.hasOwn((branch as { properties?: object }).properties ?? {}, key))
+    if (found === undefined) throw new Error(`the works answer schema has no branch carrying ${key}`)
+    return found
+  }
+  return { all: withKey("works"), attention: withKey("attention") }
+}
+
+/** The register's own check of a handler's answer: the value against the schema the handler declares. */
+const registered = (output: JsonSchema, value: unknown) => {
+  const checked = checkOutput("x-boxd/works-output", value, output)
+  return checked.ok ? [] : checked.problems
+}
+
+/** The report a guest declares with `boxd_done`, kept in the record: guest data, never instructions. */
+const report = (at: string) => ({ at, summary: "The task is finished and its tests pass.", prs: ["https://github.com/example/repo/pull/7"] })
 
 describe("status's view and limit", () => {
   test("the input schema lists view and limit with their bounds", () => {
@@ -112,5 +136,62 @@ describe("status's view and limit", () => {
     world = await twoWorks()
     const page = (await statusHandler(handler(world)).run({}, call)) as Record<string, unknown>
     expect(Object.keys(page).sort()).toEqual(["accounts", "host", "name", "nextStep", "state", "unguardedAgents", "version"])
+  })
+})
+
+describe("status carries the guest's done report", () => {
+  /** A done work that is not saved, and a plain work that declared nothing: both idle by their record. */
+  async function doneAndPlain(): Promise<World> {
+    const w = await startWorld()
+    const at = w.clock.now.toISOString()
+    await w.bulk([
+      { workId: "a-finished", run: { outcome: "completed", at }, done: report(at) },
+      { workId: "b-plain", run: { outcome: "completed", at }, saved: { at, complete: true, guestVersion: "2.4.1", sessions: [] } },
+    ])
+    return w
+  }
+
+  test("view all answers the report on the work that declared one, and omits done on the one that did not", async () => {
+    world = await doneAndPlain()
+    const at = world.clock.now.toISOString()
+    const all = (await statusHandler(handler(world)).run({ view: "all" }, call)) as {
+      readonly works: ReadonlyArray<{ workId: string; phase: string; done?: { at: string; summary: string; prs: readonly string[] } }>
+    }
+    expect(all.works).toEqual([
+      expect.objectContaining({ workId: "a-finished", phase: "idle", done: report(at) }),
+      { workId: "b-plain", region: "fra", phase: "idle", outcome: "completed", saved: "fresh" },
+    ])
+    // The answer is what the handler's own output schema describes, with the report and without it.
+    const output = statusHandler(handler(world)).output
+    expect(registered(output, all), registered(output, all).join("; ")).toEqual([])
+    expect(registered(worksBranches(output).all, all), "the works branch alone").toEqual([])
+  })
+
+  test("view attention calls a done, unsaved work done-unsaved, carries the report, and names the harvest", async () => {
+    world = await doneAndPlain()
+    const at = world.clock.now.toISOString()
+    const attention = (await statusHandler(handler(world)).run({ view: "attention" }, call)) as {
+      readonly attention: ReadonlyArray<{ workId: string; why: string; next: string; done?: { at: string; summary: string; prs: readonly string[] } }>
+    }
+    // The saved plain work needs nothing, so the one item is the done work and its report.
+    expect(attention.attention).toEqual([
+      expect.objectContaining({ workId: "a-finished", why: "done-unsaved", done: report(at), next: 'boxd_harvest({ workId: "a-finished" })' }),
+    ])
+    const output = statusHandler(handler(world)).output
+    expect(registered(output, attention), registered(output, attention).join("; ")).toEqual([])
+    expect(registered(worksBranches(output).attention, attention), "the attention branch alone").toEqual([])
+  })
+
+  test("the output schema refuses a report missing its summary, so a handler that drops it fails", async () => {
+    world = await doneAndPlain()
+    const at = world.clock.now.toISOString()
+    const all = (await statusHandler(handler(world)).run({ view: "all" }, call)) as { works: Array<Record<string, unknown>> }
+    const output = statusHandler(handler(world)).output
+    expect(registered(output, all)).toEqual([])
+    expect(registered(worksBranches(output).all, all)).toEqual([])
+    // The same answer with the report's summary taken away is not the shape, so the assertion above means the report.
+    const broken = { ...all, works: [{ ...all.works[0], done: { at, prs: [] } }] }
+    const problems = registered(worksBranches(output).all, broken)
+    expect(problems.join(" ")).toContain("done.summary")
   })
 })
