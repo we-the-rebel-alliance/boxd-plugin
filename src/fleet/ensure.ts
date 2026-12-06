@@ -1200,6 +1200,15 @@ async function renewLease(machines: Machines, record: WorkRecord, target: Change
 /** The call that carries on for a work this call left `creating` or `starting`. */
 const again = (workId: string, why: string) => `boxd_ensure({ workId: "${workId}" }): ${why}; it repeats nothing that was done.`
 
+/**
+ * The machine an early answer names, before the work has a target: the recorded machine, else the shared machine the item
+ * names, else the work's own machine. A slot work never names `oc-<workId>`, which no create makes for it.
+ */
+function namedMachine(item: EnsureItem, record: WorkRecord | undefined): MachineName {
+  if (record !== undefined) return record.machine
+  return item.machine !== undefined ? sharedMachineName(item.machine) : (`oc-${item.workId}` as MachineName)
+}
+
 /** One work, start to finish: the result, or a coded refusal thrown. */
 export async function ensureOne(machines: Machines, item: EnsureItem, context: ItemContext, call: CallContext, finishRename?: (record: WorkRecord, op: OpContext) => Promise<WorkRecord>): Promise<EnsureResult> {
   const op = opOf(call, "boxd_ensure", context.signal)
@@ -1249,7 +1258,7 @@ export async function ensureOne(machines: Machines, item: EnsureItem, context: I
         return {
           state: "creating",
           workId: item.workId,
-          machine: `oc-${item.workId}` as MachineName,
+          machine: namedMachine(item, open),
           region: made.building.region,
           machineId: null,
           size: made.building.size,
@@ -1361,7 +1370,7 @@ export async function ensureOne(machines: Machines, item: EnsureItem, context: I
     return {
       state: error.state,
       workId: item.workId,
-      machine: `oc-${item.workId}` as MachineName,
+      machine: target?.name ?? namedMachine(item, now),
       // A step is only ever stopped for time once the region is claimed in the record.
       region: target?.region ?? now?.region ?? REGIONS[0],
       machineId: target?.machineId ?? now?.machineId ?? null,

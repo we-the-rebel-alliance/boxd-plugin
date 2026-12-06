@@ -2396,6 +2396,62 @@ describe("boxd_ensure: a slot on a shared machine", () => {
     expect(await k.record("review")).toMatchObject({ slot: true, machine: "oc-shared-common", machineId: rebuilt.id })
   })
 
+  test("resume of a slot work on another OpenCode passes the work's slot to the upgrade", async () => {
+    const k = await kit()
+    await k.golden("fra")
+    const made = (await k.runs.boxd_ensure({ workId: "docs", machine: "common", region: "fra" }, k.call())) as EnsureResult
+    const machine = k.counter.fake.read().machines.find((entry) => entry.id === made.machineId)!
+    // The guest's OpenCode is another release, so a resume brings it to this laptop's before the transcript moves.
+    writeFileSync(join(k.counter.fake.disk(machine), ".opencode-version"), "2.4.3\n")
+    const folder = join(k.services.ledger.workFolder("docs"), "exports")
+    mkdirSync(folder, { recursive: true })
+    writeFileSync(join(folder, "ses_docs.json"), JSON.stringify({ info: { id: "ses_docs", title: "docs" }, messages: [] }))
+    await k.write({
+      ...(await k.record("docs"))!,
+      saved: { at: new Date().toISOString(), complete: true, guestVersion: "2.4.3", sessions: [{ id: "ses_docs", parentId: null, sha256: "0".repeat(64), bytes: 10, lastMessageId: null, messages: 0, updated: 0 }] },
+    })
+    k.reset()
+    const upgrades: Array<{ version: string; slot?: string }> = []
+    const upgrade = k.services.guest.upgrade
+    k.services.guest.upgrade = async (target, input, context) => {
+      upgrades.push(input)
+      return upgrade(target, input, context)
+    }
+    // The import itself is another call's proof: this one stops before the guest helper reads the export.
+    const imported: Array<{ slot?: string }> = []
+    const importing = k.services.guest.import
+    k.services.guest.import = async (_target, input) => {
+      imported.push({ slot: input.slot })
+      return { rootId: "ses_docs" }
+    }
+    let resumed: unknown
+    try {
+      resumed = await k.runs.boxd_resume({ workId: "docs" }, k.call())
+    } finally {
+      k.services.guest.upgrade = upgrade
+      k.services.guest.import = importing
+    }
+    // The slot's own server is restarted, never the machine's slotless one.
+    expect(upgrades).toEqual([{ version: VERSION, slot: "docs" }])
+    expect(imported).toEqual([{ slot: "docs" }])
+    expect(resumed).toMatchObject({ state: "ready", machine: "oc-shared-common" })
+  })
+
+  test("an early building answer for a slot work names oc-shared-<name>, not oc-<workId>", async () => {
+    const k = await kit({ seam: { boundMs: 300 } })
+    const result = (await k.runs.boxd_ensure({ workId: "docs", machine: "common", region: "fra" }, k.call())) as EnsureResult
+    expect(result).toMatchObject({ state: "creating", machine: "oc-shared-common", machineId: null })
+  })
+
+  test("an early answer for time on a slot work names oc-shared-<name>, not oc-<workId>", async () => {
+    const k = await kit({ seam: { boundMs: 40_000 } })
+    await k.golden("fra")
+    k.reset()
+    const result = (await k.runs.boxd_ensure({ workId: "docs", machine: "common", region: "fra" }, k.call())) as EnsureResult
+    expect(result).toMatchObject({ state: "creating", machine: "oc-shared-common", machineId: null })
+    expect(k.calls().some((entry) => entry.startsWith("machine new"))).toBe(false)
+  })
+
   test("reassign refuses a slot work before any machine change", async () => {
     const k = await kit()
     await k.golden("fra")
