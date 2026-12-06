@@ -75,7 +75,8 @@ None.
   machine of its own: the first work that names it creates it at that work's region and size, later works join it, and
   the option `slotsPerMachine` caps its open works. Each slot has its own folder, password, OpenCode server, logs and
   declared variables. `submit`, `job`, `read`, `harvest` and the watcher act on that slot alone, so each work keeps its
-  own phase and notices; a harvest saves only that work's sessions, git and files. `drop` removes only that work's slot
+  own phase and notices; a harvest saves only that work's sessions, git and files, and starts that slot's server first
+  when the work slept. `drop` removes only that work's slot
   and releases the shared machine when it was the last open work on it; `sleep` stops only that slot's server and
   hibernates the machine when every open work on it is asleep. `resume` wakes a slot, or rebuilds the shared machine and
   restores the work into its slot; `reassign` of a slot work, and any resize, is refused. The cost block counts the

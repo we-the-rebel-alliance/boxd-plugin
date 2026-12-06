@@ -10,6 +10,11 @@
   each work gains from `include: ["cost"]`, and `include: ["cost"]` carries the cost block. The orphan list takes the
   schema's default limit of 25, not the report's 10. A machine listing that fails is refused with the listing's own code
   and reason rather than answered as a fleet with no orphan, and `by` beside the include is refused.
+- `boxd_harvest` starts a sleeping slot work's own OpenCode server before it exports, as `boxd_drop` and `boxd_submit`
+  already do, and its record stops saying asleep. A slot work slept alone leaves its shared machine running for the other
+  slots, or a machine woken for it comes back with no slot server, so harvesting it answered `GUEST_SERVER_DOWN` and
+  `boxd_drop` then refused `NOT_SAVED`; `select: "unsaved-finished"` includes asleep works, so the factory could not reap
+  a sleeping lane on a shared machine (boxd-plugin#238).
 - A work that changes phase or closes after local midnight before the watcher's next tick keeps the day it left, so its
   `cost:<YYYY-MM-DD>` event, its OTLP `cost.line` and its `cost.reconcile` estimate are no longer lost (boxd-plugin#251).
   A closed work now reports those days up to its close as well as its `cost:life`, as `docs/automations.md` says.
