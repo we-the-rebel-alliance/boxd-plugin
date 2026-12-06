@@ -1388,6 +1388,31 @@ function itemText(raw: unknown): string {
   return Object.keys(value).length === 1 ? `{ workId: "${String(value.workId)}" }` : JSON.stringify(value)
 }
 
+/**
+ * What the listing alone says about an orphan, before any machine is read: the skip answer, or the work id the call may
+ * adopt under. `adoptOrphan` and the dry run both ask this one function, so a dry run never promises an adoption the
+ * call would skip.
+ */
+function listingCheck(item: Classified, records: readonly WorkRecord[]): { readonly skip: { readonly why: string; readonly next?: string } } | { readonly workId: string } {
+  if (item.machineClass !== "orphan") {
+    // A machine this ledger already records is a work: its next step converges that work. `Classified` carries no work id
+    // for a non-orphan, so the record is the only place the id is known.
+    const holder = item.machineClass === "work" ? records.find((record) => (record.machineId !== null && record.machineId === item.row.id) || (record.region === item.row.region && record.machine === item.row.name)) : undefined
+    return {
+      skip: { why: classReason(item), next: holder ? `boxd_ensure({ workId: ${JSON.stringify(holder.workId)} }) converges it` : "leave it: an owner names it" },
+    }
+  }
+  if (!item.actionable) return { skip: { why: classReason(item), next: orphanNext(item) } }
+  const workId = item.workId
+  if (!workId) return { skip: { why: "its name is not oc-<id>, so no work id can be recorded", next: 'rename it to oc-<id> with boxd machine rename, then boxd_ensure({ select: "orphans" })' } }
+  if (records.some((record) => record.workId === workId)) {
+    return { skip: { why: `the work ${workId} is already in this ledger`, next: `boxd_ensure({ workId: ${JSON.stringify(workId)} }) converges it` } }
+  }
+  if (item.row.sharing === "shared") return { skip: { why: "it is shared with the organisation", next: "leave it: a shared machine loses its guest sign-in when shared" } }
+  if (item.row.isolated) return { skip: { why: "it is isolated", next: "leave it: an isolated machine has no git integration or in-VM CLI" } }
+  return { workId }
+}
+
 /** A skipped orphan: the machine, why it was left alone, and the one call that adopts it later. */
 function skippedOrphan(item: Classified, why: string, next: string | undefined, error?: OrphanResult["error"]): OrphanResult {
   return {
@@ -1478,17 +1503,9 @@ async function legacyStep(machines: Machines, item: Classified, id: NonNullable<
 async function adoptOrphan(machines: Machines, item: Classified, context: ItemContext, op: OpContext, records: readonly WorkRecord[], ledgerId: string): Promise<OrphanResult> {
   const { boxd, guest, ledger, runner } = machines.services
   const row = item.row
-  if (item.machineClass !== "orphan") {
-    return skippedOrphan(item, classReason(item), item.machineClass === "work" && item.workId ? `boxd_ensure({ workId: ${JSON.stringify(item.workId)} }) converges it` : "leave it: an owner names it")
-  }
-  if (!item.actionable) return skippedOrphan(item, classReason(item), orphanNext(item))
-  const workId = item.workId
-  if (!workId) return skippedOrphan(item, "its name is not oc-<id>, so no work id can be recorded", 'rename it to oc-<id> with boxd machine rename, then boxd_ensure({ select: "orphans" })')
-  if (records.some((record) => record.workId === workId)) {
-    return skippedOrphan(item, `the work ${workId} is already in this ledger`, `boxd_ensure({ workId: ${JSON.stringify(workId)} }) converges it`)
-  }
-  if (row.sharing === "shared") return skippedOrphan(item, "it is shared with the organisation", "leave it: a shared machine loses its guest sign-in when shared")
-  if (row.isolated) return skippedOrphan(item, "it is isolated", "leave it: an isolated machine has no git integration or in-VM CLI")
+  const listed = listingCheck(item, records)
+  if ("skip" in listed) return skippedOrphan(item, listed.skip.why, listed.skip.next)
+  const workId = listed.workId
   // The listing carries sharing but not isolation (U14): read the machine itself before taking it over.
   const found = await boxd.get(row.region, row.name, op)
   const id = found.id
@@ -1571,28 +1588,167 @@ async function adoptOrphan(machines: Machines, item: Classified, context: ItemCo
   }
 }
 
-/** `boxd_ensure({ select: "orphans" })`: every actionable orphan adopted, every other machine skipped with why. */
+/**
+ * The work ids and `limit` the call names, checked: both are taken only with `select: "orphans"` (the caller refuses
+ * them elsewhere), and a work id is named once. `undefined` when the call names neither, which keeps the
+ * whole-organisation behaviour.
+ */
+function orphanScope(input: Record<string, unknown>): { readonly workIds?: readonly string[]; readonly limit?: number } {
+  const named = input.workIds
+  const limit = input.limit
+  if (named === undefined && limit === undefined) return {}
+  if (named !== undefined && (!Array.isArray(named) || named.length < 1 || named.length > LIST_MAX_ITEMS || named.some((id) => typeof id !== "string" || !WORK_ID.test(id)))) {
+    throw invalid("workIds", `workIds must be a list of 1 to ${LIST_MAX_ITEMS} work ids, each a short lowercase id such as "review-api".`)
+  }
+  if (limit !== undefined && (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > LIST_MAX_ITEMS)) {
+    throw invalid("limit", `limit must be a whole number from 1 to ${LIST_MAX_ITEMS}.`)
+  }
+  const workIds = named as string[] | undefined
+  if (workIds) {
+    const seen = new Set<string>()
+    for (const workId of workIds) {
+      if (seen.has(workId)) throw invalid("workIds", `workIds names "${workId}" twice; name each work once.`)
+      seen.add(workId)
+    }
+  }
+  return { ...(workIds ? { workIds } : {}), ...(limit !== undefined ? { limit: limit as number } : {}) }
+}
+
+/** One thing a call acts on: the machine the listing has for a work id, or a work id the call named that it has none for. */
+interface OrphanTarget {
+  /** The run list's handle for the item: the named work id, or the machine's own. */
+  readonly workId: string
+  readonly item?: Classified
+  /** The machines whose names are `oc-<workId>`, when more than one is an orphan: refused, never guessed. */
+  readonly rivals?: readonly Classified[]
+  /** Set when the call named this work id: its answer carries that id even when the machine's name says nothing. */
+  readonly named?: true
+}
+
+/** The work id a listing row names: its `oc-<id>` name, else the work id of the record that holds the machine. */
+function workIdOfRow(item: Classified, records: readonly WorkRecord[]): string | undefined {
+  if (item.workId !== undefined) return item.workId
+  const record = records.find((entry) => (entry.machineId !== null && entry.machineId === item.row.id) || (entry.region === item.row.region && entry.machine === item.row.name))
+  return record?.workId
+}
+
+/** Actionable first, then machine name and region: `machineSummary`'s order, so a call takes the same batch a person sees. */
+const summaryOrder = (left: Classified, right: Classified) =>
+  Number(right.actionable) - Number(left.actionable) || left.row.name.localeCompare(right.row.name) || left.row.region.localeCompare(right.row.region)
+
+/**
+ * What a call acts on, in the order it acts on it: the named work ids as given, else every orphan in listing order, or in
+ * a bounded batch the eligible ones in machine name then region order. `limit` cuts a named list too.
+ */
+function scopedOrphans(classified: readonly Classified[], records: readonly WorkRecord[], scope: { readonly workIds?: readonly string[]; readonly limit?: number }): readonly OrphanTarget[] {
+  const named = scope.workIds
+  if (named) {
+    const byWorkId = new Map<string, Classified[]>()
+    const add = (workId: string, item: Classified) => byWorkId.set(workId, [...(byWorkId.get(workId) ?? []), item])
+    for (const item of classified) {
+      const workId = workIdOfRow(item, records)
+      if (workId !== undefined) add(workId, item)
+      // A machine named oc-<id> that names no work, such as a shared one, still answers the id a person asked for: its
+      // skip says what it is, rather than that no machine holds the id.
+      const named = item.row.name.startsWith("oc-") ? item.row.name.slice(3) : undefined
+      if (named !== undefined && WORK_ID.test(named) && named !== workId) add(named, item)
+    }
+    const targets = named.map((workId) => {
+      const machines = [...(byWorkId.get(workId) ?? [])].sort(summaryOrder)
+      const orphans = machines.filter((candidate) => candidate.machineClass === "orphan")
+      const item = orphans[0] ?? machines[0]
+      return { workId, named: true as const, ...(item ? { item } : {}), ...(orphans.length > 1 ? { rivals: orphans } : {}) }
+    })
+    return scope.limit === undefined ? targets : targets.slice(0, scope.limit)
+  }
+  // A bounded batch takes only the orphans it can adopt, in `machineSummary`'s order, so a shared or already-recorded
+  // orphan never takes a place from one the call could adopt. Without a limit every orphan is listed, in listing order.
+  const orphans = classified.filter((item) => item.machineClass === "orphan")
+  const batch = scope.limit === undefined ? orphans : orphans.filter((item) => !("skip" in listingCheck(item, records))).sort(summaryOrder).slice(0, scope.limit)
+  return batch.map((item) => ({ workId: item.workId ?? item.row.name, item }))
+}
+
+/** A named work id with no machine: no orphan is adopted, and the answer names the id rather than any other machine. */
+function absentOrphan(target: OrphanTarget): OrphanResult {
+  return {
+    state: "skipped",
+    machine: `oc-${target.workId}`,
+    region: REGIONS[0],
+    machineId: null,
+    workId: target.workId,
+    why: `no machine in the organisation is named oc-${target.workId}`,
+    next: 'boxd_status({ view: "all" }) lists the works this ledger already holds; boxd_ensure({ select: "orphans" }) without workIds lists every orphan',
+  }
+}
+
+/** A named work id that more than one orphan machine names: adopting either would guess, so neither is touched. */
+function rivalOrphan(target: OrphanTarget, first: Classified): OrphanResult {
+  const rivals = target.rivals ?? []
+  return {
+    state: "skipped",
+    machine: first.row.name,
+    region: first.row.region,
+    machineId: first.row.id,
+    workId: target.workId,
+    why: `${rivals.length} orphan machines name the work ${target.workId}: ${rivals.map((item) => `${item.row.name} in ${item.row.region}`).join("; ")}`,
+    next: "rename all but one with boxd machine rename, then call again",
+  }
+}
+
+/** What a dry run says of an orphan: its listing-level skip, or the adoption the real call would attempt. */
+function dryRunOrphan(target: OrphanTarget, records: readonly WorkRecord[]): OrphanResult {
+  const first = target.rivals?.[0]
+  if (first) return rivalOrphan(target, first)
+  if (!target.item) return absentOrphan(target)
+  const listed = listingCheck(target.item, records)
+  if ("skip" in listed) return namedOrphan(skippedOrphan(target.item, listed.skip.why, listed.skip.next), target)
+  return namedOrphan(skippedOrphan(target.item, "an actionable orphan; the call checks its machine and record before adopting", undefined), target)
+}
+
+/**
+ * A result of a named work id: the answer carries the id the call asked for, even when the machine's own name says
+ * nothing (a record's machine, a renamed one). A machine that names no work at all, such as a shared one, keeps none:
+ * a work id there would claim it is one work.
+ */
+function namedOrphan(result: OrphanResult, target: OrphanTarget): OrphanResult {
+  if (target.named !== true || target.item?.shared === true || result.workId === target.workId) return result
+  return { ...result, workId: target.workId }
+}
+
+/**
+ * `boxd_ensure({ select: "orphans" })`: every actionable orphan adopted, or the named work ids or the first `limit` of
+ * them, with every other machine skipped with why.
+ */
 async function adoptOrphans(machines: Machines, input: Record<string, unknown>, call: CallContext): Promise<ListResult<OrphanResult>> {
   const op = opOf(call, "boxd_ensure")
   const { boxd, ledger, options } = machines.services
+  const scope = orphanScope(input)
   const [listing, records, ledgerId] = await Promise.all([boxd.list({ maxAgeMs: 0 }, op), ledger.list({}, op), ledger.id(op)])
-  const orphans = classifyMachines(listing.machines, records, ledgerId, options.keep).filter((item) => item.machineClass === "orphan")
+  const classified = classifyMachines(listing.machines, records, ledgerId, options.keep)
+  const targets = scopedOrphans(classified, records, scope)
   const dryRun = input.dryRun === true
   if (dryRun) {
-    const results = orphans.map((item) => skippedOrphan(item, item.actionable && item.workId ? "an actionable orphan; the call checks its machine and record before adopting" : classReason(item), item.actionable ? undefined : orphanNext(item)))
+    const results = targets.map((target) => dryRunOrphan(target, records))
     const counts: Record<string, number> = {}
     for (const result of results) counts[result.state] = (counts[result.state] ?? 0) + 1
     return { state: "done", counts, results, select: "orphans", dryRun: true }
   }
   return runList(
-    orphans,
+    targets,
     {
       signal: call.signal,
       ...listSettings(machines),
-      workId: (item) => item.workId ?? item.row.name,
-      again: () => 'boxd_ensure({ select: "orphans" })',
+      workId: (target) => target.workId,
+      // A scoped call retries exactly the items it left, by work id: an unscoped selector could take a different batch of
+      // orphans from the one this call was asked for. A call that names neither keeps the whole-selector retry.
+      again: (ids) => (scope.workIds !== undefined || scope.limit !== undefined ? `boxd_ensure({ select: "orphans", workIds: [${ids.map((id) => JSON.stringify(id)).join(", ")}] })` : 'boxd_ensure({ select: "orphans" })'),
     },
-    (item, context) => adoptOrphan(machines, item, context, op, records, ledgerId),
+    (target, context) => {
+      const first = target.rivals?.[0]
+      if (first) return Promise.resolve(rivalOrphan(target, first))
+      if (!target.item) return Promise.resolve(absentOrphan(target))
+      return adoptOrphan(machines, target.item, context, op, records, ledgerId).then((result) => namedOrphan(result, target))
+    },
   ).then((result) => ({ ...result, select: "orphans" as const }))
 }
 
@@ -1921,10 +2077,16 @@ export async function runEnsure(machines: Machines, input: Record<string, unknow
   const services = machines.services
   const settings = listSettings(machines)
   if (input.select !== undefined) {
-    if (input.select === "registry") return restoreRegistry(machines, input, call)
+    if (input.select === "registry") {
+      if (input.workIds !== undefined || input.limit !== undefined) throw invalid(input.workIds !== undefined ? "workIds" : "limit", `${input.workIds !== undefined ? "workIds" : "limit"} is taken only with select: "orphans".`)
+      return restoreRegistry(machines, input, call)
+    }
     if (input.select !== "orphans") throw invalid("select", 'select must be "orphans" or "registry".')
     if (input.ledger !== undefined) throw invalid("ledger", 'ledger is taken only with select: "registry".')
     return adoptOrphans(machines, input, call)
+  }
+  if (input.workIds !== undefined || input.limit !== undefined) {
+    throw invalid(input.workIds !== undefined ? "workIds" : "limit", `${input.workIds !== undefined ? "workIds" : "limit"} is taken only with select: "orphans".`)
   }
   if (input.works === undefined) {
     const item = await parseItem(input, services, "ready")
