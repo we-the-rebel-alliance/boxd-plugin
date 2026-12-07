@@ -30,8 +30,8 @@ child sessions its subagents start. This machine is the source of truth; the wor
   `we-the-rebel-alliance-boxd-plugin-X.Y.Z.tgz` (the package `@we-the-rebel-alliance/boxd-plugin`, capability
   manifest version 1, host range OpenCode `>=2.4.1 <2.5.0`), `conformance.json` (the plugin-contract conformance
   report) and `SHA256SUMS`; and the docs site. It is not published to npm.
-- **Consumes:** `plugin-contract` 0.1.1, pinned in `package-lock.json` at tag `v0.1.1` (commit
-  `a6d5e94509995a05c24724564a5beebfc176fad0`); OpenCode's public plugin API 2.4.1 (`>=2.4.1 <2.5.0`); and the signed-in
+- **Consumes:** `plugin-contract` 0.4.1, pinned in `package-lock.json` at tag `v0.4.1` (commit
+  `ae5b758c92cc6652d8738ce130b766026cfbbabd`); OpenCode's public plugin API 2.4.1 (`>=2.4.1 <2.5.0`); and the signed-in
   `boxd` CLI (0.3.10) on the host's `PATH`, which the operator installs. The plugin has no runtime dependency.
 - **Run by:** the OpenCode hosts that install it: the managed host built from `app` and a person's own OpenCode.
   `deploy` does not run it.
@@ -53,7 +53,7 @@ OpenCode `>=2.4.1 <2.5.0`, the boxd CLI signed in on the `PATH`, and a model key
 
 ```sh
 boxd auth login
-opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.0.0
+opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.1.3
 opencode reload
 ```
 
@@ -110,7 +110,7 @@ The plugin's contract surface, generated from `package.json`.
 | `events_list` | read | none | `boxd.local.ledger.read` |
 | `job` | read | none | `boxd.machine.list`, `boxd.machine.exec`, `boxd.local.ledger.read` |
 | `read` | read | none | `boxd.machine.list`, `boxd.machine.exec` |
-| `probe` | read | none | — |
+| `probe` | read | none | none |
 | `ensure` | admin | none | `boxd.machine.new`, `boxd.machine.get`, `boxd.machine.list`, `boxd.machine.label.set`, `boxd.machine.resize`, `boxd.machine.reboot`, `boxd.machine.wake`, `boxd.machine.config.set`, `boxd.snapshots.save`, `boxd.machine.cp`, `boxd.machine.exec`, `boxd.manage.machine-limit` |
 | `submit` | write | none | `boxd.machine.list`, `boxd.machine.wake`, `boxd.machine.cp`, `boxd.machine.exec` |
 | `harvest` | export | none | `boxd.machine.wake`, `boxd.machine.exec`, `boxd.machine.cp`, `boxd.local.session.import` |
@@ -120,15 +120,15 @@ The plugin's contract surface, generated from `package.json`.
 | `golden` | admin | none | `boxd.snapshots.list`, `boxd.snapshots.save`, `boxd.snapshots.remove`, `boxd.machine.new`, `boxd.machine.get`, `boxd.machine.resize`, `boxd.machine.reboot`, `boxd.machine.remove`, `boxd.machine.cp`, `boxd.machine.exec`, `boxd.env.list` |
 | `exec` | admin | none | `boxd.machine.get`, `boxd.machine.wake`, `boxd.machine.exec` |
 | `drop` | delete | none | `boxd.machine.get`, `boxd.machine.list`, `boxd.machine.exec`, `boxd.machine.remove` |
-| `plan_ensure` | read | none | — |
-| `plan_submit` | read | none | — |
-| `plan_harvest` | read | none | — |
-| `plan_sleep` | read | none | — |
-| `plan_resume` | read | none | — |
-| `plan_reassign` | read | none | — |
-| `plan_golden` | read | none | — |
-| `plan_exec` | read | none | — |
-| `plan_drop` | read | none | — |
+| `plan_ensure` | read | none | none |
+| `plan_submit` | read | none | none |
+| `plan_harvest` | read | none | none |
+| `plan_sleep` | read | none | none |
+| `plan_resume` | read | none | none |
+| `plan_reassign` | read | none | none |
+| `plan_golden` | read | none | none |
+| `plan_exec` | read | none | none |
+| `plan_drop` | read | none | none |
 
 ### Sources
 
