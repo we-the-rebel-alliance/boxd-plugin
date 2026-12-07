@@ -168,7 +168,7 @@ A project with a git identity and a machine budget that refuses rather than warn
   sign-in; `machines` is the most machines this ledger may hold at once, in any state but `destroyed`; and `orgMachines`
   is the organisation's machine count at which this plugin stops creating. The time caps reset at local midnight. With
   `action: "refuse"`, a call that would make a machine run (`boxd_ensure`, `boxd_resume`, `boxd_submit` to a sleeping
-  work, or `boxd_exec` with `wake: true`) answers `BUDGET_REACHED` at the daily or machine-hours cap, and a create in
+  work, or `boxd_exec` with `wake: true`) answers `BUDGET_EXCEEDED` at the daily or machine-hours cap, and a create in
   `boxd_ensure` or a resume rebuild also checks `machines` and `orgMachines`; with `"warn"` it runs and `boxd_status`
   carries `BUDGET_WARN`. Waking an existing machine never counts as a new one.
 - `budget.labels` caps this ledger's works that carry one label, such as one product's lanes. Each entry is

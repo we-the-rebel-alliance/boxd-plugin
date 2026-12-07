@@ -162,8 +162,10 @@ again. Then run it for real: `boxd_plan_ensure({ select: "orphans" })`, then its
 
 Mark the next batch the same way (for example 25 machines, or one product's lanes), dry-run, adopt, then check the
 batch. A busy work, or one waiting on a person, is adopted and left running. For each batch, move the automations in A
-that watch those works to B, as in phase 2. When the batches are going cleanly, remove `owner=opencode-boxd` from B's
-`keep` and adopt everything that is left in one call.
+that watch those works to B, as in phase 2. You can inspect machine classes and remaining orphans programmatically with
+`boxd_status({ include: ["machines"] })`. When the batches are going cleanly, remove `owner=opencode-boxd` from B's
+`keep` and adopt the rest either in bounded batches (`boxd_plan_ensure({ select: "orphans", workIds, limit })` and its
+commit) or all at once.
 
 - **Check:** after each batch, every marked machine is `adopted`, or `skipped` with its reason. A skipped machine is
   untouched, apart from its password copy, and stays A's. Run the call again later for it. B's `/boxd` count of open

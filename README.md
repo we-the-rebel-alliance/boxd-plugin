@@ -44,6 +44,8 @@ child sessions its subagents start. This machine is the source of truth; the wor
 - **Slots.** Small works share one machine, each with its own session, notices and harvest, and its cost is counted once.
 - **A local ledger.** Works, events and cost are recorded here, with a durable copy on a registry machine.
 - **Events, not polling.** Every change carries one `change:` label, so an automation reacts without reading status.
+- **Preview-then-commit actions.** All 9 write-capable methods are declared `boxd.<verb>` actions (`plan_<commit>` plus commit with `{ planId }`) with host-signed single-use action grants verified against `actionKeys`.
+- **Orphan inspection and batched adoption.** `status({ include: ["machines"] })` classifies every machine in the organisation, and `plan_ensure({ select: "orphans", workIds, limit })` adopts actionable orphans in bounded batches.
 - **A guarded drop.** Nothing automatic ever drops a work, and `drop` refuses commits that are not on a remote.
 - **No plugin-held account.** The signed-in `boxd` CLI on this machine does the work; the plugin holds no credential.
 
@@ -68,7 +70,7 @@ The site is at **https://we-the-rebel-alliance.github.io/boxd-plugin/**.
 |---|---|
 | Getting started | [Installation](docs/getting-started/installation.md), [Quick start](docs/getting-started/quickstart.md) |
 | Guides | [Automations](docs/automations.md), [Upgrading](docs/guides/upgrading.md), [Switchover](docs/guides/switchover.md) |
-| Reference | [Contract](docs/reference/contract.md), [Capabilities](docs/capabilities.md), [Configuration](docs/configuration.md), [Accounts](docs/accounts.md) |
+| Reference | [Contract](docs/reference/contract.md), [Capabilities](docs/capabilities.md), [Configuration](docs/configuration.md), [Accounts](docs/accounts.md), [Security](docs/security.md) |
 | Development | [Architecture](docs/development/architecture.md), [Testing](docs/development/testing.md), [CI](docs/development/ci.md), [Release](docs/development/release.md) |
 
 ## Development
