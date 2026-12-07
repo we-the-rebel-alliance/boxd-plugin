@@ -21,6 +21,15 @@ Every method, source, action and bus event the manifest declares.
 | `golden` | admin | none | `boxd.snapshots.list`, `boxd.snapshots.save`, `boxd.snapshots.remove`, `boxd.machine.new`, `boxd.machine.get`, `boxd.machine.resize`, `boxd.machine.reboot`, `boxd.machine.remove`, `boxd.machine.cp`, `boxd.machine.exec`, `boxd.env.list` |
 | `exec` | admin | none | `boxd.machine.get`, `boxd.machine.wake`, `boxd.machine.exec` |
 | `drop` | delete | none | `boxd.machine.get`, `boxd.machine.list`, `boxd.machine.exec`, `boxd.machine.remove` |
+| `plan_ensure` | read | none | — |
+| `plan_submit` | read | none | — |
+| `plan_harvest` | read | none | — |
+| `plan_sleep` | read | none | — |
+| `plan_resume` | read | none | — |
+| `plan_reassign` | read | none | — |
+| `plan_golden` | read | none | — |
+| `plan_exec` | read | none | — |
+| `plan_drop` | read | none | — |
 
 ### Sources
 
@@ -31,7 +40,17 @@ Every method, source, action and bus event the manifest declares.
 
 ### Actions
 
-None.
+| Action | Effect | Preview | Commit |
+|---|---|---|---|
+| `boxd.ensure` | spend | `plan_ensure` | `ensure` |
+| `boxd.submit` | local | `plan_submit` | `submit` |
+| `boxd.harvest` | local | `plan_harvest` | `harvest` |
+| `boxd.sleep` | local | `plan_sleep` | `sleep` |
+| `boxd.resume` | spend | `plan_resume` | `resume` |
+| `boxd.reassign` | notify | `plan_reassign` | `reassign` |
+| `boxd.golden` | spend | `plan_golden` | `golden` |
+| `boxd.exec` | notify | `plan_exec` | `exec` |
+| `boxd.drop` | irreversible | `plan_drop` | `drop` |
 
 ### Bus events
 
@@ -174,7 +193,7 @@ None.
   `ledger: "<id>"` names; when more than one matches and `ledger` is omitted, the refusal lists them), wakes it, copies
   every record, export, patch and `untracked/` set down, checks each digest, takes the copy's ledger id, and then adopts
   the works made after the last copy. A ledger with records is refused; a copy that fails a digest writes nothing;
-  `dryRun` lists what it would restore and adopt.
+  `plan_ensure` with `dryRun` and its commit answer the match list: the works it would restore and adopt.
 - **Orphans.** The fleet status classifies every machine as a work here, this ledger's registry, another ledger's work,
   kept by a `keep` selector, a golden builder, or an orphan with its reason and whether the plugin may act on it.
   `ensure` with
@@ -206,8 +225,15 @@ None.
   entry's machines, today's machine-hours and estimated cost per day. All three figures count this ledger's works; a
   machine another ledger registered is not counted, even when it carries the same work label. A slot work joining a
   shared machine adds none.
-- **No plans or actions.** Every method is one call. The contract permits a method without `plans`/`commits`, and boxd's
-  destructive guard is part of the call it protects.
+- **Every write is an action, previewed then committed.** Each write-capable method is a declared action
+  (`capabilities.actions`), so a person can offer it from an app: `plan_<commit>` is a `plans: true` read that writes
+  nothing and answers what the change would do, and the write method takes only the `planId` that read answered. The
+  preview applies the commit's own `select` and item rules, so an input a commit would refuse is refused before anyone
+  confirms it; the commit runs only the input the plan showed and answers `{ output, trust: "untrusted" }`. The action's
+  input schema carries a `title` on every property, at every depth. An app with no agent confirms a commit with a
+  host-signed, single-use grant, which `register` verifies against the host's public keys in the `actionKeys` option;
+  the `jti` spend is a file created with `link(2)` under the ledger root. `boxd.drop` stays irreversible and keeps its
+  whole guard in the commit it protects.
 
 ## Machine classes
 

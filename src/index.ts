@@ -9,7 +9,7 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 import { Plugin } from "@opencode/plugin"
 import { rulesFor } from "@we-the-rebel-alliance/plugin-contract/access"
-import { assertHost, register } from "@we-the-rebel-alliance/plugin-contract/register"
+import { assertHost, register, type GrantWiring } from "@we-the-rebel-alliance/plugin-contract/register"
 import { machineIdentity } from "./accounts.js"
 import { startAutomation } from "./automation.js"
 import { PLUGIN_ID } from "./constants.js"
@@ -23,7 +23,8 @@ import type { SourceDeps } from "./handlers/events.js"
 import type { StatusDeps } from "./handlers/status.js"
 import { checkHost } from "./host-version.js"
 import { createLedger } from "./ledger/index.js"
-import { manifest, VERSION } from "./manifest.js"
+import { createGrantStore, grantWiring, readActionKeys } from "./grant.js"
+import { manifest, PACKAGE, VERSION } from "./manifest.js"
 import { parseOptions } from "./options.js"
 import { createProvider, type ProviderOptions } from "./provider/index.js"
 import { reasonOf } from "./redact.js"
@@ -122,7 +123,19 @@ export function createBoxdPlugin(seam: BoxdSeam = {}) {
         await registerSkills(ctx, skills).then((registration) => registration.dispose),
         watcher.dispose,
       ]
-      const registration = await register(ctx, manifest, createHandlers({ runs, selectors, source, status }))
+      // An app with no agent confirms a write from its own page with a host-signed grant. The plugin trusts the host's
+      // public keys the operator writes from the host's published half, and spends each grant once in durable storage.
+      // With no `actionKeys` option no key is trusted, so every grant is refused with GRANT_KEY_UNKNOWN; an agent
+      // session's permission ask needs none of this.
+      const grantStore = createGrantStore(hostServices.ledgerRoot)
+      let grant: GrantWiring | undefined
+      // No `actionKeys` is a normal deployment that confirms writes only in an agent session: it is not a problem.
+      if (options.actionKeys !== undefined) {
+        const read = await readActionKeys(options.actionKeys)
+        if (read.ok) grant = grantWiring(read.keys, grantStore, PACKAGE, () => Math.floor(Date.now() / 1000))
+        else report("grant", `The action grant verifier is off: ${read.problem}. Next step: write the host's public keys to the actionKeys file.`)
+      }
+      const registration = await register(ctx, manifest, createHandlers({ runs, selectors, source, status, services: fleet }), grant === undefined ? {} : { grant })
       // A tick or sweep that appends or tails a work event tells every subscriber that the works source changed.
       nudge = async () => {
         await registration.bus.emit("changed", { capability: CHANGED_CAPABILITY, account: "default", reason: "phase" })

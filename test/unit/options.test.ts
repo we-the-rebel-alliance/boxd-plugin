@@ -61,6 +61,7 @@ describe("plugin options", () => {
         { name: "OTHER_KEY", mint: ["/srv/other.sh"] },
       ],
     })
+    expect(parseOptions({ actionKeys: "/srv/action-keys.json" })).toMatchObject({ actionKeys: "/srv/action-keys.json" })
     expect(parseOptions({ goldenPrefix: "team-golden", goldenBase: "opencode-golden", goldenSetup: "/srv/setup.sh" })).toMatchObject({
       goldenPrefix: "team-golden",
       goldenBase: "opencode-golden",
@@ -137,6 +138,7 @@ describe("plugin options", () => {
       { goldenPrefix: "x".repeat(40) },
       { goldenBase: "Not A Snapshot" },
       { goldenSetup: "relative/setup.sh" },
+      { actionKeys: "relative/action-keys.json" },
       { warm: "https://github.com/o/r" },
       { warm: [{ repo: "not a url" }] },
       { warm: [{ repo: "https://github.com/o/r", setup: "relative/setup.sh" }] },

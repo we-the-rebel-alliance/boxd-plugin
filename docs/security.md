@@ -59,10 +59,17 @@ The guest's words (`lastText`, `tail`, a done report's `summary`, a file's text)
 data. The plugin's own sentences never echo a provider's text into status. An event's title and labels are the plugin's
 own words; a title that looks like a secret is refused for good.
 
-## No plan/commit flow
+## Preview, then commit
 
-Every method is one call. `drop` is the only destructive method, and its whole guard runs before it destroys anything; a
-separate preview would let a plan outlive the state it was made against. The host's `access` ask is the confirmation.
+Every write is a declared action: `plan_<commit>` is a `plans: true` read that writes nothing and names the change, and
+the write method takes only the `planId` the plan answered. The register mints that id at 128 random bits, keeps the
+preview's whole answer, and hands it to the commit as the input it runs, so the commit runs only what the person
+reviewed and nothing a caller changes after the confirmation reaches the write.
+
+An agent session confirms a commit with the host's `access` ask. An app with no agent confirms it with a host-signed,
+single-use grant bound to the commit method and the exact `{ planId }`: the plugin trusts the host's public keys the
+operator writes to the `actionKeys` file, and spends each `jti` once in a file created with `link(2)`, which no restart
+forgets. `drop` is still the only irreversible action, and its whole guard runs in the commit it protects.
 
 ## The drop guard
 

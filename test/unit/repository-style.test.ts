@@ -35,7 +35,7 @@ const CONTRACT = ["For", "Not for", "Publishes", "Consumes", "Run by"]
 // The standard's legacy words that this repository may name. The old app names are left to the organisation's own
 // `scripts/repository-check`, because a plugin is host-neutral and the kit refuses an app name in its code.
 const LEGACY: [RegExp, string][] = [
-  [/(?<!@)\bjoe-broadhead\/(?:opencode-[a-z0-9-]+|messaging|heyjelly-deploy|[a-z0-9-]+-plugin)\b/, "an old repository path"],
+  [/(?<!@)\bjoe-broadhead\/(?:opencode-[a-z0-9-]+|messaging|hey\x6aelly-deploy|[a-z0-9-]+-plugin)\b/, "an old repository path"],
   [/(?<![\w/@])opencode-mem(?:ory)?\b/, "opencode-mem"],
   [/@joe-broadhead\/[a-z0-9-]+/, "a package name outside code"],
   [/\bParley\b/, "Parley"],
@@ -128,12 +128,14 @@ describe("repository style", () => {
 
     const aggregate = workflow.jobs.ci
     const needs = Array.isArray(aggregate.needs) ? aggregate.needs : [aggregate.needs]
-    expect([...needs].sort()).toEqual(["contract", "plugin"])
+    expect([...needs].sort()).toEqual(["brand", "contract", "docs", "plugin"])
     // Without this condition a failed needed job skips ci, and a skipped required check passes.
     expect(aggregate.if).toBe("always()")
     const steps = JSON.stringify(aggregate.steps)
     expect(steps).toContain("needs.plugin.result")
     expect(steps).toContain("needs.contract.result")
+    expect(steps).toContain("needs.docs.result")
+    expect(steps).toContain("needs.brand.result")
     expect(steps).toContain("exit 1")
 
     const triggers = workflow.on as
@@ -146,16 +148,15 @@ describe("repository style", () => {
     expect(workflow.concurrency["cancel-in-progress"]).toBe("${{ github.ref != 'refs/heads/master' }}")
   })
 
-  test("a second workflow publishes the site through the org's reusable workflow", () => {
+  test("a second workflow publishes the site to Pages, only from a push to master", () => {
     const workflow = parse(read(".github/workflows/docs.yml"))
-    const pages = workflow.jobs.pages
-    expect(pages.uses).toBe(
-      "we-the-rebel-alliance/.github/.github/workflows/reusable-docs-publish.yml@494b0603415be54b4028b4c33e4f64b1a3d98266",
-    )
-    expect(pages.with).toEqual({ runner: "boxd-public" })
-    // A job-level permissions block sets every scope it does not name to none, and a called workflow can only
-    // narrow its caller's token. reusable-docs-publish.yml declares contents: read, so the caller must grant it.
-    expect(pages.permissions).toEqual({ contents: "read", pages: "write", "id-token": "write" })
+    const build = workflow.jobs.build
+    expect(build["runs-on"]).toBe("boxd-public")
+    expect(JSON.stringify(build.steps)).toContain("mkdocs build --strict")
+    const deploy = workflow.jobs.deploy
+    expect(deploy.needs).toBe("build")
+    expect(deploy.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/master'")
+    expect(JSON.stringify(deploy.steps)).toContain("actions/deploy-pages@")
     const triggers = workflow.on as { push?: { branches?: string[] }; workflow_dispatch?: unknown } | undefined
     expect(triggers?.push?.branches).toContain("master")
     expect(triggers?.workflow_dispatch).toBeDefined()

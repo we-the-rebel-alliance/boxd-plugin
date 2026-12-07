@@ -129,13 +129,276 @@
       }
     }
   },
+  "actions": [
+    {
+      "id": "boxd.ensure",
+      "preview": {
+        "answer": {
+          "output": {
+            "input": {
+              "workId": "review-api"
+            }
+          },
+          "changes": [
+            "Converge the work review-api into a work: create or take its machine oc-<id>, set up its repository and its git identity, and wait for its guest's OpenCode unless wait says otherwise.",
+            "A new machine bills until it is dropped or hibernated, and a golden or warm image is built first when the region and size have none."
+          ],
+          "cost": "A machine bills by the hour until it is dropped or hibernated.",
+          "trust": "untrusted"
+        }
+      },
+      "commit": {
+        "answer": {
+          "output": {
+            "input": {
+              "workId": "review-api"
+            }
+          },
+          "trust": "untrusted"
+        }
+      }
+    },
+    {
+      "id": "boxd.submit",
+      "preview": {
+        "answer": {
+          "output": {
+            "input": {
+              "workId": "review-api",
+              "text": "Review the API and report."
+            }
+          },
+          "changes": [
+            "Copy 0 files into the tree, then admit the prompt \"Review the API and report.\" on the work review-api guest OpenCode in mode steer.",
+            "The guest's model runs it and reaches this machine only through the notice configured in \"notices\"."
+          ],
+          "trust": "untrusted"
+        }
+      },
+      "commit": {
+        "answer": {
+          "output": {
+            "input": {
+              "workId": "review-api",
+              "text": "Review the API and report."
+            }
+          },
+          "trust": "untrusted"
+        }
+      }
+    },
+    {
+      "id": "boxd.harvest",
+      "preview": {
+        "answer": {
+          "output": {
+            "input": {
+              "workId": "review-api"
+            }
+          },
+          "changes": [
+            "Export the work review-api sessions, copy 0 paths back here, and store its git patch and untracked files.",
+            "The last good copy is replaced only once the new one is verified."
+          ],
+          "trust": "untrusted"
+        }
+      },
+      "commit": {
+        "answer": {
+          "output": {
+            "input": {
+              "workId": "review-api"
+            }
+          },
+          "trust": "untrusted"
+        }
+      }
+    },
+    {
+      "id": "boxd.sleep",
+      "preview": {
+        "answer": {
+          "output": {
+            "input": {
+              "workId": "review-api"
+            }
+          },
+          "changes": [
+            "Hibernate the work review-api machine: it keeps its disk, memory and session, bills only for disk, and the next submit wakes it."
+          ],
+          "trust": "untrusted"
+        }
+      },
+      "commit": {
+        "answer": {
+          "output": {
+            "input": {
+              "workId": "review-api"
+            }
+          },
+          "trust": "untrusted"
+        }
+      }
+    },
+    {
+      "id": "boxd.resume",
+      "preview": {
+        "answer": {
+          "output": {
+            "input": {
+              "workId": "review-api"
+            }
+          },
+          "changes": [
+            "Wake the work review-api machine, or rebuild it from its recorded image and import its saved transcript when it is gone.",
+            "A rebuild creates a machine, which bills until it is dropped or hibernated."
+          ],
+          "cost": "A machine bills by the hour until it is dropped or hibernated.",
+          "trust": "untrusted"
+        }
+      },
+      "commit": {
+        "answer": {
+          "output": {
+            "input": {
+              "workId": "review-api"
+            }
+          },
+          "trust": "untrusted"
+        }
+      }
+    },
+    {
+      "id": "boxd.reassign",
+      "preview": {
+        "answer": {
+          "output": {
+            "input": {
+              "from": "review-api",
+              "to": "review-docs"
+            }
+          },
+          "changes": [
+            "Rename and relabel the machine of the work review-api to the work review-docs.",
+            "The rename reboots the machine, and it is refused unless the work has no session, no uploaded files and a clean tree."
+          ],
+          "trust": "untrusted"
+        }
+      },
+      "commit": {
+        "answer": {
+          "output": {
+            "input": {
+              "from": "review-api",
+              "to": "review-docs"
+            }
+          },
+          "trust": "untrusted"
+        }
+      }
+    },
+    {
+      "id": "boxd.golden",
+      "preview": {
+        "answer": {
+          "output": {
+            "input": {
+              "region": "fra",
+              "size": "2x8"
+            }
+          },
+          "changes": [
+            "Build, save, prune or list golden and warm images in fra at 2x8.",
+            "A build runs on a short-lived builder machine, which bills until it is removed, and never saves a work's machine."
+          ],
+          "cost": "A machine bills by the hour until it is dropped or hibernated.",
+          "trust": "untrusted"
+        }
+      },
+      "commit": {
+        "answer": {
+          "output": {
+            "input": {
+              "region": "fra",
+              "size": "2x8"
+            }
+          },
+          "trust": "untrusted"
+        }
+      }
+    },
+    {
+      "id": "boxd.exec",
+      "preview": {
+        "answer": {
+          "output": {
+            "input": {
+              "workId": "review-api",
+              "command": [
+                "git",
+                "status",
+                "--short"
+              ]
+            }
+          },
+          "changes": [
+            "Run `git status --short` on the work review-api machine and return the exit code and its output.",
+            "It asks even at access all, and it refuses a hibernated machine unless wake is true."
+          ],
+          "trust": "untrusted"
+        }
+      },
+      "commit": {
+        "answer": {
+          "output": {
+            "input": {
+              "workId": "review-api",
+              "command": [
+                "git",
+                "status",
+                "--short"
+              ]
+            }
+          },
+          "trust": "untrusted"
+        }
+      }
+    },
+    {
+      "id": "boxd.drop",
+      "preview": {
+        "answer": {
+          "output": {
+            "input": {
+              "workId": "review-api"
+            }
+          },
+          "changes": [
+            "Destroy the work review-api machine and close the work.",
+            "Every commit, path and session mark must already be saved or pushed, or the call refuses; once dropped the machine is gone."
+          ],
+          "trust": "untrusted"
+        }
+      },
+      "commit": {
+        "answer": {
+          "output": {
+            "input": {
+              "workId": "review-api"
+            }
+          },
+          "trust": "untrusted"
+        }
+      }
+    }
+  ],
   "events": {
     "emitted": [
       "changed"
     ],
     "status": {
       "name": "boxd",
-      "version": "0.1.3",
+      "version": "0.0.0",
       "host": {
         "version": "2.4.1",
         "range": ">=2.4.1 <2.5.0",
@@ -149,36 +412,197 @@
       "nextStep": null
     }
   },
+  "grants": {
+    "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAbpI0PzoFe3hepk31ufbBJmWMIoc3dZ+20GUcuGlplmg=\n-----END PUBLIC KEY-----\n",
+    "cases": [
+      {
+        "name": "valid",
+        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL2JveGQtcGx1Z2luIiwiY29uc3VtZXIiOiJleGFtcGxlLWFwcCIsImNhcGFiaWxpdHkiOiJib3hkLmRyb3AiLCJhY2NvdW50IjoiZGVmYXVsdCIsInNjb3BlIjp7fSwiYWN0IjoiYm94ZC5kcm9wIiwiZGlnZXN0Ijoic2hhMjU2OmIxNWZiNWY2MTQxYmZjZDc4NGRkYjE4ZThlNTFhMTNmODdiYTM5ZDFkNzI4NmM0NDY3NzQ4OTFjOTllMDBlZDEiLCJtYW5pZmVzdCI6InNoYTI1NjowMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwiaWF0IjoxNzY1MDAwMDAwLCJleHAiOjE3NjUwMDAwNjAsImp0aSI6Imp0aS1maXh0dXJlLTEiLCJjZm0iOnRydWV9.34fIQ5CLVXQjBYAEAwvIW-HDipCrqOJngUr6i9tXJXbYZ0iv3cvtTOujacLPFUS0BKPWg4aURQSUTdRMpREtCw",
+        "input": {
+          "workId": "review-api"
+        },
+        "request": {
+          "act": "boxd.drop",
+          "actions": {
+            "boxd.drop": "required"
+          },
+          "audience": "@we-the-rebel-alliance/boxd-plugin",
+          "consumer": "example-app",
+          "capability": "boxd.drop",
+          "account": "default",
+          "scope": {},
+          "manifest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+          "now": 1765000030,
+          "input": {
+            "workId": "review-api"
+          }
+        },
+        "store": {
+          "used": []
+        },
+        "expect": {
+          "ok": true
+        }
+      },
+      {
+        "name": "wrong-aud",
+        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJzb21lb25lLWVsc2UiLCJjb25zdW1lciI6ImV4YW1wbGUtYXBwIiwiY2FwYWJpbGl0eSI6ImJveGQuZHJvcCIsImFjY291bnQiOiJkZWZhdWx0Iiwic2NvcGUiOnt9LCJhY3QiOiJib3hkLmRyb3AiLCJkaWdlc3QiOiJzaGEyNTY6YjE1ZmI1ZjYxNDFiZmNkNzg0ZGRiMThlOGU1MWExM2Y4N2JhMzlkMWQ3Mjg2YzQ0Njc3NDg5MWM5OWUwMGVkMSIsIm1hbmlmZXN0Ijoic2hhMjU2OjAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAiLCJpYXQiOjE3NjUwMDAwMDAsImV4cCI6MTc2NTAwMDA2MCwianRpIjoianRpLWZpeHR1cmUtMiIsImNmbSI6dHJ1ZX0.gyynbihAmAsKAD-djqs96IAVxEJevMpfIKrxFiKBPrxiF_ns9-KMrYjc6OmF4TZ4SauRm6X6dd9bUKIZBkkuDw",
+        "input": {
+          "workId": "review-api"
+        },
+        "request": {
+          "act": "boxd.drop",
+          "actions": {
+            "boxd.drop": "required"
+          },
+          "audience": "@we-the-rebel-alliance/boxd-plugin",
+          "consumer": "example-app",
+          "capability": "boxd.drop",
+          "account": "default",
+          "scope": {},
+          "manifest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+          "now": 1765000030,
+          "input": {
+            "workId": "review-api"
+          }
+        },
+        "store": {
+          "used": []
+        },
+        "expect": {
+          "ok": false,
+          "code": "GRANT_AUDIENCE_MISMATCH"
+        }
+      },
+      {
+        "name": "replayed",
+        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL2JveGQtcGx1Z2luIiwiY29uc3VtZXIiOiJleGFtcGxlLWFwcCIsImNhcGFiaWxpdHkiOiJib3hkLmRyb3AiLCJhY2NvdW50IjoiZGVmYXVsdCIsInNjb3BlIjp7fSwiYWN0IjoiYm94ZC5kcm9wIiwiZGlnZXN0Ijoic2hhMjU2OmIxNWZiNWY2MTQxYmZjZDc4NGRkYjE4ZThlNTFhMTNmODdiYTM5ZDFkNzI4NmM0NDY3NzQ4OTFjOTllMDBlZDEiLCJtYW5pZmVzdCI6InNoYTI1NjowMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwiaWF0IjoxNzY1MDAwMDAwLCJleHAiOjE3NjUwMDAwNjAsImp0aSI6Imp0aS1maXh0dXJlLTMiLCJjZm0iOnRydWV9.TLjKiqXg0IjpAFrOLYLUTN4E-8ICQ7YKYOGlGoGZ_etFLaI17NJOHXSlvuSvUAjnNgJ4QXbkWavUd8pnCcyzBQ",
+        "input": {
+          "workId": "review-api"
+        },
+        "request": {
+          "act": "boxd.drop",
+          "actions": {
+            "boxd.drop": "required"
+          },
+          "audience": "@we-the-rebel-alliance/boxd-plugin",
+          "consumer": "example-app",
+          "capability": "boxd.drop",
+          "account": "default",
+          "scope": {},
+          "manifest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+          "now": 1765000030,
+          "input": {
+            "workId": "review-api"
+          }
+        },
+        "store": {
+          "used": [
+            "jti-fixture-3"
+          ]
+        },
+        "expect": {
+          "ok": false,
+          "code": "GRANT_REPLAYED"
+        }
+      },
+      {
+        "name": "expired",
+        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL2JveGQtcGx1Z2luIiwiY29uc3VtZXIiOiJleGFtcGxlLWFwcCIsImNhcGFiaWxpdHkiOiJib3hkLmRyb3AiLCJhY2NvdW50IjoiZGVmYXVsdCIsInNjb3BlIjp7fSwiYWN0IjoiYm94ZC5kcm9wIiwiZGlnZXN0Ijoic2hhMjU2OmIxNWZiNWY2MTQxYmZjZDc4NGRkYjE4ZThlNTFhMTNmODdiYTM5ZDFkNzI4NmM0NDY3NzQ4OTFjOTllMDBlZDEiLCJtYW5pZmVzdCI6InNoYTI1NjowMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwiaWF0IjoxNzY0OTk5ODgwLCJleHAiOjE3NjQ5OTk5NDAsImp0aSI6Imp0aS1maXh0dXJlLTQiLCJjZm0iOnRydWV9.nagb4K20ttmg4e1D88tbwBLu-taEMx4a8lCvxb1pcX4m9YsNgD9horebwoZPYDfalWB9riO-Jpo68GsNFskYAA",
+        "input": {
+          "workId": "review-api"
+        },
+        "request": {
+          "act": "boxd.drop",
+          "actions": {
+            "boxd.drop": "required"
+          },
+          "audience": "@we-the-rebel-alliance/boxd-plugin",
+          "consumer": "example-app",
+          "capability": "boxd.drop",
+          "account": "default",
+          "scope": {},
+          "manifest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+          "now": 1765000030,
+          "input": {
+            "workId": "review-api"
+          }
+        },
+        "store": {
+          "used": []
+        },
+        "expect": {
+          "ok": false,
+          "code": "GRANT_EXPIRED"
+        }
+      },
+      {
+        "name": "digest-mismatch",
+        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL2JveGQtcGx1Z2luIiwiY29uc3VtZXIiOiJleGFtcGxlLWFwcCIsImNhcGFiaWxpdHkiOiJib3hkLmRyb3AiLCJhY2NvdW50IjoiZGVmYXVsdCIsInNjb3BlIjp7fSwiYWN0IjoiYm94ZC5kcm9wIiwiZGlnZXN0Ijoic2hhMjU2OmIxNWZiNWY2MTQxYmZjZDc4NGRkYjE4ZThlNTFhMTNmODdiYTM5ZDFkNzI4NmM0NDY3NzQ4OTFjOTllMDBlZDEiLCJtYW5pZmVzdCI6InNoYTI1NjowMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwiaWF0IjoxNzY1MDAwMDAwLCJleHAiOjE3NjUwMDAwNjAsImp0aSI6Imp0aS1maXh0dXJlLTUiLCJjZm0iOnRydWV9.OmkQM_zQSVFAOzy_TDAP31y8rZHjV16gKQXlj8nWCc8uumWCgEpgGwqY9A9KK_U_a9WIwuX393FZg2cKhAXxCg",
+        "input": {
+          "workId": "another-work"
+        },
+        "request": {
+          "act": "boxd.drop",
+          "actions": {
+            "boxd.drop": "required"
+          },
+          "audience": "@we-the-rebel-alliance/boxd-plugin",
+          "consumer": "example-app",
+          "capability": "boxd.drop",
+          "account": "default",
+          "scope": {},
+          "manifest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+          "now": 1765000030,
+          "input": {
+            "workId": "another-work"
+          }
+        },
+        "store": {
+          "used": []
+        },
+        "expect": {
+          "ok": false,
+          "code": "GRANT_DIGEST_MISMATCH"
+        }
+      }
+    ]
+  },
   "rpc": {
     "inputs": {
-      "ensure": {
+      "plan_ensure": {
         "workId": "review-api"
       },
-      "submit": {
+      "plan_submit": {
         "workId": "review-api",
-        "text": "Check the tests."
+        "text": "Review the API and report."
       },
-      "harvest": {
+      "plan_harvest": {
         "workId": "review-api"
       },
-      "sleep": {
+      "plan_sleep": {
         "workId": "review-api"
       },
-      "resume": {
+      "plan_resume": {
         "workId": "review-api"
       },
-      "reassign": {
+      "plan_reassign": {
         "from": "review-api",
-        "to": "review-api-2"
+        "to": "review-docs"
       },
-      "golden": {},
-      "exec": {
+      "plan_golden": {
+        "region": "fra",
+        "size": "2x8"
+      },
+      "plan_exec": {
         "workId": "review-api",
         "command": [
-          "true"
+          "git",
+          "status",
+          "--short"
         ]
       },
-      "drop": {
+      "plan_drop": {
         "workId": "review-api"
       }
     }

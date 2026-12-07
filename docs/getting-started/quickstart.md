@@ -1,24 +1,30 @@
 # Quick start
 
-A work is one task with one id. Five calls take it from nothing to a transcript, its files and its git on this machine.
+A work is one task with one id. Every write is a declared action: call the method's `plan_` form with the input, read
+what it says it will change, then call the method itself with `{ planId }`, the id the plan answers. The plan writes
+nothing, and the commit runs only what the plan showed.
 
 Run these in an OpenCode session, where the plugin's `tools.boxd` calls are available:
 
 ```js
 // 1. Make the work exist, set up and ready on its own machine.
-await tools.boxd.ensure({ workId: "docs-fix", repo: { url: "https://github.com/<owner>/<repo>" } })
+const plan = await tools.boxd.plan_ensure({ workId: "docs-fix", repo: "https://github.com/<owner>/<repo>" })
+await tools.boxd.ensure({ planId: plan.planId })
 
-// 2. Give it the task. The call returns once the prompt is admitted.
-await tools.boxd.submit({ workId: "docs-fix", text: "Fix the failing test, then call boxd_done with the summary." })
+// 2. Give it the task. The commit returns once the prompt is admitted.
+const prompt = await tools.boxd.plan_submit({ workId: "docs-fix", text: "Fix the failing test, then call boxd_done with the summary." })
+await tools.boxd.submit({ planId: prompt.planId })
 
-// 3. Follow it: phase, saved state, the newest messages and the cost.
+// 3. Follow it: phase, saved state, the newest messages and the cost. A read, so no plan.
 await tools.boxd.job({ workId: "docs-fix", tail: 5, cost: true })
 
 // 4. Bring its session tree, files and git back here.
-await tools.boxd.harvest({ workId: "docs-fix" })
+const back = await tools.boxd.plan_harvest({ workId: "docs-fix" })
+await tools.boxd.harvest({ planId: back.planId })
 
 // 5. Hibernate it when it is idle, or drop it when it is saved and pushed.
-await tools.boxd.sleep({ workId: "docs-fix" })
+const asleep = await tools.boxd.plan_sleep({ workId: "docs-fix" })
+await tools.boxd.sleep({ planId: asleep.planId })
 ```
 
 `ensure` returns when the guest's OpenCode is up. With `repo`, it starts from that repository's warm image when one

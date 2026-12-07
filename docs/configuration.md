@@ -19,6 +19,7 @@ Every option is optional. Set them under the plugin entry in `opencode.json`.
 | `goldenPrefix` | string | `"oc-golden"` | Golden image names are <goldenPrefix>-<opencode version>-<size>. |
 | `goldenBase` | string | `"stock"` | What a golden build starts from: stock, or a snapshot name in the region it lives in. |
 | `goldenSetup` | string | — | An absolute path here to a script the golden builder runs before the scrub. |
+| `actionKeys` | string | — | An absolute path to the host's action-grant public keys, written from the host's published half: { keys: { kid: PEM }, revoked?: [kid] }. With none, no key is trusted and every action grant is refused with GRANT_INVALID (GRANT_KEY_UNKNOWN); an agent session's permission ask needs none of it. |
 | `warm` | array | `[]` | Repositories whose checkouts, toolchains and dependencies a warm image carries, each { repo, ref?, setup? }, where setup is an absolute path here to the script that installs them; golden with repo builds one. |
 | `buildGolden` | `auto` \| `never` | `"auto"` | Whether boxd_ensure builds a missing golden image itself, or refuses with a next step. |
 | `notices` | `wake` \| `queue` \| `off` | `"wake"` | How a work's change reaches its session: yes, queue for when it is idle, or no notice. |
@@ -100,16 +101,17 @@ selector: `key=value` matches that value, and a bare key matches the label's pre
 `"keep": ["role=lead", "runner"]` keeps a machine whose `role` is `lead`, and any machine that carries a `runner`
 label.
 
-`boxd_ensure` with `select: "orphans"` adopts every actionable orphan that `/boxd` lists. It reads the guest's
-`describe`, writes a record from the machine's folder, repository and root session, and sets this ledger's labels. It
+`boxd_plan_ensure` with `select: "orphans"`, then its commit, adopts every actionable orphan that `/boxd` lists. The
+commit reads the guest's `describe`, writes a record from the machine's folder, repository and root session, and sets
+this ledger's labels. It
 runs no setup, clone, upgrade or resize. `workIds` names the orphans to adopt, and `limit` takes at most that many
 eligible ones in machine name then region order, so a large organisation is cleared in bounded batches. A busy orphan,
 or one waiting on a person, is adopted and left running; one whose `describe` fails is skipped with its error. A
 dry run answers the same skip reasons the call would, with no next step only on an orphan it can adopt.
 
-An adopted orphan is removed by rule: `boxd_harvest` with `select: "adopted-idle"` saves every adopted orphan whose
-sessions are idle or absent and that waits on no person, then `boxd_drop` with the same select removes each that passes
-drop's whole guard. A busy or waiting adopted orphan is never selected. A work whose machine matches a `keep` selector
+An adopted orphan is removed by rule: the `plan_harvest` and `harvest` pair with `select: "adopted-idle"` saves every
+adopted orphan whose sessions are idle or absent and that waits on no person, then the `plan_drop` and `drop` pair with
+the same select removes each that passes drop's whole guard. A busy or waiting adopted orphan is never selected. A work whose machine matches a `keep` selector
 is left out, even after this ledger adopted it: `keep` names machines owned elsewhere, so `/boxd` gives it no `adopted`
 attention line. One that fails the guard stays, with its refusal and the next step in the drop answer, and `/boxd` lists
 it in attention.
@@ -122,7 +124,7 @@ A small project that may place machines only in Frankfurt, at 2 vCPU and 8 GiB:
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.1.3",
+      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.0.0",
       "options": {
         "access": "ask-changes",
         "regions": ["fra"],
@@ -147,8 +149,8 @@ A project with a git identity and a machine budget that refuses rather than warn
 ```
 
 - `slotsPerMachine` caps how many open works one shared machine may hold, 4 by default. A work joins a shared machine
-  with `boxd_ensure({ machine: "<name>" })`: the first work that names it creates `oc-shared-<name>` at that work's
-  region and size, later works join it, and a differing size or region is refused rather than resizing the machine. Each
+  with `boxd_plan_ensure({ machine: "<name>" })` and its commit: the first work that names it creates `oc-shared-<name>`
+  at that work's region and size, later works join it, and a differing size or region is refused rather than resizing the machine. Each
   slot has its own folder, password, OpenCode server, logs and declared variables, and `submit`, `job`, `read`,
   `harvest` and the watcher act on that slot alone; a harvest of a sleeping slot work starts that slot's server first.
   A slot work's `drop` removes only its slot and releases the shared

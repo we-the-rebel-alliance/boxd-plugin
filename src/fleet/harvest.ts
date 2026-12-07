@@ -64,11 +64,15 @@ export function checkHarvest(input: Record<string, unknown>): HarvestItem {
     throw boxdError("NAME_INVALID", "files must be a list of paths inside the work tree.", { field: "files" })
   }
   const files = ((input.files as string[] | undefined) ?? []).map((path, index) => {
+    let inside: string
     try {
-      return assertWorkPath(path)
+      inside = assertWorkPath(path)
     } catch {
       throw boxdError("PATH_REFUSED", `files[${index}] "${path}" is not a path inside the work tree: relative, with no "..".`, { field: `files[${index}]` })
     }
+    // The same character rule `destination` applies when the file is copied: one path rule for the preview and the commit.
+    if (!COPYABLE.test(inside)) throw boxdError("PATH_REFUSED", `files[${index}] "${inside}" has a character machine cp cannot carry.`, { field: `files[${index}]` })
+    return inside
   })
   if (new Set(files).size !== files.length) throw boxdError("NAME_INVALID", "files names a path twice.", { field: "files" })
   const to = optionalString(input.to, "to")

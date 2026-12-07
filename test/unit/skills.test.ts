@@ -134,7 +134,7 @@ describe("the boxd-sessions skill", () => {
     expect(architecture).toContain("backups.period")
     expect(architecture).toContain("24h")
     expect(architecture).toContain("`/boxd` and `status` show the machine")
-    expect(architecture).toContain('boxd_ensure({ select: "registry" })')
+    expect(architecture).toContain('boxd_plan_ensure({ select: "registry" })')
     const security = read("docs/security.md")
     expect(security).toContain("The registry machine")
     expect(security).toContain("patches, untracked files and `ledger-id`")
@@ -148,8 +148,8 @@ describe("the boxd-sessions skill", () => {
     for (const phrase of [
       "boxd auth login",
       "Install the plugin",
-      'tools.boxd.ensure({ select: "registry", dryRun: true })',
-      'tools.boxd.ensure({ select: "registry" })',
+      'tools.boxd.plan_ensure({ select: "registry", dryRun: true })',
+      'tools.boxd.plan_ensure({ select: "registry" })',
       'ledger: "<the ledger id>"',
       "untracked sets",
       "`/boxd`",

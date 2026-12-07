@@ -234,7 +234,9 @@ await tools.automation.create({
   action: {
     type: "code",
     code: String.raw`
-      const result = await tools.boxd.golden({ warm: "all", rebuild: true })
+      const plan = await tools.boxd.plan_golden({ warm: "all", rebuild: true })
+      // A commit answers { output: { input, receipt }, trust }: the rebuild's own answer is under output.receipt.
+      const result = (await tools.boxd.golden({ planId: plan.planId })).output.receipt
       const failures = result.failures ?? []
       const building = result.building ?? []
       const state = { built: result.images.length, building: building.length, failed: failures.length }
@@ -263,4 +265,5 @@ await tools.automation.create({
   region has a free builder, so a second run made while builds are running starts no more than the free slots. The
   recipe reports both as a count, not as a failure.
 - A prune removes a warm image whose repository is no longer in `warm`, or whose OpenCode version is not current,
-  unless an open work records it. Call `tools.boxd.golden({ prune: true })` after the rebuild when you need it.
+  unless an open work records it. Call `tools.boxd.plan_golden({ prune: true })`, then its commit, after the rebuild
+  when you need it.

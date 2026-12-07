@@ -6,6 +6,7 @@ runs every stage CI runs, in order, and stops at the first failure. `node script
 | Stage | What it proves |
 |---|---|
 | `lint` | Biome's rules over the source, the tests and the scripts. |
+| `brand` | `scripts/check-brand.mjs --self-test`, then the guard over every tracked file: a plugin names no product of ours. |
 | `typecheck` | `tsc --noEmit` against `tsconfig.json`. |
 | `bundle` | `dist/index.js` builds from `src/index.ts`. |
 | `unit` | The handlers, the ledger, the fleet, the cost, the watch, the options and the CLI and guest ports, against fakes. |

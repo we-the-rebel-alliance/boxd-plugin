@@ -227,6 +227,30 @@ export async function attempt(host: Host, sessionID: string, agent: string, tool
   }
 }
 
+/**
+ * One write through its declared action: the plan first, then the commit with the planId it answered.
+ *
+ * Every write-capable tool is a `commits: plan_<name>` method that takes only `{ planId }`, so a test that wants to make
+ * a change calls this and the write runs the plan's own input, exactly as a person's confirmation does. `decision` is
+ * answered on whichever call asks first, the plan or the commit.
+ */
+export async function change(host: Host, sessionID: string, agent: string, tool: string, decision: "once" | "always" | "reject", input: Record<string, unknown> = {}) {
+  const method = tool.startsWith("boxd_") ? tool.slice("boxd_".length) : tool
+  const plan = await attempt(host, sessionID, agent, `boxd_plan_${method}`, decision, input)
+  if (!plan.ok) return plan
+  const planId = (plan.output as Record<string, unknown> | undefined)?.["planId"]
+  if (typeof planId !== "string") return { ...plan, ok: false, error: `${tool} planned no planId` }
+  const committed = await attempt(host, sessionID, agent, tool, decision, { planId })
+  if (!committed.ok) return committed
+  // A commit answers `{ output: { input, receipt }, trust }` (contract §8), so a test reads the write's own receipt as
+  // its output, exactly as before, and the §8 envelope is checked here once instead of at every call site.
+  const answer = committed.output as Record<string, unknown> | undefined
+  if (answer?.["trust"] !== "untrusted" || typeof answer["output"] !== "object" || answer["output"] === null) {
+    return { ...committed, ok: false, error: `${tool} did not answer { output, trust: "untrusted" }: ${JSON.stringify(answer)}` }
+  }
+  return { ...committed, output: (answer["output"] as { readonly receipt?: unknown }).receipt as Record<string, unknown> | undefined }
+}
+
 export const agentRules = async (host: Host) =>
   new Map((await host.client.agent.list({ location: host.location })).data.map((agent) => [agent.id as string, agent.permissions as Rule[]]))
 

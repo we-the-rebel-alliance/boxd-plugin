@@ -10,8 +10,8 @@ The rule throughout: no running work loses its session, and the host never stops
 
 ## How the move works
 
-- **The old works move in place.** `boxd_ensure({ select: "orphans" })` takes over a machine the earlier plugin
-  started. It copies the old OpenCode server's sign-in to this plugin's helper, so it speaks to the same running server
+- **The old works move in place.** `boxd_plan_ensure({ select: "orphans" })` and its commit take over a machine the
+  earlier plugin started. The commit copies the old OpenCode server's sign-in to this plugin's helper, so it speaks to the same running server
   and the same root session. It then fences the earlier plugin off: a stub answers every call from it with
   `WORK_MOVED`, and the old helper is kept as `~/.opencode-boxd/guest.py.moved`. Last, it writes this ledger's labels
   and record. It never starts, stops or prompts the session. A busy work is adopted and left running.
@@ -35,10 +35,10 @@ The rule throughout: no running work loses its session, and the host never stops
 | The external boxd CLI | `boxd --help` | the laptop CLI, signed in (`boxd auth` shows the org) |
 | No git integration | `boxd manage integrations` | Git is listed under "Available to connect" |
 | Placeholders only | `boxd env list` | `GH_TOKEN` and each model key are secrets bound to their hosts |
-| The release | `git ls-remote https://github.com/we-the-rebel-alliance/boxd-plugin refs/tags/v0.1.3` | one line |
+| The release | `git ls-remote https://github.com/we-the-rebel-alliance/boxd-plugin refs/tags/v0.0.0` | one line |
 
-`v0.1.3` is the newest tag that carries the in-place takeover: the first release after v0.1.2. Do not use v0.1.2 or
-earlier, which skip the old works. If that release is not cut yet, stop here and use it when it is.
+The release named in the check above carries the in-place takeover. If it is not cut yet, stop here and use it when it
+is.
 
 Write down, from service A: its plugin entry and options, every automation that calls `tools.boxd.*` (with its
 trigger and code), and the count of open works in `/boxd`.
@@ -71,7 +71,7 @@ skills, MCP servers), and this plugin entry:
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.1.3",
+      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.0.0",
       "options": {
         "keep": ["owner=opencode-boxd"],
         "automation": "off"
@@ -98,11 +98,13 @@ Start B from a folder outside A's project tree, so that no project `opencode.jso
 In a session on B:
 
 ```js
-await tools.boxd.ensure({ workId: "mig-canary", repo: { url: "https://github.com/<owner>/<repo>" }, env: ["GH_TOKEN", "<the model key names the works use>"], wait: "ready" })
-await tools.boxd.submit({ workId: "mig-canary", text: "Open a draft pull request that adds one line to a scratch file on a branch named lane/mig-canary, then close it and delete the branch." })
+const ready = await tools.boxd.plan_ensure({ workId: "mig-canary", repo: "https://github.com/<owner>/<repo>", env: ["GH_TOKEN", "<the model key names the works use>"], wait: "ready" })
+await tools.boxd.ensure({ planId: ready.planId })
+const task = await tools.boxd.plan_submit({ workId: "mig-canary", text: "Open a draft pull request that adds one line to a scratch file on a branch named lane/mig-canary, then close it and delete the branch." })
+await tools.boxd.submit({ planId: task.planId })
 ```
 
-Then follow it with `boxd_job`, and `boxd_harvest` and `boxd_drop` it when it is done.
+Then follow it with `boxd_job`, and `plan_harvest`, `plan_drop` and their commits when it is done.
 
 - **Check:** `ensure` answers `ready`, with no `ACTS_AS_OPERATOR`. The pull request's author is the app the works act
   as, and it is closed. The first `ensure` also creates the registry machine `oc-reg-<ledger id>`. Leave it.
@@ -138,12 +140,13 @@ boxd machine label set oc-<id> owner opencode-boxd-moving --region <region>
 
 The old build still owns the machine through its `role=session` label, so A keeps driving it until it is fenced.
 
-In a session on B, run `boxd_ensure({ select: "orphans", dryRun: true })` first. The answer must list exactly
-`oc-<id>` as actionable. Any other actionable orphan is a machine to keep: add a selector for it to `keep`, and look
-again. Then run it for real: `boxd_ensure({ select: "orphans" })`.
+In a session on B, run `boxd_plan_ensure({ select: "orphans", dryRun: true })`, then its `boxd_ensure` commit, first.
+The commit's answer must list exactly `oc-<id>` as actionable. Any other actionable orphan is a machine to keep: add a selector for it to `keep`, and look
+again. Then run it for real: `boxd_plan_ensure({ select: "orphans" })`, then its commit.
 
 - **Check:** the result says `adopted` for `oc-<id>`. `boxd_job({ workId: "<id>" })` reads the old root session. A
-  `boxd_submit` to it, such as a question about what it did last, is answered in the same conversation. In A, the work
+  `plan_submit` and its commit to it, such as a question about what it did last, is answered in the same
+  conversation. In A, the work
   now fails with `WORK_MOVED`.
 - **Rollback:** give it back to A:
 
@@ -171,11 +174,11 @@ that watch those works to B, as in phase 2. When the batches are going cleanly, 
 
 The adopted works still run the server the old build started, with the whole machine environment. That is how they
 were already running, and they keep working. At each work's next idle moment, run
-`boxd_ensure({ workId, env: ["GH_TOKEN", ...] })` on B. It writes the done tool and restarts the work's server with only
-the declared variables. The session is kept in the machine's store, so it continues after the restart. While the
+`boxd_plan_ensure({ workId, env: ["GH_TOKEN", ...] })` on B, then its commit. The commit writes the done tool and
+restarts the work's server with only the declared variables. The session is kept in the machine's store, so it continues after the restart. While the
 session runs, the call answers `SESSION_BUSY`. Try again later.
 
-- **Check:** `ensure` answers `ready`, and the next `boxd_submit` continues the same conversation.
+- **Check:** the `ensure` commit answers `ready`, and the next `plan_submit` and commit continue the same conversation.
 - **Rollback:** none needed. A restart does not lose the session.
 
 Then set B's `automation` back to A's value (or remove it for the default).
@@ -185,7 +188,7 @@ Then set B's `automation` back to A's value (or remove it for the default).
 ### 7. Switch A's plugin entry
 
 Do this when A's `/boxd` lists no work it can still drive: every work is adopted, finished or dropped. In A's
-`opencode.json`, replace the old entry's `package` with `github:we-the-rebel-alliance/boxd-plugin#v0.1.3`, with the
+`opencode.json`, replace the old entry's `package` with `github:we-the-rebel-alliance/boxd-plugin#v0.0.0`, with the
 same options as B's entry. OpenCode reloads plugins when the file is saved.
 
 - **Check:** in the session that runs the host, `/boxd` shows the same works as B's, because both read
@@ -215,7 +218,7 @@ A work passes `ACTS_AS_OPERATOR` and still pushes branches and opens pull reques
    already runs this way.
 3. **git asks gh for credentials.** `gh auth setup-git` on the machine, or in the golden image's setup, makes git use
    `gh auth git-credential`, which hands git the placeholder.
-4. **The work declares the name.** `boxd_ensure({ ..., env: ["GH_TOKEN"] })`, so the work's OpenCode server, and every
+4. **The work declares the name.** `boxd_plan_ensure({ ..., env: ["GH_TOKEN"] })` and its commit, so the work's OpenCode server, and every
    command it runs, has it.
 
 The other option is `workSecrets`, with a `mint` command that prints a per-work token and a `revoke` command that the

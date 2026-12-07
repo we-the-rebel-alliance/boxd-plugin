@@ -102,6 +102,12 @@ export interface Options {
   readonly goldenBase: "stock" | string
   /** A laptop script, inside the project or an allowed root, run on every golden builder before the scrub. */
   readonly goldenSetup?: string
+  /**
+   * An absolute path to the host's action-grant public keys, written from the host's published half: `{ keys: { kid: PEM },
+   * revoked?: [kid] }`. With none, no key is trusted and every action grant is refused with `GRANT_KEY_UNKNOWN`: a
+   * plugin confirms a write from an app only when its operator has given it the host's key.
+   */
+  readonly actionKeys?: string
   /** The repositories a warm image carries; `golden` with a `repo` builds one. */
   readonly warm: readonly WarmRepository[]
   readonly buildGolden: BuildGolden
@@ -174,6 +180,7 @@ const ACCEPTED = {
   goldenPrefix: 'a lowercase name of up to 32 letters, digits or hyphens, starting with a letter ("oc-golden" by default)',
   goldenBase: '"stock" (the default) or a lowercase boxd snapshot name',
   goldenSetup: "an absolute path here to a script",
+  actionKeys: "an absolute path to the host action-grant public keys",
   warm: "an array of objects like { repo, ref, setup }: repo is an https://github.com/owner/repo URL, ref is a branch or tag, and setup is an absolute path here to a script (empty by default)",
   buildGolden: '"auto" (the default) or "never"',
   notices: '"wake" (the default), "queue" or "off"',
@@ -262,6 +269,8 @@ export function parseOptions(raw: unknown): Options {
     }
   }
   if (goldenSetup !== undefined && (typeof goldenSetup !== "string" || !goldenSetup.startsWith("/"))) throw wrong("goldenSetup", goldenSetup)
+  const actionKeys = input.actionKeys
+  if (actionKeys !== undefined && (typeof actionKeys !== "string" || !actionKeys.startsWith("/"))) throw wrong("actionKeys", actionKeys)
 
   const { warm } = input
   if (!Array.isArray(warm)) throw wrong("warm", warm)
@@ -392,6 +401,7 @@ export function parseOptions(raw: unknown): Options {
     goldenPrefix,
     goldenBase,
     ...(goldenSetup !== undefined ? { goldenSetup: goldenSetup as string } : {}),
+    ...(actionKeys !== undefined ? { actionKeys: actionKeys as string } : {}),
     warm: repositories,
     buildGolden: oneOf("buildGolden", input.buildGolden, BUILD_GOLDEN),
     notices: oneOf("notices", input.notices, NOTICES),

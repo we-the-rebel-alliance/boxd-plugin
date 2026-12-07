@@ -79,6 +79,56 @@ export function listable(
 export const WORK_ITEM = { workId: WORK }
 
 /**
+ * The same schema with a `title` on every property, at every depth, as `principles#190` invariant 4 asks of a declared
+ * action's input: a client renders a field label from it, and a missing one is a finding. A title already written is
+ * kept; one is otherwise derived from the property's name, and its `description` when it has one, so the manifest's
+ * action inputs stay the handlers' own schemas rather than a second copy that drifts.
+ */
+export function titled(schema: JsonSchema): JsonSchema {
+  const visit = (value: unknown, name?: string, branch = false): unknown => {
+    if (Array.isArray(value)) return value.map((item) => visit(item, undefined, branch))
+    if (typeof value !== "object" || value === null) return value
+    const source = value as Record<string, unknown>
+    const out: Record<string, unknown> = {}
+    for (const [key, item] of Object.entries(source)) {
+      if (key === "properties" && typeof item === "object" && item !== null && !Array.isArray(item)) {
+        const properties: Record<string, unknown> = {}
+        for (const [property, child] of Object.entries(item as Record<string, unknown>)) properties[property] = visit(child, property)
+        out[key] = properties
+        continue
+      }
+      out[key] = visit(item, undefined, key === "anyOf" || key === "oneOf" || key === "allOf")
+    }
+    // A named property, or a branch of a list form's `anyOf`, with no title gets the title a person reads: its
+    // description's first clause when it has one, otherwise its name in sentence case, and a union branch its type.
+    if ((name !== undefined || branch) && out["title"] === undefined) {
+      const description = typeof source["description"] === "string" ? source["description"] : undefined
+      out["title"] = description === undefined ? (name === undefined ? branchTitle(source) : sentence(name)) : firstClause(description)
+    }
+    return out
+  }
+  return visit(schema) as JsonSchema
+}
+
+/** A union branch's title from its type, when it has no description of its own. */
+function branchTitle(schema: Record<string, unknown>): string {
+  const type = typeof schema["type"] === "string" ? schema["type"] : "value"
+  return type === "string" ? "A work id" : type === "object" ? "An item's fields" : `A ${type}`
+}
+
+/** A property name as a title: `workId` reads "Work id", `maxBytes` reads "Max bytes". */
+function sentence(name: string): string {
+  const spaced = name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replaceAll("_", " ").toLowerCase()
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1)
+}
+
+/** A description's first clause, cut at a sentence end or a comma, and kept to one line of at most 60 characters. */
+function firstClause(description: string): string {
+  const line = description.split("\n")[0]!.split(/(?<=[.;])\s/)[0]!.replace(/[.;]$/, "")
+  return line.length > 60 ? `${line.slice(0, 57).trimEnd()}...` : line
+}
+
+/**
  * A selector instead of works: resolved at call time against a fresh listing and the ledger; the result lists every
  * matched work with its own result, and `dryRun` answers the match without acting.
  */
@@ -204,7 +254,7 @@ export const SUBMIT_INPUT = listable(
     },
     title: TITLE,
     notify: {
-      anyOf: [{ type: "boolean" }, { type: "string", pattern: SESSION_PATTERN }],
+      anyOf: [{ type: "boolean", title: "Every notice, or none" }, { type: "string", pattern: SESSION_PATTERN, title: "One session id" }],
       description: "Which session gets this work's notices: true (the root of the calling session), false (none), or a session id. Left out from a script, the existing subscription stays.",
     },
   },

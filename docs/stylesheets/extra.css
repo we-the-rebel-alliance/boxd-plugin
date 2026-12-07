@@ -1,6 +1,72 @@
+/*
+ * The site carries both faces it sets text in, from `docs/fonts/`: OpenMono 1.001 for every code surface and
+ * Inter 4.1 for normal text. Each directory holds its faces, its `OFL.txt`, and an `ATTRIBUTION.md` that pins
+ * the files by SHA-256; there is no package and no external request. `font-display: swap` paints the fallback
+ * at once, and the faces keep their own cell and line metrics, so a code block keeps its columns.
+ */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("../fonts/inter/InterVariable.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("../fonts/inter/InterVariable-Italic.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "OpenMono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../fonts/openmono/OpenMono-Regular.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "OpenMono";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../fonts/openmono/OpenMono-Italic.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "OpenMono";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("../fonts/openmono/OpenMono-SemiBold.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "OpenMono";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../fonts/openmono/OpenMono-Bold.woff2") format("woff2");
+}
+
+/* boxd-plugin's docs site: Material theme with self-hosted Inter and OpenMono. */
 :root {
   --md-primary-fg-color: #5b3fd6;
   --md-accent-fg-color: #f59e0b;
+  /* Prose keeps Inter, from `docs/fonts/inter/`, and the platform's own UI text font as its fallback. */
+  --md-text-font: "Inter";
+  /* `code`, `kbd` and `pre` are Material's code surfaces, and all three read this variable. */
+  --md-code-font: "OpenMono";
+}
+
+/* OpenMono's ligatures each keep their cells, so `calt` cannot break a code block's columns. */
+.md-typeset code,
+.md-typeset kbd,
+.md-typeset pre {
+  font-feature-settings: "kern", "calt";
 }
 
 .md-typeset code {

@@ -363,23 +363,32 @@ export async function resumeOne(machines: Machines, workId: string, context: Ite
   }
 }
 
-/** `boxd_resume`: one work, or many (a bare work id or `{ workId }` per item). */
-export async function runResume(machines: Machines, input: Record<string, unknown>, call: CallContext): Promise<ResumeResult | ListResult<ResumeResult>> {
-  const settings = listSettings(machines)
+/**
+ * `boxd_resume`'s input, checked: the keys it takes, each id a work id or `{ workId }`, and no id twice. `runResume` and
+ * the preview both call it, so a plan the commit would refuse is refused before anyone confirms it.
+ */
+export function parseResume(input: Record<string, unknown>): { readonly workId: string } | { readonly ids: readonly string[] } {
   const idOf = (value: unknown, field: string): string => {
     const id = typeof value === "string" ? value : value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).every((key) => key === "workId") ? (value as { workId?: unknown }).workId : undefined
     if (typeof id !== "string" || !WORK_ID.test(id)) throw boxdError("NAME_INVALID", `${field} must be a work id, or { workId }.`, { field })
     return id
   }
   for (const key of Object.keys(input)) if (key !== "workId" && key !== "works") throw boxdError("NAME_INVALID", `${key} is not an input of boxd_resume.`, { field: key })
-  if (input.works === undefined) {
-    const workId = idOf(input.workId, "workId")
-    return runOne({ signal: call.signal, ...settings }, (context) => resumeOne(machines, workId, context, call))
-  }
+  if (input.works === undefined) return { workId: idOf(input.workId, "workId") }
   if (!Array.isArray(input.works) || input.works.length < 1 || input.works.length > LIST_MAX_ITEMS) throw boxdError("NAME_INVALID", `works must be a list of 1 to ${LIST_MAX_ITEMS} work ids.`, { field: "works" })
   const ids = input.works.map((value, index) => idOf(value, `works[${index}]`))
   const duplicate = ids.findIndex((id, index) => ids.indexOf(id) !== index)
   if (duplicate !== -1) throw boxdError("NAME_INVALID", `works[${duplicate}] "${ids[duplicate]}" appears twice; name each work once.`, { field: `works[${duplicate}]` })
+  return { ids }
+}
+
+export async function runResume(machines: Machines, input: Record<string, unknown>, call: CallContext): Promise<ResumeResult | ListResult<ResumeResult>> {
+  const settings = listSettings(machines)
+  const parsed = parseResume(input)
+  if ("workId" in parsed) {
+    return runOne({ signal: call.signal, ...settings }, (context) => resumeOne(machines, parsed.workId, context, call))
+  }
+  const ids = parsed.ids
   return runList(
     ids,
     { signal: call.signal, ...settings, workId: (id) => id, success: (result) => result.state === "ready", pendingStates: ["starting"], again: (pending) => listCall("boxd_resume", pending, "ids") },

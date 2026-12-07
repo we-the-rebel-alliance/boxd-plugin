@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.0.0 (2026-12-07)
+
+The plugins `v0.0.0` wave: every plugin on one `plugin-contract` wave and a clean release.
+
+- **Every write is a declared action.** Each write-capable tool is a `boxd.<verb>` action in `capabilities.actions`,
+  previewed by a `plan_<commit>` read method (`plans: true`) that writes nothing and names the change, and committed by
+  the write method, which takes only the `planId` the plan answered. The action's input schema carries a `title` on every
+  property, at every depth, so a client validates a call and renders its fields before the plan runs. A commit answers
+  `{ output, trust: "untrusted" }`. See [docs/capabilities.md](docs/capabilities.md).
+- **Host-signed grants.** `register` carries an action-grant verifier: the plugin trusts the host's public keys the
+  operator writes to the `actionKeys` option, and spends each `jti` once in a file created with `link(2)` under the ledger
+  root, so an app with no agent can commit an action and a restart never forgets a spent grant. With no `actionKeys`
+  option no key is trusted, and every grant is refused with `GRANT_INVALID` (the verifier's own code is `GRANT_KEY_UNKNOWN`); an agent session's permission ask needs
+  none of it.
+- **OpenMono and Inter, self-hosted.** The docs site sets code in OpenMono 1.001 and text in Inter 4.1, both kept in
+  `docs/fonts/` with their licence and an `ATTRIBUTION.md` pinning each face by SHA-256. `mkdocs.yml` sets `font: false`,
+  so no page asks a font host.
+- **A brand guard.** `scripts/check-brand.mjs` reads every tracked file and every file not yet added, fails on one
+  occurrence of a product name, and carries `--self-test`; the `brand` job of CI runs it. The three product words
+  the organisation's guard names are the ones it refuses.
+- **The release calls the organisation's reusable workflow**, which writes `SHA256SUMS` with bare file names, so
+  `sha256sum -c SHA256SUMS` passes in a download folder. Nothing is published to npm: `private: true` stays.
+
 ## 0.1.3 (2026-12-06)
 
 - `boxd_ensure` with only `{ workId, labels }` on an open work relabels it: it records the labels and sets `work.*` on
