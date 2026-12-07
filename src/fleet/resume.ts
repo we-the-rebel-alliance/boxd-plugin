@@ -363,7 +363,6 @@ export async function resumeOne(machines: Machines, workId: string, context: Ite
   }
 }
 
-/** `boxd_resume`: one work, or many (a bare work id or `{ workId }` per item). */
 /**
  * `boxd_resume`'s input, checked: the keys it takes, each id a work id or `{ workId }`, and no id twice. `runResume` and
  * the preview both call it, so a plan the commit would refuse is refused before anyone confirms it.

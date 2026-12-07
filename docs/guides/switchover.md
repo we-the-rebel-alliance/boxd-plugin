@@ -140,8 +140,8 @@ boxd machine label set oc-<id> owner opencode-boxd-moving --region <region>
 
 The old build still owns the machine through its `role=session` label, so A keeps driving it until it is fenced.
 
-In a session on B, run `boxd_plan_ensure({ select: "orphans", dryRun: true })` first. The answer must list exactly
-`oc-<id>` as actionable. Any other actionable orphan is a machine to keep: add a selector for it to `keep`, and look
+In a session on B, run `boxd_plan_ensure({ select: "orphans", dryRun: true })`, then its `boxd_ensure` commit, first.
+The commit's answer must list exactly `oc-<id>` as actionable. Any other actionable orphan is a machine to keep: add a selector for it to `keep`, and look
 again. Then run it for real: `boxd_plan_ensure({ select: "orphans" })`, then its commit.
 
 - **Check:** the result says `adopted` for `oc-<id>`. `boxd_job({ workId: "<id>" })` reads the old root session. A

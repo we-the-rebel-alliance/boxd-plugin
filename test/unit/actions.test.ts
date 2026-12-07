@@ -83,6 +83,16 @@ describe("the declared actions", () => {
     ["reassign", { from: "a", to: "b", model: "bad" }],
     ["reassign", { from: "a", to: "b", title: "x\ny" }],
     ["reassign", { from: "a", to: "b", ref: "a/../b" }],
+    // `boxd.ensure`'s select pairing and argument rules, which `runEnsure` refuses before any machine is read.
+    ["ensure", { select: "orphans", ledger: "0123456789" }],
+    ["ensure", { select: "registry", workIds: ["review-api"] }],
+    ["ensure", { select: "registry", limit: 1 }],
+    ["ensure", { select: "orphans", workIds: ["review-api", "review-api"] }],
+    ["ensure", { select: "orphans", limit: 0 }],
+    ["ensure", { select: "registry", ledger: "not-hex" }],
+    ["ensure", { select: "bogus" }],
+    // The path character rule `checkHarvest` now applies, as `destination` does when it copies.
+    ["harvest", { workId: "review-api", files: ["a b.txt"] }],
   ]
 
   test.each(GAPS)("the preview refuses %s with an input the commit refuses: %j", async (commit, input) => {

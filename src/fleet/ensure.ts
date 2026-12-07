@@ -1616,6 +1616,32 @@ function orphanScope(input: Record<string, unknown>): { readonly workIds?: reado
   return { ...(workIds ? { workIds } : {}), ...(limit !== undefined ? { limit: limit as number } : {}) }
 }
 
+/**
+ * The `select` a call names, checked synchronously: which arguments each select takes, and the work ids and `limit`
+ * `select: "orphans"` accepts. `runEnsure` and the preview both call it, so a plan the commit would refuse is refused
+ * before anyone confirms it. It reads no port and touches no machine or ledger.
+ */
+export function checkEnsureSelect(input: Record<string, unknown>): "orphans" | "registry" | undefined {
+  const select = input.select
+  if (select === undefined) {
+    if (input.workIds !== undefined || input.limit !== undefined) {
+      throw invalid(input.workIds !== undefined ? "workIds" : "limit", `${input.workIds !== undefined ? "workIds" : "limit"} is taken only with select: "orphans".`)
+    }
+    return undefined
+  }
+  if (select !== "orphans" && select !== "registry") throw invalid("select", 'select must be "orphans" or "registry".')
+  if (select === "registry") {
+    if (input.workIds !== undefined || input.limit !== undefined) throw invalid(input.workIds !== undefined ? "workIds" : "limit", `${input.workIds !== undefined ? "workIds" : "limit"} is taken only with select: "orphans".`)
+    if (input.ledger !== undefined && (typeof input.ledger !== "string" || !LEDGER_ID.test(input.ledger))) {
+      throw invalid("ledger", 'ledger must be a ledger id: ten lowercase hex digits, such as "0123456789".')
+    }
+    return select
+  }
+  if (input.ledger !== undefined) throw invalid("ledger", 'ledger is taken only with select: "registry".')
+  orphanScope(input)
+  return select
+}
+
 /** One thing a call acts on: the machine the listing has for a work id, or a work id the call named that it has none for. */
 interface OrphanTarget {
   /** The run list's handle for the item: the named work id, or the machine's own. */
@@ -2021,9 +2047,7 @@ function restoredResult(record: WorkRecord, dryRun: boolean): OrphanResult {
 async function restoreRegistry(machines: Machines, input: Record<string, unknown>, call: CallContext): Promise<ListResult<OrphanResult>> {
   const op = opOf(call, "boxd_ensure")
   const { boxd, ledger, options } = machines.services
-  if (input.ledger !== undefined && (typeof input.ledger !== "string" || !LEDGER_ID.test(input.ledger))) {
-    throw invalid("ledger", 'ledger must be a ledger id: ten lowercase hex digits, such as "0123456789".')
-  }
+  // The ledger id is checked by `checkEnsureSelect`, which the caller ran before this.
   const existing = await ledger.list({ closed: true }, op)
   if (existing.length > 0) {
     throw boxdError("REGISTRY_NOT_EMPTY", `This ledger already has ${existing.length === 1 ? "1 record" : `${existing.length} records`}, so a restore would replace them; nothing was changed.`)
@@ -2086,18 +2110,9 @@ async function restoreRegistry(machines: Machines, input: Record<string, unknown
 export async function runEnsure(machines: Machines, input: Record<string, unknown>, call: CallContext, finishRename: (record: WorkRecord, op: OpContext) => Promise<WorkRecord>): Promise<EnsureResult | ListResult<EnsureResult | OrphanResult>> {
   const services = machines.services
   const settings = listSettings(machines)
-  if (input.select !== undefined) {
-    if (input.select === "registry") {
-      if (input.workIds !== undefined || input.limit !== undefined) throw invalid(input.workIds !== undefined ? "workIds" : "limit", `${input.workIds !== undefined ? "workIds" : "limit"} is taken only with select: "orphans".`)
-      return restoreRegistry(machines, input, call)
-    }
-    if (input.select !== "orphans") throw invalid("select", 'select must be "orphans" or "registry".')
-    if (input.ledger !== undefined) throw invalid("ledger", 'ledger is taken only with select: "registry".')
-    return adoptOrphans(machines, input, call)
-  }
-  if (input.workIds !== undefined || input.limit !== undefined) {
-    throw invalid(input.workIds !== undefined ? "workIds" : "limit", `${input.workIds !== undefined ? "workIds" : "limit"} is taken only with select: "orphans".`)
-  }
+  const select = checkEnsureSelect(input)
+  if (select === "registry") return restoreRegistry(machines, input, call)
+  if (select === "orphans") return adoptOrphans(machines, input, call)
   if (input.works === undefined) {
     const item = await parseItem(input, services, "ready")
     return runOne({ signal: call.signal, ...settings }, (context) => ensureOne(machines, item, context, call, finishRename))

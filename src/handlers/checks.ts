@@ -10,12 +10,12 @@
  * ledger: a preview must change nothing.
  */
 import { boxdError } from "../errors.js"
-import { assertWorkIdInput, listItems, oneOf, optionalBoolean, optionalInteger, optionalString } from "../fleet/sessions-common.js"
+import { assertWorkIdInput, listItems, oneOf, optionalBoolean } from "../fleet/sessions-common.js"
 import { checkDrop } from "../fleet/drop.js"
 import { checkExec } from "../fleet/exec.js"
 import { checkHarvest } from "../fleet/harvest.js"
 import { checkSubmit } from "../fleet/submit.js"
-import { parseItem } from "../fleet/ensure.js"
+import { checkEnsureSelect, parseItem } from "../fleet/ensure.js"
 import { checkGolden } from "../fleet/golden.js"
 import { parseReassign } from "../fleet/reassign.js"
 import { parseResume } from "../fleet/resume.js"
@@ -88,7 +88,8 @@ function each(works: unknown, shorthand: boolean, check: (item: Record<string, u
 export const CHECKS: Readonly<Record<string, ActionCheck>> = {
   ensure: async (input, { services }) => {
     selection("ensure", input, true)
-    if (input.select !== undefined) return
+    // The select's own pairing and argument rules, the same helper `runEnsure` calls.
+    if (checkEnsureSelect(input) !== undefined) return
     if (input.works !== undefined) {
       for (const key of Object.keys(input)) if (key !== "works") throw boxdError("NAME_INVALID", `Pass ${key} inside each item of works, not beside it.`, { field: key })
       if (!Array.isArray(input.works) || input.works.length < 1 || input.works.length > LIST_MAX_ITEMS) {
@@ -106,8 +107,6 @@ export const CHECKS: Readonly<Record<string, ActionCheck>> = {
   },
   submit: async (input) => {
     selection("submit", input, true)
-    // A `select` names its works at commit time, from the registry's match, so there is no item here to check.
-    if (input.select !== undefined) return
     if (input.works !== undefined) return each(input.works, false, (raw) => checkSubmit(raw))
     checkSubmit(input)
   },
@@ -125,7 +124,6 @@ export const CHECKS: Readonly<Record<string, ActionCheck>> = {
   },
   resume: async (input) => {
     selection("resume", input, true)
-    if (input.select !== undefined) return
     await parseResume(input)
   },
   reassign: async (input, { services }) => {
@@ -135,8 +133,6 @@ export const CHECKS: Readonly<Record<string, ActionCheck>> = {
   golden: async (input, { services }) => {
     selection("golden", input, false)
     checkGolden({ options: services.options }, input)
-    optionalInteger(input.timeout, "timeout", 1, 3_600)
-    optionalString(input.title, "title", 200)
   },
   exec: async (input) => {
     selection("exec", input, false)

@@ -15,7 +15,8 @@ Every write is a declared action: call a method's `plan_` form with the input, t
 the id the plan answers. The plan writes nothing and shows what would change; the commit runs only what the plan showed.
 This page writes the plan's input, and `{ planId }` is the only thing its commit takes.
 
-1. `tools.boxd.plan_ensure({ workId })` makes the work exist, set up and ready, and converges an existing work to the input:
+1. `tools.boxd.plan_ensure({ workId })`, then its commit, makes the work exist, set up and ready, and converges an
+   existing work to the input:
    `region`, `size`, `model`, `repo` and `ref` to clone, `git` (`{ name, email }`, never a token), `directory` for the
    folder here, and `env`, the names of the machine's variables the work's OpenCode may read, such as
    `["GH_TOKEN"]`. The work's OpenCode server starts without every other variable of the machine, but a session can still read them from boxd's variables file, a login shell or sudo; omit `env` to keep the recorded
@@ -84,8 +85,8 @@ recovers it in this order:
 
 1. Sign in with `boxd auth login`.
 2. Install the plugin from a release tag, as the README says, and load this skill.
-3. Run `tools.boxd.plan_ensure({ select: "registry", dryRun: true })`: the answer lists the works it would restore from the
-   registry and the newer works it would adopt. If the organisation has more than one registry, pass
+3. Run `tools.boxd.plan_ensure({ select: "registry", dryRun: true })`, then its commit: the commit's answer lists the
+   works it would restore from the registry and the newer works it would adopt. If the organisation has more than one registry, pass
    `ledger: "<the ledger id>"`; an ambiguous choice is refused with the list.
 4. Run `tools.boxd.plan_ensure({ select: "registry" })` without `dryRun`, then its commit. It copies the records, exports, patches and
    untracked sets down, checks every file against the copy's digest, takes the copy's ledger id, and adopts the works
@@ -105,8 +106,8 @@ A machine listing that fails is refused with the listing's own reason, never ans
 writes a record from the machine's folder, repository and root session, and sets this ledger's labels. It runs no setup,
 clone, upgrade or resize. `workIds` names the orphans to adopt, and `limit` takes at most that many eligible ones in
 machine name then region order, so a fleet of hundreds is cleared in bounded batches; a named work id with no adoptable
-orphan answers one `skipped` result, and no unrequested machine comes back. `dryRun` marks each orphan the call would
-skip with its reason and next step, so a `next` of none means it can be adopted. A busy orphan, or one waiting on a
+orphan answers one `skipped` result, and no unrequested machine comes back. `plan_ensure` with `dryRun` and its commit
+mark each orphan the call would skip with its reason and next step, so a `next` of none means it can be adopted. A busy orphan, or one waiting on a
 person, is adopted and left running; a hibernated orphan is woken for the read and left running. An orphan whose
 `describe` fails is skipped with its error. An adopted orphan is
 then removed by rule: `plan_harvest` with `select: "adopted-idle"` and its commit saves every adopted orphan whose
@@ -174,7 +175,8 @@ A drop refused for commits on no remote is `UNAVAILABLE` with a push-first next 
 ## Do not
 
 - Do not drop a work that is not saved; harvest it first.
-- Do not destroy a machine to restart a session: `tools.boxd.resume` wakes or rebuilds it from the saved transcript.
+- Do not destroy a machine to restart a session: `tools.boxd.plan_resume` and its commit wake or rebuild it from the
+  saved transcript.
 - Do not copy `opencode.db`, and do not treat a golden image as a transcript.
 - Do not run `boxd machine exec` by hand for what `tools.boxd.exec` does: it knows the work's region and machine.
 - Do not loop over single calls when one list call exists.

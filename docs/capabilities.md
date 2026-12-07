@@ -193,7 +193,7 @@ Every method, source, action and bus event the manifest declares.
   `ledger: "<id>"` names; when more than one matches and `ledger` is omitted, the refusal lists them), wakes it, copies
   every record, export, patch and `untracked/` set down, checks each digest, takes the copy's ledger id, and then adopts
   the works made after the last copy. A ledger with records is refused; a copy that fails a digest writes nothing;
-  `dryRun` lists what it would restore and adopt.
+  `plan_ensure` with `dryRun` and its commit answer the match list: the works it would restore and adopt.
 - **Orphans.** The fleet status classifies every machine as a work here, this ledger's registry, another ledger's work,
   kept by a `keep` selector, a golden builder, or an orphan with its reason and whether the plugin may act on it.
   `ensure` with
