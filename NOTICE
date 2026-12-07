@@ -3,7 +3,7 @@
 This package bundles the following third-party packages in `dist/index.js`. Each section names the package, its
 version and its SPDX licence, and carries that package's licence text verbatim from its published package.
 
-## @we-the-rebel-alliance/plugin-contract 0.1.1 (MIT)
+## @we-the-rebel-alliance/plugin-contract 0.4.1 (MIT)
 
 `dist/index.js` bundles **plugin-contract** (https://github.com/we-the-rebel-alliance/plugin-contract), the contract's
 runtime modules the plugin registers through, MIT, Copyright (c) 2026 Joe Broadhead. Its licence:

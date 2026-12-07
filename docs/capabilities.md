@@ -11,7 +11,7 @@ Every method, source, action and bus event the manifest declares.
 | `events_list` | read | none | `boxd.local.ledger.read` |
 | `job` | read | none | `boxd.machine.list`, `boxd.machine.exec`, `boxd.local.ledger.read` |
 | `read` | read | none | `boxd.machine.list`, `boxd.machine.exec` |
-| `probe` | read | none | — |
+| `probe` | read | none | none |
 | `ensure` | admin | none | `boxd.machine.new`, `boxd.machine.get`, `boxd.machine.list`, `boxd.machine.label.set`, `boxd.machine.resize`, `boxd.machine.reboot`, `boxd.machine.wake`, `boxd.machine.config.set`, `boxd.snapshots.save`, `boxd.machine.cp`, `boxd.machine.exec`, `boxd.manage.machine-limit` |
 | `submit` | write | none | `boxd.machine.list`, `boxd.machine.wake`, `boxd.machine.cp`, `boxd.machine.exec` |
 | `harvest` | export | none | `boxd.machine.wake`, `boxd.machine.exec`, `boxd.machine.cp`, `boxd.local.session.import` |
@@ -21,15 +21,15 @@ Every method, source, action and bus event the manifest declares.
 | `golden` | admin | none | `boxd.snapshots.list`, `boxd.snapshots.save`, `boxd.snapshots.remove`, `boxd.machine.new`, `boxd.machine.get`, `boxd.machine.resize`, `boxd.machine.reboot`, `boxd.machine.remove`, `boxd.machine.cp`, `boxd.machine.exec`, `boxd.env.list` |
 | `exec` | admin | none | `boxd.machine.get`, `boxd.machine.wake`, `boxd.machine.exec` |
 | `drop` | delete | none | `boxd.machine.get`, `boxd.machine.list`, `boxd.machine.exec`, `boxd.machine.remove` |
-| `plan_ensure` | read | none | — |
-| `plan_submit` | read | none | — |
-| `plan_harvest` | read | none | — |
-| `plan_sleep` | read | none | — |
-| `plan_resume` | read | none | — |
-| `plan_reassign` | read | none | — |
-| `plan_golden` | read | none | — |
-| `plan_exec` | read | none | — |
-| `plan_drop` | read | none | — |
+| `plan_ensure` | read | none | none |
+| `plan_submit` | read | none | none |
+| `plan_harvest` | read | none | none |
+| `plan_sleep` | read | none | none |
+| `plan_resume` | read | none | none |
+| `plan_reassign` | read | none | none |
+| `plan_golden` | read | none | none |
+| `plan_exec` | read | none | none |
+| `plan_drop` | read | none | none |
 
 ### Sources
 

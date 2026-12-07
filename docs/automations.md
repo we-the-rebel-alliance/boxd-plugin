@@ -6,7 +6,7 @@ automation reads it with `tools.boxd.events_list`, keeps the cursor in its durab
 <!-- generated:automations -->
 | Source | Method | Provider floor | Suggested | Signals |
 |---|---|---|---|---|
-| `boxd.works` | `tools.boxd.events_list` | — | 1 min | `bus` |
+| `boxd.works` | `tools.boxd.events_list` | none | 1 min | `bus` |
 <!-- /generated:automations -->
 
 ## An automation is a CodeAction

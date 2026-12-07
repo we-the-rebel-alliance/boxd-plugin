@@ -14,12 +14,12 @@ Every option is optional. Set them under the plugin entry in `opencode.json`.
 | `keep` | array | `[]` | Label selectors ("key=value", or a bare key) for machines owned elsewhere: a match is kept, never an orphan. |
 | `size` | `1x4` \| `2x8` \| `4x16` \| `8x32` | `"2x8"` | A new work's machine size, vCPU x GiB. |
 | `slotsPerMachine` | integer | `4` | The most open works one shared machine may hold. |
-| `git` | object | — | The guest's git identity for every new work. Never a token. |
+| `git` | object | none | The guest's git identity for every new work. Never a token. |
 | `workSecrets` | array | `[]` | Secrets each new work mints here and gives its OpenCode, each { name, mint, revoke? }: name is a variable name, and mint and revoke are argv run here with the work id appended. A mint's standard output is copied to the work's machine without passing through the ledger, an event, a log line, a tool's output or any argv; revoke runs at drop. |
 | `goldenPrefix` | string | `"oc-golden"` | Golden image names are <goldenPrefix>-<opencode version>-<size>. |
 | `goldenBase` | string | `"stock"` | What a golden build starts from: stock, or a snapshot name in the region it lives in. |
-| `goldenSetup` | string | — | An absolute path here to a script the golden builder runs before the scrub. |
-| `actionKeys` | string | — | An absolute path to the host's action-grant public keys, written from the host's published half: { keys: { kid: PEM }, revoked?: [kid] }. With none, no key is trusted and every action grant is refused with GRANT_INVALID (GRANT_KEY_UNKNOWN); an agent session's permission ask needs none of it. |
+| `goldenSetup` | string | none | An absolute path here to a script the golden builder runs before the scrub. |
+| `actionKeys` | string | none | An absolute path to the host's action-grant public keys, written from the host's published half: { keys: { kid: PEM }, revoked?: [kid] }. With none, no key is trusted and every action grant is refused with GRANT_INVALID (GRANT_KEY_UNKNOWN); an agent session's permission ask needs none of it. |
 | `warm` | array | `[]` | Repositories whose checkouts, toolchains and dependencies a warm image carries, each { repo, ref?, setup? }, where setup is an absolute path here to the script that installs them; golden with repo builds one. |
 | `buildGolden` | `auto` \| `never` | `"auto"` | Whether boxd_ensure builds a missing golden image itself, or refuses with a next step. |
 | `notices` | `wake` \| `queue` \| `off` | `"wake"` | How a work's change reaches its session: yes, queue for when it is idle, or no notice. |
@@ -28,7 +28,7 @@ Every option is optional. Set them under the plugin entry in `opencode.json`.
 | `autoSleepMinutes` | integer | `10` | Idle minutes before automation harvests and hibernates a finished work; 0 turns that step off. |
 | `orphanHours` | integer | `12` | A running, not-busy work no plugin call touched for this long is harvested and hibernated. |
 | `leaseDays` | integer | `0` | A delete-after lease renewed on activity, in days; 0 is off. |
-| `budget` | object | — | Machine cost per day, machine-hours and machine caps, warned about or refused at: daily in the organisation's billing currency, machine-hours this ledger's works may run per local day, machines this ledger may hold, the organisation's machine count, and caps by work label. |
+| `budget` | object | none | Machine cost per day, machine-hours and machine caps, warned about or refused at: daily in the organisation's billing currency, machine-hours this ledger's works may run per local day, machines this ledger may hold, the organisation's machine count, and caps by work label. |
 <!-- /generated:configuration -->
 
 ## Telemetry
@@ -124,7 +124,7 @@ A small project that may place machines only in Frankfurt, at 2 vCPU and 8 GiB:
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.0.0",
+      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.1.3",
       "options": {
         "access": "ask-changes",
         "regions": ["fra"],
