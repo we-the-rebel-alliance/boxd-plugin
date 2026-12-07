@@ -173,6 +173,7 @@ export const PREVIEW_CHECK: Readonly<Record<string, (input: Readonly<Record<stri
     boolean(input.partial, "partial")
   },
   resume: (input) => {
+    if (input.works === undefined && input.select === undefined) workId(input.workId)
     if (Array.isArray(input.works)) {
       const ids = input.works.map((item) => (typeof item === "string" ? item : plain(item) ? item.workId : undefined))
       const duplicate = ids.findIndex((id, index) => id !== undefined && ids.indexOf(id) !== index)
@@ -223,6 +224,7 @@ export const PREVIEW_CHECK: Readonly<Record<string, (input: Readonly<Record<stri
     }
   },
   exec: (input) => {
+    // `exec` is a single form: it names one work and takes no `works` or `select`.
     workId(input.workId)
     const command = input.command
     if (!Array.isArray(command) || command.length === 0 || !command.every((arg) => typeof arg === "string") || command[0] === "") {
@@ -233,10 +235,12 @@ export const PREVIEW_CHECK: Readonly<Record<string, (input: Readonly<Record<stri
     boolean(input.wake, "wake")
   },
   drop: (input) => {
-    workId(input.workId)
+    if (input.works === undefined && input.select === undefined) workId(input.workId)
     boolean(input.confirmGone, "confirmGone")
   },
-  sleep: (input) => workId(input.workId),
+  sleep: (input) => {
+    if (input.works === undefined && input.select === undefined) workId(input.workId)
+  },
 }
 
 /** The change each action's preview describes, by its commit method. */
