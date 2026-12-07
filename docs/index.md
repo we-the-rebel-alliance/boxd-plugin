@@ -38,6 +38,7 @@ boxd is that CLI's own.
 | Make the first work | [Quick start](getting-started/quickstart.md) |
 | Set every option | [Configuration](configuration.md) |
 | Read each method and event | [Capabilities](capabilities.md) |
+| Review credentials, grants and guards | [Security](security.md) |
 | React to a work's changes | [Automations](automations.md) |
 | Move from an earlier release | [Upgrading](guides/upgrading.md) |
 | Work on the plugin | [Architecture](development/architecture.md) |
