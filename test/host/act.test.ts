@@ -106,18 +106,21 @@ describe("the grant store", () => {
       account: "default",
       scope: {},
       act: "boxd.drop",
-      digest: "sha256:" + "a".repeat(64),
+      digest: `sha256:${"a".repeat(64)}`,
       manifest: MANIFEST_HASH,
       iat: 1,
-      exp: 100,
+      exp: Math.floor(Date.now() / 1000) + 60,
     }
     expect(await store.consume(claims)).toBe(true)
     expect(await store.consume(claims)).toBe(false)
     // A second store over the same root sees the receipt: the record is the file, not this process's memory.
     const other = createGrantStore(root)
     expect(await other.consume(claims)).toBe(false)
-    expect(await store.prune(50)).toBe(0)
-    expect(await store.prune(200)).toBe(1)
+    // A receipt is kept a day past its grant's `exp`, so a clock that ran behind cannot revive a spent grant.
+    const exp = Math.floor(Date.now() / 1000) + 60
+    expect(await store.prune(exp)).toBe(0)
+    expect(await store.prune(exp + 86_400)).toBe(0)
+    expect(await store.prune(exp + 86_401)).toBe(1)
     expect(await store.consume(claims)).toBe(true)
   })
 })
@@ -149,23 +152,47 @@ describe("the contract's act against this plugin", () => {
       // The grant verified in `register` and the commit reached its own handler: the plugin's guard then refuses the work
       // this fixture never made. A grant or schema failure would read GRANT_INVALID or SCHEMA_VIOLATION, so the refusal
       // the plugin wrote is what proves the whole path ran.
-      if (commit.ok && commit.phase === "commit") {
-        expect(commit.result.trust).toBe("untrusted")
-        expect(commit.result.output).toBeDefined()
-      } else if (!commit.ok) {
-        expect(commit.failure.code).toBe("INPUT_INVALID")
-        expect(commit.failure.message).toContain("No open work has the id")
-      }
-      if (commit.ok && commit.phase === "commit") {
-        expect(commit.result.trust).toBe("untrusted")
-        expect(commit.result.output).toBeDefined()
+      if (commit.ok) throw new Error("boxd.drop on a work that does not exist should have been refused")
+      expect(commit.failure.code).toBe("INPUT_INVALID")
+      expect(commit.failure.message).toContain("No open work has the id")
+    } finally {
+      await host.close()
+    }
+  })
+
+  test("succeeds on the commit phase: an ensured work hibernates under a host-signed grant", async () => {
+    const dir = mkdtempSync(join(realpathSync("/tmp"), "boxd-act-"))
+    const keys = hostKey(dir)
+    const host = await startHost({ options: { actionKeys: join(dir, "action-keys.json") } })
+    try {
+      const read = hostOf(host)
+      // Ensure the work first, so `sleep` has a machine to hibernate: the commit then succeeds, and `act` must check
+      // the commit's answer against the action's declared schema (`{ output: { input, receipt }, trust }`).
+      for (const action of ["boxd.ensure", "boxd.sleep"]) {
+        const preview = await act(read, { installed: installed(), action, grant: grantFor(action), consumer: "example-app", phase: "preview", input: action === "boxd.ensure" ? { workId: "review-api" } : { workId: "review-api" } })
+        if (!preview.ok || preview.phase !== "preview") throw new Error(`${action} preview failed: ${JSON.stringify(preview)}`)
+        const commit = await act(read, {
+          installed: installed(),
+          action,
+          grant: grantFor(action),
+          consumer: "example-app",
+          phase: "commit",
+          planId: preview.preview.planId,
+          grantToken: tokenOf(keys, preview.preview.planId, action),
+        })
+        if (!commit.ok) throw new Error(`${action} commit failed: ${commit.failure.code} ${commit.failure.message}`)
+        expect(commit.phase).toBe("commit")
+        if (commit.phase === "commit") {
+          expect(commit.result.trust).toBe("untrusted")
+          expect(commit.result.output).toBeDefined()
+        }
       }
     } finally {
       await host.close()
     }
   })
 
-  test("refuses a commit with no grant, and one whose grant was already spent", async () => {
+  test("refuses a commit with no grant, and a grant signed for another plan's digest", async () => {
     const dir = mkdtempSync(join(realpathSync("/tmp"), "boxd-act-"))
     const keys = hostKey(dir)
     const host = await startHost({ options: { actionKeys: join(dir, "action-keys.json") } })
@@ -178,10 +205,10 @@ describe("the contract's act against this plugin", () => {
       const noGrant = await act(read, request)
       expect(noGrant.ok).toBe(false)
       if (!noGrant.ok) expect(noGrant.failure.code).toBe("PERMISSION_DENIED")
-      // A plan commits once, so the replay is proved with a second plan and the first plan's token: the store answers
-      // GRANT_REPLAYED before the commit runs, which the contract maps to its own GRANT_INVALID.
+      // The first commit runs under its own grant; the work does not exist, so its own guard refuses it, which is not a
+      // grant failure. The store's single use is proved by its own test below, where the verifier's code is visible.
       const first = await act(read, { ...request, grantToken: tokenOf(keys, preview.preview.planId, action) })
-      expect(first.ok || first.failure.code === "INPUT_INVALID").toBe(true)
+      if (!first.ok) expect(first.failure.code).toBe("INPUT_INVALID")
       const again = await act(read, { installed: installed(), action, grant: grantFor(action), consumer: "example-app", phase: "preview", input: { workId: "review-api" } })
       if (!again.ok || again.phase !== "preview") throw new Error("the second preview did not answer")
       const second = await act(read, { ...request, planId: again.preview.planId, grantToken: tokenOf(keys, preview.preview.planId, action) })

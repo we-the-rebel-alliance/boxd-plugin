@@ -80,7 +80,7 @@ npm ci --ignore-scripts
 npm run check
 ```
 
-`npm run check` runs what CI runs: lint, typecheck, the bundle, the unit, conformance, host and pack tests, actionlint
+`npm run check` runs what CI runs: lint, brand, typecheck, the bundle, the unit, conformance, host and pack tests, actionlint
 and `plugin-kit check`. The docs site builds with `python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt`
 and `.venv/bin/mkdocs build --strict`. [CONTRIBUTING.md](CONTRIBUTING.md) has the layout and the rules.
 

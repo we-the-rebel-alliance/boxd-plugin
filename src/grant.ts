@@ -45,11 +45,47 @@ interface Receipt {
 export function createGrantStore(root: string): GrantStore & { prune(now: number): Promise<number> } {
   const directory = join(root, "grants")
   const fileOf = (jti: string) => join(directory, `${jti}.json`)
+  // A receipt is kept a day past its grant's `exp`, so a clock that ran behind cannot resurrect a spent grant. The
+  // directory is pruned once per store, and again at most hourly, always before a consume and never after: a prune must
+  // never delete the receipt a call is about to read as already spent, which a grant whose `exp` is a day past would
+  // otherwise allow.
+  let prunedAt = 0
+  const pruneBefore = async (now: number) => {
+    if (now - prunedAt < 3_600) return
+    prunedAt = now
+    await pruneReceipts(now)
+  }
+  const pruneReceipts = async (now: number): Promise<number> => {
+    let removed = 0
+    let names: string[]
+    try {
+      names = await readdir(directory)
+    } catch {
+      return 0
+    }
+    for (const name of names) {
+      if (!name.endsWith(".json")) continue
+      const path = join(directory, name)
+      try {
+        const receipt = JSON.parse(await readFile(path, "utf8")) as Receipt
+        // A day of margin: `exp` is the grant's, and a receipt is kept well past it so no clock can revive it. A
+        // receipt with no usable exp is left alone.
+        if (typeof receipt.exp === "number" && receipt.exp + 86_400 < now) {
+          await unlink(path)
+          removed += 1
+        }
+      } catch {
+        // A receipt this module cannot read is left alone: it may be another process's write in flight.
+      }
+    }
+    return removed
+  }
   return {
     async consume(claims: GrantClaims): Promise<boolean> {
       if (!JTI.test(claims.jti)) return false
       await mkdir(directory, { recursive: true, mode: 0o700 })
       const path = fileOf(claims.jti)
+      await pruneBefore(Math.floor(Date.now() / 1000)).catch(() => undefined)
       // A temp file beside the receipt, then a hard link: link(2) fails with EEXIST when the name is taken, so exactly
       // one caller creates the receipt even when two verifiers consume the same grant at the same moment.
       const temp = `${path}.${process.pid}.${Date.now()}.tmp`
@@ -68,29 +104,7 @@ export function createGrantStore(root: string): GrantStore & { prune(now: number
       }
     },
     /** Remove every receipt whose grant can no longer verify, and answer how many went. */
-    async prune(now: number): Promise<number> {
-      let removed = 0
-      let names: string[]
-      try {
-        names = await readdir(directory)
-      } catch {
-        return 0
-      }
-      for (const name of names) {
-        if (!name.endsWith(".json")) continue
-        const path = join(directory, name)
-        try {
-          const receipt = JSON.parse(await readFile(path, "utf8")) as Receipt
-          if (typeof receipt.exp === "number" && receipt.exp < now) {
-            await unlink(path)
-            removed += 1
-          }
-        } catch {
-          // A receipt this module cannot read is left alone: it may be another process's write in flight.
-        }
-      }
-      return removed
-    },
+    prune: pruneReceipts,
   }
 }
 
@@ -114,14 +128,14 @@ export async function readActionKeys(path: string): Promise<{ readonly ok: true;
     return { ok: false, problem: "the actionKeys file is not JSON" }
   }
   const record = typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {}
-  const keys = record["keys"]
+  const keys = record.keys
   if (typeof keys !== "object" || keys === null || Array.isArray(keys)) return { ok: false, problem: "the actionKeys file declares no keys" }
   const out: Record<string, string> = {}
   for (const [kid, pem] of Object.entries(keys as Record<string, unknown>)) {
     if (typeof pem !== "string" || !pem.includes("BEGIN PUBLIC KEY")) return { ok: false, problem: `the key ${kid} is not a PEM public key` }
     out[kid] = pem
   }
-  const revoked = Array.isArray(record["revoked"]) ? (record["revoked"] as unknown[]).filter((item): item is string => typeof item === "string") : undefined
+  const revoked = Array.isArray(record.revoked) ? (record.revoked as unknown[]).filter((item): item is string => typeof item === "string") : undefined
   return { ok: true, keys: { keys: out, ...(revoked === undefined ? {} : { revoked }) } }
 }
 

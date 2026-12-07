@@ -1087,11 +1087,13 @@
             "notify": {
               "anyOf": [
                 {
-                  "type": "boolean"
+                  "type": "boolean",
+                  "title": "A boolean"
                 },
                 {
                   "type": "string",
-                  "pattern": "^ses_[A-Za-z0-9_-]{1,80}$"
+                  "pattern": "^ses_[A-Za-z0-9_-]{1,80}$",
+                  "title": "A work id"
                 }
               ],
               "description": "Which session gets this work's notices: true (the root of the calling session), false (none), or a session id. Left out from a script, the existing subscription stays.",
@@ -1164,11 +1166,13 @@
                   "notify": {
                     "anyOf": [
                       {
-                        "type": "boolean"
+                        "type": "boolean",
+                        "title": "A boolean"
                       },
                       {
                         "type": "string",
-                        "pattern": "^ses_[A-Za-z0-9_-]{1,80}$"
+                        "pattern": "^ses_[A-Za-z0-9_-]{1,80}$",
+                        "title": "A work id"
                       }
                     ],
                     "description": "Which session gets this work's notices: true (the root of the calling session), false (none), or a session id. Left out from a script, the existing subscription stays.",
@@ -1267,7 +1271,8 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "pattern": "^[a-z][a-z0-9-]{0,24}$"
+                    "pattern": "^[a-z][a-z0-9-]{0,24}$",
+                    "title": "A work id"
                   },
                   {
                     "type": "object",
@@ -1305,7 +1310,8 @@
                     "required": [
                       "workId"
                     ],
-                    "additionalProperties": false
+                    "additionalProperties": false,
+                    "title": "An item's fields"
                   }
                 ]
               },
@@ -1372,7 +1378,8 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "pattern": "^[a-z][a-z0-9-]{0,24}$"
+                    "pattern": "^[a-z][a-z0-9-]{0,24}$",
+                    "title": "A work id"
                   },
                   {
                     "type": "object",
@@ -1387,7 +1394,8 @@
                     "required": [
                       "workId"
                     ],
-                    "additionalProperties": false
+                    "additionalProperties": false,
+                    "title": "An item's fields"
                   }
                 ]
               },
@@ -1440,7 +1448,8 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "pattern": "^[a-z][a-z0-9-]{0,24}$"
+                    "pattern": "^[a-z][a-z0-9-]{0,24}$",
+                    "title": "A work id"
                   },
                   {
                     "type": "object",
@@ -1455,7 +1464,8 @@
                     "required": [
                       "workId"
                     ],
-                    "additionalProperties": false
+                    "additionalProperties": false,
+                    "title": "An item's fields"
                   }
                 ]
               },
@@ -1762,7 +1772,8 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "pattern": "^[a-z][a-z0-9-]{0,24}$"
+                    "pattern": "^[a-z][a-z0-9-]{0,24}$",
+                    "title": "A work id"
                   },
                   {
                     "type": "object",
@@ -1782,7 +1793,8 @@
                     "required": [
                       "workId"
                     ],
-                    "additionalProperties": false
+                    "additionalProperties": false,
+                    "title": "An item's fields"
                   }
                 ]
               },

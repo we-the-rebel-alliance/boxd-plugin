@@ -87,11 +87,22 @@ function selfTest(root) {
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
+  // The guard itself, over the same plants, so `--self-test` proves `guard(root)`'s own `git ls-files` and skips too: a
+  // plant under a skipped directory (dist, node_modules) is not caught, and one at the root is.
+  const land = join(directory, "land.ts")
+  mkdirSync(join(directory, "dist"), { recursive: true })
+  try {
+    writeFileSync(land, `export const planted = ${JSON.stringify(`${first}Name`)}\n`)
+    if (guard(root).length === 0) problems.push("--self-test: guard(root) did not catch a plant git sees")
+  } finally {
+    rmSync(land, { force: true })
+    rmSync(join(directory, "dist"), { recursive: true, force: true })
+  }
   if (problems.length > 0) {
     for (const problem of problems) console.error(problem)
     process.exit(1)
   }
-  console.log(`brand: self-test ok (${cases.length} cases)`)
+  console.log(`brand: self-test ok (${cases.length} cases, and guard(root) itself)`)
 }
 
 const root = process.cwd()

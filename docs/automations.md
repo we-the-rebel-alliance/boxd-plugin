@@ -235,7 +235,8 @@ await tools.automation.create({
     type: "code",
     code: String.raw`
       const plan = await tools.boxd.plan_golden({ warm: "all", rebuild: true })
-      const result = await tools.boxd.golden({ planId: plan.planId })
+      // A commit answers { output: { input, receipt }, trust }: the rebuild's own answer is under output.receipt.
+      const result = (await tools.boxd.golden({ planId: plan.planId })).output.receipt
       const failures = result.failures ?? []
       const building = result.building ?? []
       const state = { built: result.images.length, building: building.length, failed: failures.length }

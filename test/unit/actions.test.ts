@@ -37,11 +37,11 @@ describe("the declared actions", () => {
     const action = ACTIONS.find((entry) => entry.commit === "drop")
     expect(action).toBeDefined()
     const answer = (await previewHandler(action!).run({ workId: "review-api" }, {} as never)) as Record<string, unknown>
-    expect(answer["method"]).toBe("drop")
-    expect(answer["trust"]).toBe("untrusted")
-    expect(answer["output"]).toEqual({ input: { workId: "review-api" } })
-    expect((answer["changes"] as readonly string[]).length).toBeGreaterThan(0)
-    expect((answer["changes"] as readonly string[]).join(" ")).toContain("review-api")
+    expect(answer.method).toBe("drop")
+    expect(answer.trust).toBe("untrusted")
+    expect(answer.output).toEqual({ input: { workId: "review-api" } })
+    expect((answer.changes as readonly string[]).length).toBeGreaterThan(0)
+    expect((answer.changes as readonly string[]).join(" ")).toContain("review-api")
     // A preview never carries the planId: the register mints it.
     expect(answer).not.toHaveProperty("planId")
   })
@@ -58,6 +58,11 @@ describe("the declared actions", () => {
     // A select a method does not take is refused.
     const sleep = ACTIONS.find((entry) => entry.commit === "sleep")!
     await expect(previewHandler(sleep).run({ select: "orphans" }, {} as never)).rejects.toThrow()
+    // A single-form method needs its own workId, and a `works` list runs each item's check.
+    await expect(previewHandler(sleep).run({}, {} as never)).rejects.toThrow()
+    await expect(previewHandler(ACTIONS.find((entry) => entry.commit === "submit")!).run({ works: [{ workId: "a", text: "   " }] }, {} as never)).rejects.toThrow()
+    await expect(previewHandler(ACTIONS.find((entry) => entry.commit === "harvest")!).run({ works: [{ workId: "a", files: ["../x"] }] }, {} as never)).rejects.toThrow()
+    await expect(previewHandler(ACTIONS.find((entry) => entry.commit === "reassign")!).run({ from: "a", to: "a" }, {} as never)).rejects.toThrow()
   })
 
   test("a preview answers its refusal in the contract's error form, not as an internal failure", async () => {
@@ -70,29 +75,53 @@ describe("the declared actions", () => {
 
   test("a spend action's preview says what it costs; a local one says nothing about money", async () => {
     const ensure = (await previewHandler(ACTIONS.find((entry) => entry.commit === "ensure")!).run({ workId: "review-api" }, {} as never)) as Record<string, unknown>
-    expect(typeof ensure["cost"]).toBe("string")
+    expect(typeof ensure.cost).toBe("string")
     const sleep = (await previewHandler(ACTIONS.find((entry) => entry.commit === "sleep")!).run({ workId: "review-api" }, {} as never)) as Record<string, unknown>
     expect(sleep).not.toHaveProperty("cost")
   })
 })
 
 describe("the declared schemas", () => {
-  /** Every property, at every depth, that a client renders as a field. */
+  /**
+   * Every property, at every depth, that a client renders as a field: `properties`, and the `items`, `anyOf`, `oneOf`
+   * and `allOf` a list or a union nests a schema in, so a `works[]` item's `labels.*` is checked as well as `labels.*`.
+   */
   const properties = (schema: unknown, path = ""): { readonly path: string; readonly schema: Record<string, unknown> }[] => {
     const value = schema as Record<string, unknown>
     const found: { readonly path: string; readonly schema: Record<string, unknown> }[] = []
-    for (const [key, child] of Object.entries((value["properties"] as Record<string, unknown> | undefined) ?? {})) {
+    for (const [key, child] of Object.entries((value.properties as Record<string, unknown> | undefined) ?? {})) {
       const at = path === "" ? key : `${path}.${key}`
       found.push({ path: at, schema: child as Record<string, unknown> }, ...properties(child, at))
+    }
+    const items = value.items
+    if (Array.isArray(items)) items.forEach((entry, index) => {
+      found.push(...properties(entry, `${path}[]#${index}`))
+    })
+    else if (typeof items === "object" && items !== null) found.push(...properties(items, `${path}[]`))
+    for (const key of ["anyOf", "oneOf", "allOf"] as const) {
+      const union = value[key]
+      if (Array.isArray(union))
+        union.forEach((entry, index) => {
+          found.push(...properties(entry, `${path}<${key}${index}>`))
+        })
     }
     return found
   }
 
-  test("give every property of every action's input a title, at every depth", () => {
+  test("give every property of every action's input a title, at every depth, including items and unions", () => {
     for (const action of manifest.actions) {
-      const missing = properties(action.input).filter((entry) => typeof entry.schema["title"] !== "string" || (entry.schema["title"] as string).trim() === "")
+      const missing = properties(action.input).filter((entry) => typeof entry.schema.title !== "string" || (entry.schema.title as string).trim() === "")
       expect({ action: action.id, missing: missing.map((entry) => entry.path) }).toEqual({ action: action.id, missing: [] })
     }
+    // The walker really reaches those places: `ensure`'s `works[]` item carries `labels.*`, and a shorthand list form
+    // nests its branches in `anyOf`.
+    const ensure = manifest.actions.find((action) => action.id === "boxd.ensure")!
+    expect(properties(ensure.input).map((entry) => entry.path)).toContain("works[].labels.product")
+    const harvest = manifest.actions.find((action) => action.id === "boxd.harvest")!
+    expect(properties(harvest.input).map((entry) => entry.path)).toContain("works[]<anyOf1>.files")
+    // The shorthand string branch carries its own title, which the walker records as the `works[]` item's `anyOf0`.
+    const worksItems = (harvest.input as { readonly properties?: { readonly works?: { readonly items?: { readonly anyOf?: readonly { readonly title?: string }[] } } } }).properties?.works?.items?.anyOf
+    expect(worksItems?.[0]?.title).toBeDefined()
   })
 
   test("declare exactly the commit's own schema, so a client validates what the commit runs", () => {

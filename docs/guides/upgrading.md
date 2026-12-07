@@ -28,7 +28,7 @@ with the next step `boxd_plan_ensure({ select: "orphans" })`, then its commit. T
    `WORK_MOVED`, and the old helper is kept beside it as `~/.opencode-boxd/guest.py.moved`;
 4. sets this ledger's labels and writes a record with the root session.
 
-A busy work is adopted and left running. The next `boxd_submit` continues its root session. The next `boxd_ensure` with
+A busy work is adopted and left running. The next `plan_submit` and its commit continue its root session. The next `plan_ensure` with
 the work's `env` writes the done tool and, once the session is idle, restarts its server with only the declared
 variables; the session is kept in the store, so it continues after the restart. A failed step skips the machine with
 its error, and the next call tries again. To give a machine back to the old build, move
@@ -102,7 +102,7 @@ commit.
 
 ### 7. Expect a new golden image and a registry machine
 
-Golden images are named for the OpenCode version, so the first `boxd_ensure` builds `oc-golden-2.4.1-<size>` from
+Golden images are named for the OpenCode version, so the first `plan_ensure` and its commit build `oc-golden-2.4.1-<size>` from
 stock, running `goldenSetup`, which takes a few minutes; set `buildGolden` to `never` to be told instead. The old
 build's `oc-golden-2.3.*` images are not used; remove them with `boxd snapshots rm <name>` when you are sure.
 
@@ -112,7 +112,7 @@ with daily disk backups, and keeps a copy of the ledger there. Leave it in place
 ### 8. Check
 
 Run `/boxd`. It should show the plugin on OpenCode 2.4.1, no option problems, the old works as this ledger's works,
-and the orphans you chose to keep or remove. Then start one work with `boxd_ensure` and confirm it reaches `ready`. A
+and the orphans you chose to keep or remove. Then start one work with `plan_ensure` and its commit, and confirm it reaches `ready`. A
 work whose machine holds a real GitHub, model or cloud credential, such as the github.com login boxd's git integration
 gives a private machine, is refused with `ACTS_AS_OPERATOR`; see [security.md](../security.md) for how to give it a
 placeholder identity instead.

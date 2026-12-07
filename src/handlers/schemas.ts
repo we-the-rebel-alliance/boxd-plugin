@@ -85,8 +85,8 @@ export const WORK_ITEM = { workId: WORK }
  * action inputs stay the handlers' own schemas rather than a second copy that drifts.
  */
 export function titled(schema: JsonSchema): JsonSchema {
-  const visit = (value: unknown, name?: string): unknown => {
-    if (Array.isArray(value)) return value.map((item) => visit(item))
+  const visit = (value: unknown, name?: string, branch = false): unknown => {
+    if (Array.isArray(value)) return value.map((item) => visit(item, undefined, branch))
     if (typeof value !== "object" || value === null) return value
     const source = value as Record<string, unknown>
     const out: Record<string, unknown> = {}
@@ -97,17 +97,23 @@ export function titled(schema: JsonSchema): JsonSchema {
         out[key] = properties
         continue
       }
-      out[key] = visit(item)
+      out[key] = visit(item, undefined, key === "anyOf" || key === "oneOf" || key === "allOf")
     }
-    // A named property with no title gets the title a person reads: its description's first clause when it has one,
-    // otherwise its name in sentence case.
-    if (name !== undefined && out["title"] === undefined) {
+    // A named property, or a branch of a list form's `anyOf`, with no title gets the title a person reads: its
+    // description's first clause when it has one, otherwise its name in sentence case, and a union branch its type.
+    if ((name !== undefined || branch) && out["title"] === undefined) {
       const description = typeof source["description"] === "string" ? source["description"] : undefined
-      out["title"] = description === undefined ? sentence(name) : firstClause(description)
+      out["title"] = description === undefined ? (name === undefined ? branchTitle(source) : sentence(name)) : firstClause(description)
     }
     return out
   }
   return visit(schema) as JsonSchema
+}
+
+/** A union branch's title from its type, when it has no description of its own. */
+function branchTitle(schema: Record<string, unknown>): string {
+  const type = typeof schema["type"] === "string" ? schema["type"] : "value"
+  return type === "string" ? "A work id" : type === "object" ? "An item's fields" : `A ${type}`
 }
 
 /** A property name as a title: `workId` reads "Work id", `maxBytes` reads "Max bytes". */

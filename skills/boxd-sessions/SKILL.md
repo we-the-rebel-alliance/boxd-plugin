@@ -45,10 +45,10 @@ This page writes the plan's input, and `{ planId }` is the only thing its commit
 
 Also: `tools.boxd.read({ workId, path })` reads one file, or `log: "server"`, without a harvest (a read, no plan);
 `tools.boxd.plan_exec` and its commit run one command with a timeout; `tools.boxd.plan_reassign({ from, to })` moves an unstarted
-work's machine to a new id; `tools.boxd.plan_golden` builds golden images (`ensure` builds a missing one by itself),
-and with `{ repo }`, a repository listed in the `warm` option, it builds that repository's warm image from its version's
-image; the nightly automation rebuilds every warm image with `golden({ warm: "all", rebuild: true })`, so do not rebuild
-them by hand, and a region boxd says the organisation has not enabled is named in `skipped`, never in `failures`;
+work's machine to a new id; `tools.boxd.plan_golden` and its commit build golden images (`ensure` builds a missing one by itself),
+and with `{ repo }`, a repository listed in the `warm` option, they build that repository's warm image from its version's
+image; the nightly automation rebuilds every warm image with `plan_golden` and its commit, so do not rebuild them by
+hand, and a region boxd says the organisation has not enabled is named in `skipped`, never in `failures`;
 `tools.boxd.probe` says whose ledger this is. `saved` says whether this machine holds the work: `fresh`, `stale` or
 `none`.
 

@@ -10,8 +10,8 @@ The rule throughout: no running work loses its session, and the host never stops
 
 ## How the move works
 
-- **The old works move in place.** `boxd_plan_ensure({ select: "orphans" })` takes over a machine the earlier plugin
-  started. It copies the old OpenCode server's sign-in to this plugin's helper, so it speaks to the same running server
+- **The old works move in place.** `boxd_plan_ensure({ select: "orphans" })` and its commit take over a machine the
+  earlier plugin started. The commit copies the old OpenCode server's sign-in to this plugin's helper, so it speaks to the same running server
   and the same root session. It then fences the earlier plugin off: a stub answers every call from it with
   `WORK_MOVED`, and the old helper is kept as `~/.opencode-boxd/guest.py.moved`. Last, it writes this ledger's labels
   and record. It never starts, stops or prompts the session. A busy work is adopted and left running.
@@ -98,7 +98,7 @@ Start B from a folder outside A's project tree, so that no project `opencode.jso
 In a session on B:
 
 ```js
-const ready = await tools.boxd.plan_ensure({ workId: "mig-canary", repo: { url: "https://github.com/<owner>/<repo>" }, env: ["GH_TOKEN", "<the model key names the works use>"], wait: "ready" })
+const ready = await tools.boxd.plan_ensure({ workId: "mig-canary", repo: "https://github.com/<owner>/<repo>", env: ["GH_TOKEN", "<the model key names the works use>"], wait: "ready" })
 await tools.boxd.ensure({ planId: ready.planId })
 const task = await tools.boxd.plan_submit({ workId: "mig-canary", text: "Open a draft pull request that adds one line to a scratch file on a branch named lane/mig-canary, then close it and delete the branch." })
 await tools.boxd.submit({ planId: task.planId })
@@ -145,7 +145,7 @@ In a session on B, run `boxd_plan_ensure({ select: "orphans", dryRun: true })` f
 again. Then run it for real: `boxd_plan_ensure({ select: "orphans" })`, then its commit.
 
 - **Check:** the result says `adopted` for `oc-<id>`. `boxd_job({ workId: "<id>" })` reads the old root session. A
-  a `plan_submit` and its commit to it, such as a question about what it did last, is answered in the same
+  `plan_submit` and its commit to it, such as a question about what it did last, is answered in the same
   conversation. In A, the work
   now fails with `WORK_MOVED`.
 - **Rollback:** give it back to A:
@@ -174,8 +174,8 @@ that watch those works to B, as in phase 2. When the batches are going cleanly, 
 
 The adopted works still run the server the old build started, with the whole machine environment. That is how they
 were already running, and they keep working. At each work's next idle moment, run
-`boxd_plan_ensure({ workId, env: ["GH_TOKEN", ...] })` on B. It writes the done tool and restarts the work's server with only
-the declared variables. The session is kept in the machine's store, so it continues after the restart. While the
+`boxd_plan_ensure({ workId, env: ["GH_TOKEN", ...] })` on B, then its commit. The commit writes the done tool and
+restarts the work's server with only the declared variables. The session is kept in the machine's store, so it continues after the restart. While the
 session runs, the call answers `SESSION_BUSY`. Try again later.
 
 - **Check:** the `ensure` commit answers `ready`, and the next `plan_submit` and commit continue the same conversation.

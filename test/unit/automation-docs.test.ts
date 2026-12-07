@@ -182,15 +182,29 @@ describe("the automation recipes", () => {
 
   test("the warm recipe rebuilds everywhere and reports each failure, never a build still running", async () => {
     const warm = recipeNamed("boxd-warm-images")
-    // The recipe plans, then commits: a fake that answers the plan's planId and the commit's own result.
-    const planned = (result: unknown) => ({
-      boxd: {
-        plan_golden: async () => ({ planId: "plan-warm" }),
-        golden: async () => result,
-      },
-    })
+    // The recipe plans, then commits: the fake answers the plan's planId once, and the commit's real envelope
+    // `{ output: { input, receipt }, trust }`, and records the input each call was given so the test proves both.
+    const planned = (result: unknown) => {
+      const calls: { plan?: unknown; commit?: unknown } = {}
+      return {
+        calls,
+        boxd: {
+          plan_golden: async (input: unknown) => {
+            calls.plan = input
+            return { planId: "plan-warm" }
+          },
+          golden: async (input: unknown) => {
+            calls.commit = input
+            return { output: { input: { warm: "all", rebuild: true }, receipt: result }, trust: "untrusted" }
+          },
+        },
+      }
+    }
     const clean = planned({ images: [{ repo: "a" }, { repo: "b" }], failures: [], building: [] })
     expect(await run(warm, at(null, 0), clean)).toEqual({ state: { built: 2, building: 0, failed: 0 } })
+    // The recipe plans the whole warm rebuild, then commits only the planId the plan answered.
+    expect(clean.calls.plan).toEqual({ warm: "all", rebuild: true })
+    expect(clean.calls.commit).toEqual({ planId: "plan-warm" })
 
     const building = planned({ images: [{ repo: "a" }], failures: [], building: [{ repo: "b" }] })
     expect(await run(warm, at(null, 0), building)).toEqual({
@@ -203,6 +217,12 @@ describe("the automation recipes", () => {
       state: { built: 0, building: 0, failed: 1 },
       send: { prompt: "a (fra): BUILD_FAILED: the setup script exited 1" },
     })
+    expect(failed.calls.commit).toEqual({ planId: "plan-warm" })
+
+    // The recipe reads the receipt, not the envelope: a mock that answered the bare receipt would leave `images`
+    // undefined and the recipe would throw, as it would against the real handler. This proves the mock discriminates.
+    const bare = { boxd: { plan_golden: async () => ({ planId: "plan-warm" }), golden: async () => ({ images: [], failures: [], building: [] }) } }
+    await expect(run(warm, at(null, 0), bare)).rejects.toThrow()
   })
 })
 

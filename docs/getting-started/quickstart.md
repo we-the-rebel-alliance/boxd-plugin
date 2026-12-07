@@ -8,7 +8,7 @@ Run these in an OpenCode session, where the plugin's `tools.boxd` calls are avai
 
 ```js
 // 1. Make the work exist, set up and ready on its own machine.
-const plan = await tools.boxd.plan_ensure({ workId: "docs-fix", repo: { url: "https://github.com/<owner>/<repo>" } })
+const plan = await tools.boxd.plan_ensure({ workId: "docs-fix", repo: "https://github.com/<owner>/<repo>" })
 await tools.boxd.ensure({ planId: plan.planId })
 
 // 2. Give it the task. The commit returns once the prompt is admitted.

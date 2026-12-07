@@ -39,8 +39,13 @@ jobs:
           for file in OpenMono-Regular.woff2 OpenMono-Italic.woff2 OpenMono-SemiBold.woff2 OpenMono-Bold.woff2; do
             test -f "site/fonts/openmono/${file}"
           done
+          for file in InterVariable.woff2 InterVariable-Italic.woff2; do
+            test -f "site/fonts/inter/${file}"
+          done
           test -f site/fonts/openmono/OFL.txt
+          test -f site/fonts/inter/OFL.txt
           grep -q -- '--md-code-font: "OpenMono"' site/stylesheets/extra.css
+          grep -q -- '--md-text-font: "Inter"' site/stylesheets/extra.css
           if grep -rIlE 'fonts\.googleapis\.com|fonts\.gstatic\.com' site; then
             echo "the built site asks a font host" >&2
             exit 1

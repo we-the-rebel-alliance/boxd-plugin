@@ -101,8 +101,9 @@ selector: `key=value` matches that value, and a bare key matches the label's pre
 `"keep": ["role=lead", "runner"]` keeps a machine whose `role` is `lead`, and any machine that carries a `runner`
 label.
 
-`boxd_ensure` with `select: "orphans"` adopts every actionable orphan that `/boxd` lists. It reads the guest's
-`describe`, writes a record from the machine's folder, repository and root session, and sets this ledger's labels. It
+`boxd_plan_ensure` with `select: "orphans"`, then its commit, adopts every actionable orphan that `/boxd` lists. The
+commit reads the guest's `describe`, writes a record from the machine's folder, repository and root session, and sets
+this ledger's labels. It
 runs no setup, clone, upgrade or resize. `workIds` names the orphans to adopt, and `limit` takes at most that many
 eligible ones in machine name then region order, so a large organisation is cleared in bounded batches. A busy orphan,
 or one waiting on a person, is adopted and left running; one whose `describe` fails is skipped with its error. A
@@ -148,8 +149,8 @@ A project with a git identity and a machine budget that refuses rather than warn
 ```
 
 - `slotsPerMachine` caps how many open works one shared machine may hold, 4 by default. A work joins a shared machine
-  with `boxd_plan_ensure({ machine: "<name>" })`: the first work that names it creates `oc-shared-<name>` at that work's
-  region and size, later works join it, and a differing size or region is refused rather than resizing the machine. Each
+  with `boxd_plan_ensure({ machine: "<name>" })` and its commit: the first work that names it creates `oc-shared-<name>`
+  at that work's region and size, later works join it, and a differing size or region is refused rather than resizing the machine. Each
   slot has its own folder, password, OpenCode server, logs and declared variables, and `submit`, `job`, `read`,
   `harvest` and the watcher act on that slot alone; a harvest of a sleeping slot work starts that slot's server first.
   A slot work's `drop` removes only its slot and releases the shared
