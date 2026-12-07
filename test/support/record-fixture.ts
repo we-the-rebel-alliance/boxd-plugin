@@ -27,9 +27,10 @@ export async function actionRecordings(): Promise<readonly { readonly id: string
     recorded.push({
       id: action.id,
       preview: { answer },
-      // The commit's answer is the plugin's own receipt. The recording keeps the plan's input as the receipt's input,
-      // so the fixture shows what the commit runs without inventing a machine's answer.
-      commit: { answer: { ...answer, method: action.commit } },
+      // The commit's answer is its own receipt in §8's shape: the handler's answer under `output`, marked untrusted.
+      // It carries the plan's input, the one thing a fixture can know without a machine, so `act`'s commit phase checks
+      // the same two fields the real commit answers.
+      commit: { answer: { output: { input: (answer["output"] as { readonly input?: unknown }).input }, trust: "untrusted" } },
     })
   }
   return recorded

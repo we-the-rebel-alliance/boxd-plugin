@@ -44,3 +44,17 @@ event names its change in one label: `change:started`, `change:waiting`, `change
 
 `ensure` with `machine: "<name>"` puts the work in a slot on `oc-shared-<name>`: the first work creates the machine and
 later works join it, each with its own folder, session, notices and harvest. A docs fix, a review or another task that
+ends in minutes fits a slot; a build or a long run wants its own machine. [Capabilities](../capabilities.md) has the slot
+rules and how the cost is counted.
+
+## Cost
+
+A running machine costs money even when its session is idle, and a hibernated one costs almost nothing. Sleep what you
+are not using and drop what is finished and saved. `job({ cost: true })` and `/boxd` show the figures, and `budget` caps
+them. Read [Configuration](../configuration.md) before you run many works at once.
+
+## What comes back
+
+`harvest` exports the work's session tree into this machine's OpenCode and copies its named files and its git patch and
+untracked files back. A work's machine is a cache: once harvested, the transcript is here. `drop` refuses unless the work
+is saved, its git tree is known and every commit is on a remote.

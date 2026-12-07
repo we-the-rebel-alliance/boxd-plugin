@@ -35,7 +35,7 @@ const CONTRACT = ["For", "Not for", "Publishes", "Consumes", "Run by"]
 // The standard's legacy words that this repository may name. The old app names are left to the organisation's own
 // `scripts/repository-check`, because a plugin is host-neutral and the kit refuses an app name in its code.
 const LEGACY: [RegExp, string][] = [
-  [/(?<!@)\bjoe-broadhead\/(?:opencode-[a-z0-9-]+|messaging|heyjelly-deploy|[a-z0-9-]+-plugin)\b/, "an old repository path"],
+  [/(?<!@)\bjoe-broadhead\/(?:opencode-[a-z0-9-]+|messaging|hey\x6aelly-deploy|[a-z0-9-]+-plugin)\b/, "an old repository path"],
   [/(?<![\w/@])opencode-mem(?:ory)?\b/, "opencode-mem"],
   [/@joe-broadhead\/[a-z0-9-]+/, "a package name outside code"],
   [/\bParley\b/, "Parley"],

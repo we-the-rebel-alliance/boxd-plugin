@@ -40,11 +40,11 @@ This page writes the plan's input, and `{ planId }` is the only thing its commit
    it is done, and `more` counts what the limit left out.
 4. `tools.boxd.plan_harvest({ workId })`, then its commit, brings the transcript and git back here; `files` brings outputs back, and
    `localDirectory` names another folder to import into. `saved` then reads `fresh`.
-5. `tools.boxd.plan_sleep({ workId })` hibernates; `tools.boxd.plan_drop({ workId })` destroys a finished, saved work;
-   `tools.boxd.plan_resume` wakes or rebuilds one.
+5. `tools.boxd.plan_sleep({ workId })` then its commit hibernates; `tools.boxd.plan_drop({ workId })` then its commit
+   destroys a finished, saved work; `tools.boxd.plan_resume` then its commit wakes or rebuilds one.
 
 Also: `tools.boxd.read({ workId, path })` reads one file, or `log: "server"`, without a harvest (a read, no plan);
-`tools.boxd.plan_exec` runs one command with a timeout; `tools.boxd.plan_reassign({ from, to })` moves an unstarted
+`tools.boxd.plan_exec` and its commit run one command with a timeout; `tools.boxd.plan_reassign({ from, to })` moves an unstarted
 work's machine to a new id; `tools.boxd.plan_golden` builds golden images (`ensure` builds a missing one by itself),
 and with `{ repo }`, a repository listed in the `warm` option, it builds that repository's warm image from its version's
 image; the nightly automation rebuilds every warm image with `golden({ warm: "all", rebuild: true })`, so do not rebuild
@@ -63,8 +63,8 @@ A later ensure that passes `labels` replaces them; one that omits the field keep
 ## Many works at once
 
 Use one list call, not many single calls: `works: [...]` takes up to 300 items, and the results come back in input
-order. `tools.boxd.plan_sleep({ select: "finished" })` sleeps every idle work whose last run ended, and
-`tools.boxd.plan_harvest({ select: "unsaved-finished" })` saves every finished work that is not saved.
+order. `tools.boxd.plan_sleep({ select: "finished" })` and its commit sleep every idle work whose last run ended, and
+`tools.boxd.plan_harvest({ select: "unsaved-finished" })` and its commit save every finished work that is not saved.
 
 For a small work, pass `machine: "<name>"` to `ensure` to take a slot on `oc-shared-<name>` instead of a machine of its
 own: a docs fix, a review, or another task that ends in minutes and needs no build. Give a work its own machine for a
@@ -109,9 +109,9 @@ orphan answers one `skipped` result, and no unrequested machine comes back. `dry
 skip with its reason and next step, so a `next` of none means it can be adopted. A busy orphan, or one waiting on a
 person, is adopted and left running; a hibernated orphan is woken for the read and left running. An orphan whose
 `describe` fails is skipped with its error. An adopted orphan is
-then removed by rule: `tools.boxd.harvest({ select: "adopted-idle" })` saves every adopted orphan whose sessions are
-idle or absent and that waits on no person, then `tools.boxd.drop({ select: "adopted-idle" })` removes each that
-passes drop's whole guard. A busy or waiting adopted orphan is never selected. A work whose machine matches a `keep`
+then removed by rule: `plan_harvest` with `select: "adopted-idle"` and its commit saves every adopted orphan whose
+sessions are idle or absent and that waits on no person, then `plan_drop` with the same select and its commit removes
+each that passes drop's whole guard. A busy or waiting adopted orphan is never selected. A work whose machine matches a `keep`
 selector is left out, even after this ledger adopted it: `keep` names machines owned elsewhere, so the fleet status
 gives it no `adopted` attention line. One that fails the guard stays, with its refusal and the next step in the drop
 answer, and the fleet status lists it in attention. The `keep` option takes

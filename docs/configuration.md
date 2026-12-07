@@ -19,6 +19,7 @@ Every option is optional. Set them under the plugin entry in `opencode.json`.
 | `goldenPrefix` | string | `"oc-golden"` | Golden image names are <goldenPrefix>-<opencode version>-<size>. |
 | `goldenBase` | string | `"stock"` | What a golden build starts from: stock, or a snapshot name in the region it lives in. |
 | `goldenSetup` | string | — | An absolute path here to a script the golden builder runs before the scrub. |
+| `actionKeys` | string | — | An absolute path to the host's action-grant public keys, written from the host's published half: { keys: { kid: PEM }, revoked?: [kid] }. With none, no key is trusted and every action grant is refused with GRANT_INVALID (GRANT_KEY_UNKNOWN); an agent session's permission ask needs none of it. |
 | `warm` | array | `[]` | Repositories whose checkouts, toolchains and dependencies a warm image carries, each { repo, ref?, setup? }, where setup is an absolute path here to the script that installs them; golden with repo builds one. |
 | `buildGolden` | `auto` \| `never` | `"auto"` | Whether boxd_ensure builds a missing golden image itself, or refuses with a next step. |
 | `notices` | `wake` \| `queue` \| `off` | `"wake"` | How a work's change reaches its session: yes, queue for when it is idle, or no notice. |
@@ -107,9 +108,9 @@ eligible ones in machine name then region order, so a large organisation is clea
 or one waiting on a person, is adopted and left running; one whose `describe` fails is skipped with its error. A
 dry run answers the same skip reasons the call would, with no next step only on an orphan it can adopt.
 
-An adopted orphan is removed by rule: `boxd_harvest` with `select: "adopted-idle"` saves every adopted orphan whose
-sessions are idle or absent and that waits on no person, then `boxd_drop` with the same select removes each that passes
-drop's whole guard. A busy or waiting adopted orphan is never selected. A work whose machine matches a `keep` selector
+An adopted orphan is removed by rule: the `plan_harvest` and `harvest` pair with `select: "adopted-idle"` saves every
+adopted orphan whose sessions are idle or absent and that waits on no person, then the `plan_drop` and `drop` pair with
+the same select removes each that passes drop's whole guard. A busy or waiting adopted orphan is never selected. A work whose machine matches a `keep` selector
 is left out, even after this ledger adopted it: `keep` names machines owned elsewhere, so `/boxd` gives it no `adopted`
 attention line. One that fails the guard stays, with its refusal and the next step in the drop answer, and `/boxd` lists
 it in attention.

@@ -47,11 +47,25 @@ describe("the declared actions", () => {
   })
 
   test("a preview refuses the input its commit would refuse, before anyone is asked to confirm it", async () => {
-    const action = ACTIONS.find((entry) => entry.commit === "exec")
-    expect(action).toBeDefined()
+    const exec = ACTIONS.find((entry) => entry.commit === "exec")!
     // `exec` takes a workId and a command; a command that is not an argv is refused by the commit's own check.
-    await expect(previewHandler(action!).run({ workId: "review-api", command: "git status" }, {} as never)).rejects.toThrow()
-    await expect(previewHandler(action!).run({ command: ["git", "status"] }, {} as never)).rejects.toThrow()
+    await expect(previewHandler(exec).run({ workId: "review-api", command: "git status" }, {} as never)).rejects.toThrow()
+    await expect(previewHandler(exec).run({ command: ["git", "status"] }, {} as never)).rejects.toThrow()
+    // `ensure` takes a workId or a select; an empty input names neither, as its own selection rule says.
+    const ensure = ACTIONS.find((entry) => entry.commit === "ensure")!
+    await expect(previewHandler(ensure).run({}, {} as never)).rejects.toThrow()
+    await expect(previewHandler(ensure).run({ select: "orphans", workId: "review-api" }, {} as never)).rejects.toThrow()
+    // A select a method does not take is refused.
+    const sleep = ACTIONS.find((entry) => entry.commit === "sleep")!
+    await expect(previewHandler(sleep).run({ select: "orphans" }, {} as never)).rejects.toThrow()
+  })
+
+  test("a preview answers its refusal in the contract's error form, not as an internal failure", async () => {
+    const exec = ACTIONS.find((entry) => entry.commit === "exec")!
+    const refusal = await previewHandler(exec).run({ workId: "review-api", command: [""] }, {} as never).then(() => undefined, (error: unknown) => error)
+    // `contractFailure` rewrites a BoxdError as `CODE: What happened. Next step: What to do.`
+    // `NAME_INVALID` is an internal code the contract maps to `INPUT_INVALID`, which is the point of going through it.
+    expect(failureOf(refusal)).toMatch(/^INPUT_INVALID: .+ Next step: /)
   })
 
   test("a spend action's preview says what it costs; a local one says nothing about money", async () => {
@@ -59,6 +73,49 @@ describe("the declared actions", () => {
     expect(typeof ensure["cost"]).toBe("string")
     const sleep = (await previewHandler(ACTIONS.find((entry) => entry.commit === "sleep")!).run({ workId: "review-api" }, {} as never)) as Record<string, unknown>
     expect(sleep).not.toHaveProperty("cost")
+  })
+})
+
+describe("the declared schemas", () => {
+  /** Every property, at every depth, that a client renders as a field. */
+  const properties = (schema: unknown, path = ""): { readonly path: string; readonly schema: Record<string, unknown> }[] => {
+    const value = schema as Record<string, unknown>
+    const found: { readonly path: string; readonly schema: Record<string, unknown> }[] = []
+    for (const [key, child] of Object.entries((value["properties"] as Record<string, unknown> | undefined) ?? {})) {
+      const at = path === "" ? key : `${path}.${key}`
+      found.push({ path: at, schema: child as Record<string, unknown> }, ...properties(child, at))
+    }
+    return found
+  }
+
+  test("give every property of every action's input a title, at every depth", () => {
+    for (const action of manifest.actions) {
+      const missing = properties(action.input).filter((entry) => typeof entry.schema["title"] !== "string" || (entry.schema["title"] as string).trim() === "")
+      expect({ action: action.id, missing: missing.map((entry) => entry.path) }).toEqual({ action: action.id, missing: [] })
+    }
+  })
+
+  test("declare exactly the commit's own schema, so a client validates what the commit runs", () => {
+    for (const action of ACTIONS) {
+      const declared = manifest.actions.find((entry) => entry.id === action.id)
+      expect(declared?.input).toEqual(action.input)
+      expect(declared?.output).toEqual(action.output)
+    }
+  })
+
+  test("answer a commit under `output` with the receipt and the input that ran, marked untrusted", async () => {
+    const { committed } = await import("../../src/handlers/actions.js")
+    const answer = committed({ state: "asleep" }, { workId: "review-api" })
+    expect(answer).toEqual({ output: { input: { workId: "review-api" }, receipt: { state: "asleep" } }, trust: "untrusted" })
+  })
+
+  test("declare an action output that carries the input and, once committed, the receipt", () => {
+    // `act` checks a preview's `output` and a commit's `output` against this one schema, so it holds both fields.
+    for (const action of manifest.actions) {
+      const output = action.output as { readonly properties?: Record<string, unknown>; readonly required?: readonly string[] }
+      expect({ action: action.id, required: output.required }).toEqual({ action: action.id, required: ["input"] })
+      expect(Object.keys(output.properties ?? {}).sort()).toEqual(["input", "receipt"])
+    }
   })
 })
 
@@ -79,6 +136,13 @@ describe("a commit runs only its plan's input", () => {
     expect(MESSAGES(catchOf(() => plannedInput({ method: "other" }, "drop")))).toMatch(/^PLAN_INVALID: .+ Next step: /)
   })
 })
+
+/** A refusal's message, whether `contractFailure` wrapped it in a contract error or a BoxdError escaped it. */
+function failureOf(error: unknown): string {
+  const value = error as { readonly message?: string; readonly code?: string; readonly next?: string } | undefined
+  if (typeof value?.message === "string") return value.message
+  return `${value?.code ?? ""}`
+}
 
 /** The error a call threw, for a message check. */
 function catchOf(work: () => unknown): unknown {

@@ -10,7 +10,9 @@ job is the one required check on `master`, and it fails closed.
 |---|---|
 | `plugin` | Calls `reusable-plugin-ci.yml`: `check`, `docs`, `actionlint` and `install`. |
 | `contract` | Runs the stages the reusable `check` does not: the conformance test, the recorded-fixture check, the host suite and the pack test. |
-| `ci` | Needs `plugin` and `contract`, runs with `if: always()`, and fails unless both succeeded. |
+| `docs` | Builds the site with `mkdocs build --strict` and proves the built site carries its own faces and asks no font host. |
+| `brand` | Runs `scripts/check-brand.mjs --self-test` and then the guard over every tracked file: a plugin names no product of ours. |
+| `ci` | Needs `plugin`, `contract`, `docs` and `brand`, runs with `if: always()`, and fails unless every one succeeded. |
 
 A called workflow's checks report as `plugin / check`, `plugin / docs`, `plugin / actionlint` and `plugin / ci`; the
 required check is the top-level `ci`. A skipped job never passes it.
@@ -30,10 +32,11 @@ gate. Its concurrency group cancels a superseded pull request run but never a pu
 
 ## The site
 
-`.github/workflows/docs.yml` calls `reusable-docs-publish.yml`, which builds the site with the pinned
-`docs/requirements.txt` and `mkdocs build --strict`. Its deploy job runs only when the event is a push and the ref is
-`refs/heads/master`; a manual run from another branch builds the site without publishing it. Pages must be on for the
-repository, which is a repository setting.
+`.github/workflows/docs.yml` builds the site with the pinned `docs/requirements.txt` and `mkdocs build --strict`, then
+publishes it to GitHub Pages with `actions/configure-pages`, `actions/upload-pages-artifact` and `actions/deploy-pages`.
+Its deploy job carries the condition, so it runs only when the event is a push and the ref is `refs/heads/master`; a
+manual run from another branch builds the site without publishing it. Pages must be on for the repository, which is a
+repository setting.
 
 ## Release
 

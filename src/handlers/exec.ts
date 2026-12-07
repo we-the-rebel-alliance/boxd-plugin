@@ -1,6 +1,7 @@
 /** `exec`: run one command on a work's machine, with a timeout. */
 import type { MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
 import type { ToolRuns } from "../services.js"
+import { COMMIT_OUTPUT, committed } from "./actions.js"
 import { commitHandler } from "./plan.js"
 import { callOf, guarded, method, nudge, settle } from "./run.js"
 import { EXEC_INPUT } from "./schemas.js"
@@ -10,11 +11,11 @@ const DESCRIPTION =
 
 export function execHandler(runs: ToolRuns): MethodHandler {
   return commitHandler(
-    method(DESCRIPTION, EXEC_INPUT, { type: "object", additionalProperties: true }, (input, call) =>
+    method(DESCRIPTION, EXEC_INPUT, COMMIT_OUTPUT, (input, call) =>
       guarded(async () => {
         const value = await settle(() => runs.boxd_exec(input, callOf(call)))
         await nudge(call)
-        return { ...value, trust: "untrusted" as const }
+        return committed({ ...value, trust: "untrusted" as const }, input)
       })),
     "exec",
   )

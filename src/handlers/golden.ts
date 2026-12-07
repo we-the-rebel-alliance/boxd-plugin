@@ -1,6 +1,7 @@
 /** `golden`: build, list or prune golden images. */
 import type { MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
 import type { ToolRuns } from "../services.js"
+import { COMMIT_OUTPUT, committed } from "./actions.js"
 import { commitHandler } from "./plan.js"
 import { callOf, guarded, method, nudge, settle } from "./run.js"
 import { GOLDEN_INPUT } from "./schemas.js"
@@ -10,11 +11,11 @@ const DESCRIPTION =
 
 export function goldenHandler(runs: ToolRuns): MethodHandler {
   return commitHandler(
-    method(DESCRIPTION, GOLDEN_INPUT, { type: "object", additionalProperties: true }, (input, call) =>
+    method(DESCRIPTION, GOLDEN_INPUT, COMMIT_OUTPUT, (input, call) =>
       guarded(async () => {
         const value = await settle(() => runs.boxd_golden(input, callOf(call)))
         await nudge(call)
-        return value
+        return committed(value, input)
       })),
     "golden",
   )

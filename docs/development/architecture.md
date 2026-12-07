@@ -69,15 +69,15 @@ labels. A shared machine is never actionable, whether its name is `oc-shared-<na
 slot per work, so it is never one work to adopt, and it names no work id (`oc-shared-common` is not `oc-common`). Any
 other orphan is listed with the next step "label it, or add a selector to keep", and no rule ever acts on it.
 
-`boxd_plan_ensure({ select: "orphans" })` adopts every actionable orphan: it reads the guest's `describe`, writes a record
+`boxd_plan_ensure({ select: "orphans" })`, then its commit, adopts every actionable orphan: it reads the guest's `describe`, writes a record
 from the machine's own folder, repository and root session, and sets this ledger's labels. It changes nothing on the
 machine's tree, OpenCode or sessions: no setup, clone, upgrade or resize. A busy orphan, or one waiting on a person, is
 adopted and left running. A hibernated orphan is woken for the read and left running. An orphan whose `describe` fails is
 skipped with its error, and no record is written from a guess. The record keeps what `describe` said of the root session,
 so an adopted orphan is selected only when it is idle or absent and waits on no person.
 
-The rule for removing an adopted orphan is two calls, in order: `boxd_plan_harvest({ select: "adopted-idle" })` saves every
-adopted orphan that is idle or absent and waits on no person, then `boxd_plan_drop({ select: "adopted-idle" })` removes each
+The rule for removing an adopted orphan is two calls, in order: the `plan_harvest` and `harvest` pair with `select: "adopted-idle"` saves every
+adopted orphan that is idle or absent and waits on no person, then the `plan_drop` and `drop` pair with the same select removes each
 that passes drop's whole guard. A busy or waiting adopted orphan is never selected. A work whose machine matches a
 `keep` selector is left out, even after adoption: `keep` names machines owned elsewhere, so the fleet status gives it no
 `adopted` attention line. One that fails the guard stays with its refusal and next step in the drop answer, and the

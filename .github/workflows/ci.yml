@@ -104,6 +104,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: The guard's own cases pass
+        run: node scripts/check-brand.mjs --self-test
       - name: No product of ours is named
         run: node scripts/check-brand.mjs
 

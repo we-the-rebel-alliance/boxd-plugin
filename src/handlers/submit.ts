@@ -2,6 +2,7 @@
 import type { MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
 import { selectionOf } from "../call.js"
 import type { ToolRuns } from "../services.js"
+import { COMMIT_OUTPUT, committed } from "./actions.js"
 import { commitHandler } from "./plan.js"
 import { callOf, guarded, method, nudge, settle } from "./run.js"
 import { SUBMIT_INPUT } from "./schemas.js"
@@ -13,12 +14,12 @@ const DESCRIPTION =
 
 export function submitHandler(runs: ToolRuns): MethodHandler {
   return commitHandler(
-    method(DESCRIPTION, SUBMIT_INPUT, { type: "object", additionalProperties: true }, (input, call) =>
+    method(DESCRIPTION, SUBMIT_INPUT, COMMIT_OUTPUT, (input, call) =>
       guarded(async () => {
         selectionOf(SPEC, input)
         const value = await settle(() => runs.boxd_submit(input, callOf(call)))
         await nudge(call)
-        return value
+        return committed(value, input)
       })),
     "submit",
   )

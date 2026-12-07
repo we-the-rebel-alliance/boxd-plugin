@@ -98,11 +98,13 @@ Start B from a folder outside A's project tree, so that no project `opencode.jso
 In a session on B:
 
 ```js
-await tools.boxd.ensure({ workId: "mig-canary", repo: { url: "https://github.com/<owner>/<repo>" }, env: ["GH_TOKEN", "<the model key names the works use>"], wait: "ready" })
-await tools.boxd.submit({ workId: "mig-canary", text: "Open a draft pull request that adds one line to a scratch file on a branch named lane/mig-canary, then close it and delete the branch." })
+const ready = await tools.boxd.plan_ensure({ workId: "mig-canary", repo: { url: "https://github.com/<owner>/<repo>" }, env: ["GH_TOKEN", "<the model key names the works use>"], wait: "ready" })
+await tools.boxd.ensure({ planId: ready.planId })
+const task = await tools.boxd.plan_submit({ workId: "mig-canary", text: "Open a draft pull request that adds one line to a scratch file on a branch named lane/mig-canary, then close it and delete the branch." })
+await tools.boxd.submit({ planId: task.planId })
 ```
 
-Then follow it with `boxd_job`, and `boxd_harvest` and `boxd_drop` it when it is done.
+Then follow it with `boxd_job`, and `plan_harvest`, `plan_drop` and their commits when it is done.
 
 - **Check:** `ensure` answers `ready`, with no `ACTS_AS_OPERATOR`. The pull request's author is the app the works act
   as, and it is closed. The first `ensure` also creates the registry machine `oc-reg-<ledger id>`. Leave it.
@@ -140,10 +142,11 @@ The old build still owns the machine through its `role=session` label, so A keep
 
 In a session on B, run `boxd_plan_ensure({ select: "orphans", dryRun: true })` first. The answer must list exactly
 `oc-<id>` as actionable. Any other actionable orphan is a machine to keep: add a selector for it to `keep`, and look
-again. Then run it for real: `boxd_plan_ensure({ select: "orphans" })`.
+again. Then run it for real: `boxd_plan_ensure({ select: "orphans" })`, then its commit.
 
 - **Check:** the result says `adopted` for `oc-<id>`. `boxd_job({ workId: "<id>" })` reads the old root session. A
-  `boxd_submit` to it, such as a question about what it did last, is answered in the same conversation. In A, the work
+  a `plan_submit` and its commit to it, such as a question about what it did last, is answered in the same
+  conversation. In A, the work
   now fails with `WORK_MOVED`.
 - **Rollback:** give it back to A:
 
@@ -175,7 +178,7 @@ were already running, and they keep working. At each work's next idle moment, ru
 the declared variables. The session is kept in the machine's store, so it continues after the restart. While the
 session runs, the call answers `SESSION_BUSY`. Try again later.
 
-- **Check:** `ensure` answers `ready`, and the next `boxd_submit` continues the same conversation.
+- **Check:** the `ensure` commit answers `ready`, and the next `plan_submit` and commit continue the same conversation.
 - **Rollback:** none needed. A restart does not lose the session.
 
 Then set B's `automation` back to A's value (or remove it for the default).
@@ -215,7 +218,7 @@ A work passes `ACTS_AS_OPERATOR` and still pushes branches and opens pull reques
    already runs this way.
 3. **git asks gh for credentials.** `gh auth setup-git` on the machine, or in the golden image's setup, makes git use
    `gh auth git-credential`, which hands git the placeholder.
-4. **The work declares the name.** `boxd_plan_ensure({ ..., env: ["GH_TOKEN"] })`, so the work's OpenCode server, and every
+4. **The work declares the name.** `boxd_plan_ensure({ ..., env: ["GH_TOKEN"] })` and its commit, so the work's OpenCode server, and every
    command it runs, has it.
 
 The other option is `workSecrets`, with a `mint` command that prints a per-work token and a `revoke` command that the

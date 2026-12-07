@@ -240,7 +240,15 @@ export async function change(host: Host, sessionID: string, agent: string, tool:
   if (!plan.ok) return plan
   const planId = (plan.output as Record<string, unknown> | undefined)?.["planId"]
   if (typeof planId !== "string") return { ...plan, ok: false, error: `${tool} planned no planId` }
-  return attempt(host, sessionID, agent, tool, decision, { planId })
+  const committed = await attempt(host, sessionID, agent, tool, decision, { planId })
+  if (!committed.ok) return committed
+  // A commit answers `{ output: { input, receipt }, trust }` (contract §8), so a test reads the write's own receipt as
+  // its output, exactly as before, and the §8 envelope is checked here once instead of at every call site.
+  const answer = committed.output as Record<string, unknown> | undefined
+  if (answer?.["trust"] !== "untrusted" || typeof answer["output"] !== "object" || answer["output"] === null) {
+    return { ...committed, ok: false, error: `${tool} did not answer { output, trust: "untrusted" }: ${JSON.stringify(answer)}` }
+  }
+  return { ...committed, output: (answer["output"] as { readonly receipt?: unknown }).receipt as Record<string, unknown> | undefined }
 }
 
 export const agentRules = async (host: Host) =>

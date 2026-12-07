@@ -8,48 +8,100 @@
 //
 // The names are assembled from fragments, so this file holds none of them and needs no exemption of its own.
 //
-// The two words are banned at a word edge, where an edge is start or end of line, or any byte that is not a letter or
-// a digit, so an ordinary English word that merely contains the same letters still passes.
+// The first two names are matched without a word boundary before them, so a compound such as a joined two-word host or
+// an old repository path is caught as well as the bare word. The third is matched on non-alphanumeric edges only, so an
+// ordinary English word that merely contains the same letters, such as "prune", still passes.
+//
+//   scripts/check-brand.mjs              check the tree
+//   scripts/check-brand.mjs --self-test  prove a planted name, a name in a comment, a compound and the clean word behave
+//                                        as the rule says, then remove the plants
 
 import { execFileSync } from "node:child_process"
-import { readFileSync } from "node:fs"
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
 
 const first = "jel" + "ly"
 const second = "to" + "qan"
-const NAMES = [first, second]
-const EDGE = "(?<![A-Za-z0-9])"
-const TAIL = "(?![A-Za-z0-9])"
-const PATTERN = new RegExp(`(${EDGE}(?:${NAMES.join("|")})[A-Za-z0-9._+-]*${TAIL})|(${EDGE}(?:${NAMES.join("|")})${TAIL})`, "gi")
+const third = "ru" + "ne"
+// The first two are banned anywhere, substrings included, so a compound name is caught. The third only on a word edge.
+const PATTERN = new RegExp(`(${first}[A-Za-z0-9._+-]*)|(${second}[A-Za-z0-9._+-]*)|(?<![A-Za-z0-9])${third}(?![A-Za-z0-9])`, "gi")
 
-// History and built output keep the words they were written with; a lockfile records what shipped.
+// History and built output keep the words they were written with; a lockfile records what shipped, and the bundle
+// carries whatever the contract's own modules carry. The organisation's own check reads `dist/` as built output too.
 const SKIP = new Set(["CHANGELOG.md", "package-lock.json", "bun.lockb"])
-// Built output is not source: the bundle carries whatever the contract's own modules carry, and the organisation's
-// check reads `dist/` as built output too.
 const SKIP_DIRS = new Set(["node_modules", "dist", "site", ".venv", ".git"])
 
-const tracked = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard"], { encoding: "utf8" })
-  .split("\n")
-  .filter((path) => path !== "")
-
-const findings = []
-for (const path of tracked) {
-  if (SKIP.has(path.split("/").pop() ?? "")) continue
-  if (path.split("/").some((part) => SKIP_DIRS.has(part))) continue
+/** Every finding in one file's text and path, as `{ path, what, where }`. */
+export function scan(path, text) {
+  const findings = []
   for (const match of path.matchAll(PATTERN)) findings.push({ path, what: match[0], where: "its path" })
-  let text
-  try {
-    text = readFileSync(path, "utf8")
-  } catch {
-    continue
-  }
   text.split("\n").forEach((line, index) => {
     for (const match of line.matchAll(PATTERN)) findings.push({ path, what: match[0], where: `line ${index + 1}` })
   })
+  return findings
 }
 
-for (const finding of findings) console.error(`${finding.path}: \`${finding.what}\`, a product name this repository carries in ${finding.where}`)
-if (findings.length > 0) {
-  console.error(`\nbrand: ${findings.length} finding${findings.length === 1 ? "" : "s"}: a plugin is host-neutral and names no product of ours`)
-  process.exit(1)
+/** Every finding in the repository at `root`, from the files git tracks and the ones it does not yet track. */
+export function guard(root) {
+  const tracked = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard"], { cwd: root, encoding: "utf8" })
+    .split("\n")
+    .filter((path) => path !== "")
+  const findings = []
+  for (const path of tracked) {
+    if (SKIP.has(path.split("/").pop() ?? "")) continue
+    if (path.split("/").some((part) => SKIP_DIRS.has(part))) continue
+    let text
+    try {
+      text = readFileSync(join(root, path), "utf8")
+    } catch {
+      findings.push(...scan(path, ""))
+      continue
+    }
+    findings.push(...scan(path, text))
+  }
+  return findings
 }
-console.log("brand: ok")
+
+/** Plant each case the rule names, prove the guard answers it, and remove the plants. */
+function selfTest(root) {
+  const directory = join(root, "brand-selftest")
+  const cases = [
+    { name: "a planted name", file: "planted.ts", text: `export const ${first}Name = 1\n`, caught: true },
+    { name: "a name in a comment", file: "comment.md", text: `A sentence about ${second}.\n`, caught: true },
+    { name: "a compound name", file: "compound.txt", text: `hey${first}-deploy\n`, caught: true },
+    { name: "a name in a path", file: `${first}-config.json`, text: "{}\n", caught: true },
+    { name: "the third name, standing alone", file: "third.ts", text: `A sentence about ${third}.\n`, caught: true },
+    { name: "a word that contains the third name", file: "clean.ts", text: "const pruned = 1\n", caught: false },
+    { name: "a clean file", file: "clean.md", text: "Nothing to see here.\n", caught: false },
+  ]
+  const problems = []
+  try {
+    mkdirSync(directory, { recursive: true })
+    for (const item of cases) {
+      const path = join(directory, item.file)
+      writeFileSync(path, item.text)
+      const caught = scan(join("brand-selftest", item.file), item.text).length > 0
+      if (caught !== item.caught) problems.push(`--self-test: ${item.name} was ${caught ? "caught" : "not caught"}, and it should ${item.caught ? "" : "not "}be`)
+      rmSync(path)
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+  if (problems.length > 0) {
+    for (const problem of problems) console.error(problem)
+    process.exit(1)
+  }
+  console.log(`brand: self-test ok (${cases.length} cases)`)
+}
+
+const root = process.cwd()
+if (process.argv.includes("--self-test")) selfTest(root)
+else {
+  const findings = guard(root)
+  for (const finding of findings) console.error(`${finding.path}: \`${finding.what}\`, a product name this repository carries in ${finding.where}`)
+  if (findings.length > 0) {
+    console.error(`\nbrand: ${findings.length} finding${findings.length === 1 ? "" : "s"}: a plugin is host-neutral and names no product of ours`)
+    process.exit(1)
+  }
+  console.log("brand: ok")
+}

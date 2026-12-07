@@ -2,6 +2,7 @@
 import type { MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
 import { selectionOf } from "../call.js"
 import type { ToolRuns } from "../services.js"
+import { COMMIT_OUTPUT, committed } from "./actions.js"
 import { commitHandler } from "./plan.js"
 import { callOf, guarded, method, nudge, settle } from "./run.js"
 import { RESUME_INPUT } from "./schemas.js"
@@ -12,12 +13,12 @@ const DESCRIPTION = "Wake a hibernated machine, or rebuild a destroyed one from 
 
 export function resumeHandler(runs: ToolRuns): MethodHandler {
   return commitHandler(
-    method(DESCRIPTION, RESUME_INPUT, { type: "object", additionalProperties: true }, (input, call) =>
+    method(DESCRIPTION, RESUME_INPUT, COMMIT_OUTPUT, (input, call) =>
       guarded(async () => {
         selectionOf(SPEC, input)
         const value = await settle(() => runs.boxd_resume(input, callOf(call)))
         await nudge(call)
-        return value
+        return committed(value, input)
       })),
     "resume",
   )

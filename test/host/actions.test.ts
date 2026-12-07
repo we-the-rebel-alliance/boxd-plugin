@@ -62,6 +62,7 @@ describe("a declared action on OpenCode 2.4.1", () => {
       // The plan's work does not exist, so the commit refuses with the work's own code, which proves it ran the plan.
       const committed = await attempt(host, sessionID, "build", "boxd_sleep", "always", { planId })
       expect(committed.ok).toBe(false)
+      // The refusal is the contract's error form; a success would answer `{ output: { input, receipt }, trust }`.
       expect(JSON.stringify(committed)).toContain("never-made")
     } finally {
       await host.close()

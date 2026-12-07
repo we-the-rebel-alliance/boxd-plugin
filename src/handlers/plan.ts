@@ -1,16 +1,25 @@
 /**
  * The preview half of every declared action (contract §8): a read method, `plans: true`, that writes nothing.
  *
- * A preview runs the commit's own input checks, so an input a commit would refuse is refused before anyone confirms it,
- * and it answers the plan the commit runs: the method that commits it, the exact input it will run, and what it will
+ * A preview runs the commit's own rules, so an input a commit would refuse is refused before anyone confirms it: the
+ * `select` and list/single rules from `selectionOf`, and each item's own check. A refusal reads the contract's error
+ * form, because the preview's body is wrapped in `guarded`.
+ *
+ * It answers the plan the commit runs: the method that commits it, the exact input it will run, and what it will
  * change. The register mints the planId, keeps that answer, and hands it to the commit as `call.plan`; the commit runs
  * only the input the person reviewed.
  *
  * What a preview names is the change, in the words a person reads: the work, its machine, and the effect. It never
  * carries the guest's text, which is data.
  */
-import type { MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
-import type { ActionSpec } from "./actions.js"
+import type { MethodCall, MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
+import { selectionOf, type SelectionSpec } from "../call.js"
+import { checkDrop } from "../fleet/drop.js"
+import { checkExec } from "../fleet/exec.js"
+import { checkHarvest } from "../fleet/harvest.js"
+import { checkSubmit } from "../fleet/submit.js"
+import { PLAN_ANSWER, type ActionSpec } from "./actions.js"
+import { guarded } from "./run.js"
 
 /** The change each action's preview describes, by its commit method. */
 const CHANGES: Readonly<Record<string, (input: Readonly<Record<string, unknown>>) => readonly string[]>> = {
@@ -19,7 +28,7 @@ const CHANGES: Readonly<Record<string, (input: Readonly<Record<string, unknown>>
     "A new machine bills until it is dropped or hibernated, and a golden or warm image is built first when the region and size have none.",
   ],
   submit: (input) => [
-    `Copy ${count(input.files, "file")} into the work's tree, then admit ${one(input.text)} on its guest OpenCode in mode ${text(input.mode) ?? "steer"}.`,
+    `Copy ${count(input.files, "file")} into the tree, then admit ${one(input.text)} on its guest OpenCode in mode ${text(input.mode) ?? "steer"}.`,
     "The guest's model runs it and reaches this machine only through the notice configured in \"notices\".",
   ],
   harvest: (input) => [
@@ -32,7 +41,7 @@ const CHANGES: Readonly<Record<string, (input: Readonly<Record<string, unknown>>
     "A rebuild creates a machine, which bills until it is dropped or hibernated.",
   ],
   reassign: (input) => [
-    `Rename and relabel ${named(input)} machine to the work ${text(input.to) ?? "the input names"}.`,
+    `Rename and relabel the machine of the work ${text(input.from) ?? "the input names"} to the work ${text(input.to) ?? "the input names"}.`,
     "The rename reboots the machine, and it is refused unless the work has no session, no uploaded files and a clean tree.",
   ],
   golden: (input) => [
@@ -49,13 +58,13 @@ const CHANGES: Readonly<Record<string, (input: Readonly<Record<string, unknown>>
   ],
 }
 
-/** The work an input names, as a person reads it. */
+/** The work an input names, as a person reads it: "the work review-api", "the 3 works", "every work select reads". */
 function named(input: Readonly<Record<string, unknown>>): string {
   const workId = input.workId
-  if (typeof workId === "string") return `the work ${workId} and `
-  if (Array.isArray(input.works)) return `the ${input.works.length} works and their `
-  if (typeof input.select === "string") return `every work select "${input.select}" matches and its `
-  return "the work and its "
+  if (typeof workId === "string") return `the work ${workId}`
+  if (Array.isArray(input.works)) return `the ${input.works.length} works`
+  if (typeof input.select === "string") return `every work select "${input.select}" matches`
+  return "the work"
 }
 
 /** `the 3 files`, or `no files`, as a person reads it. */
@@ -81,26 +90,49 @@ function command(value: unknown): string {
   return Array.isArray(value) && value.every((part) => typeof part === "string") ? `\`${value.join(" ")}\`` : "the command"
 }
 
+/** How each action's commit reads its `select`, so the preview applies the same rule before anyone confirms. */
+const SELECTS: Readonly<Record<string, SelectionSpec>> = {
+  ensure: { id: "boxd_ensure", list: true, selects: ["orphans", "registry"] },
+  submit: { id: "boxd_submit", list: true },
+  harvest: { id: "boxd_harvest", list: true, selects: ["unsaved-finished", "adopted-idle"] },
+  sleep: { id: "boxd_sleep", list: true, selects: ["idle", "finished"] },
+  resume: { id: "boxd_resume", list: true },
+  drop: { id: "boxd_drop", list: true, selects: ["saved-finished", "adopted-idle"] },
+}
+
+/**
+ * The commit's own checks on the single form: the schema's shape, then the item's own check. A list form or a `select`
+ * names its works at commit time, and each item is checked there, so the preview checks the shape alone.
+ */
+const SINGLE: Readonly<Record<string, (input: Record<string, unknown>) => unknown>> = {
+  submit: checkSubmit,
+  harvest: checkHarvest,
+  exec: checkExec,
+  drop: checkDrop,
+}
+
 /** The preview of one action: its description, its schema and the plan it answers. */
 export function previewHandler(spec: ActionSpec): MethodHandler {
   const changes = CHANGES[spec.commit]
   return {
     description: `Preview boxd_${spec.commit}: show what it would change, and write nothing. It answers the plan the commit runs, so pass the planId it answers to boxd_${spec.commit}.`,
     input: spec.input,
-    output: { type: "object", additionalProperties: true },
-    async run(input) {
-      const value = { ...input }
-      // The commit's own check, so an input a commit would refuse is refused before anyone confirms it. A method with a
-      // list form or a select names its works at commit time, and each item is checked there.
-      if (spec.checksSingle !== false) spec.check?.(value)
-      return {
-        method: spec.commit,
-        output: { input: value },
-        changes: changes === undefined ? [] : changes(value),
-        ...(spec.effect === "spend" ? { cost: "A machine bills by the hour until it is dropped or hibernated." } : {}),
-        trust: "untrusted" as const,
-      }
-    },
+    output: PLAN_ANSWER,
+    run: (input, _call: MethodCall) =>
+      guarded(async () => {
+        const value = { ...input }
+        // The commit's own `select` and list/single rules, so a plan the commit would refuse is refused here.
+        const select = SELECTS[spec.commit]
+        if (select !== undefined) selectionOf(select, value)
+        if (value.select === undefined && value.works === undefined) SINGLE[spec.commit]?.(value)
+        return {
+          method: spec.commit,
+          output: { input: value },
+          changes: changes === undefined ? [] : changes(value),
+          ...(spec.effect === "spend" ? { cost: "A machine bills by the hour until it is dropped or hibernated." } : {}),
+          trust: "untrusted" as const,
+        }
+      }),
   }
 }
 

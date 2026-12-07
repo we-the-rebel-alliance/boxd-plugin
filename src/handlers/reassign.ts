@@ -1,6 +1,7 @@
 /** `reassign`: move an unstarted work's machine to another work id. */
 import type { MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
 import type { ToolRuns } from "../services.js"
+import { COMMIT_OUTPUT, committed } from "./actions.js"
 import { commitHandler } from "./plan.js"
 import { callOf, guarded, method, nudge, settle } from "./run.js"
 import { REASSIGN_INPUT } from "./schemas.js"
@@ -10,11 +11,11 @@ const DESCRIPTION =
 
 export function reassignHandler(runs: ToolRuns): MethodHandler {
   return commitHandler(
-    method(DESCRIPTION, REASSIGN_INPUT, { type: "object", additionalProperties: true }, (input, call) =>
+    method(DESCRIPTION, REASSIGN_INPUT, COMMIT_OUTPUT, (input, call) =>
       guarded(async () => {
         const value = await settle(() => runs.boxd_reassign(input, callOf(call)))
         await nudge(call)
-        return value
+        return committed(value, input)
       })),
     "reassign",
   )

@@ -32,7 +32,8 @@ describe("the Code Mode path", () => {
       // A change is allowed by default too, so the program reaches the plan and its commit with no prompt.
       const wrote = await code(
         host,
-        `const plan = await tools.boxd.plan_ensure({ workId: "review-api" }); const r = await tools.boxd.ensure({ planId: plan.planId }); return "ensure:" + r.state`,
+        // A commit answers §8's `{ output: { input, receipt }, trust }`, so the receipt is under `output.receipt`.
+        `const plan = await tools.boxd.plan_ensure({ workId: "review-api" }); const r = await tools.boxd.ensure({ planId: plan.planId }); if (r.trust !== "untrusted") return "no trust"; return "ensure:" + r.output.receipt.state`,
         "ensure:ready",
       )
       expect(wrote.text).toContain("after-tool:")

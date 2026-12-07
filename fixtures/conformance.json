@@ -140,7 +140,7 @@
             }
           },
           "changes": [
-            "Converge the work review-api and  into a work: create or take its machine oc-<id>, set up its repository and its git identity, and wait for its guest's OpenCode unless wait says otherwise.",
+            "Converge the work review-api into a work: create or take its machine oc-<id>, set up its repository and its git identity, and wait for its guest's OpenCode unless wait says otherwise.",
             "A new machine bills until it is dropped or hibernated, and a golden or warm image is built first when the region and size have none."
           ],
           "cost": "A machine bills by the hour until it is dropped or hibernated.",
@@ -154,13 +154,7 @@
               "workId": "review-api"
             }
           },
-          "changes": [
-            "Converge the work review-api and  into a work: create or take its machine oc-<id>, set up its repository and its git identity, and wait for its guest's OpenCode unless wait says otherwise.",
-            "A new machine bills until it is dropped or hibernated, and a golden or warm image is built first when the region and size have none."
-          ],
-          "cost": "A machine bills by the hour until it is dropped or hibernated.",
-          "trust": "untrusted",
-          "method": "ensure"
+          "trust": "untrusted"
         }
       }
     },
@@ -175,7 +169,7 @@
             }
           },
           "changes": [
-            "Copy 0 files into the work's tree, then admit the prompt \"Review the API and report.\" on its guest OpenCode in mode steer.",
+            "Copy 0 files into the tree, then admit the prompt \"Review the API and report.\" on its guest OpenCode in mode steer.",
             "The guest's model runs it and reaches this machine only through the notice configured in \"notices\"."
           ],
           "trust": "untrusted"
@@ -189,12 +183,7 @@
               "text": "Review the API and report."
             }
           },
-          "changes": [
-            "Copy 0 files into the work's tree, then admit the prompt \"Review the API and report.\" on its guest OpenCode in mode steer.",
-            "The guest's model runs it and reaches this machine only through the notice configured in \"notices\"."
-          ],
-          "trust": "untrusted",
-          "method": "submit"
+          "trust": "untrusted"
         }
       }
     },
@@ -208,7 +197,7 @@
             }
           },
           "changes": [
-            "Export the work review-api and  sessions on its guest, copy 0 paths back here, and store its git patch and untracked files.",
+            "Export the work review-api sessions on its guest, copy 0 paths back here, and store its git patch and untracked files.",
             "The last good copy is replaced only once the new one is verified."
           ],
           "trust": "untrusted"
@@ -221,12 +210,7 @@
               "workId": "review-api"
             }
           },
-          "changes": [
-            "Export the work review-api and  sessions on its guest, copy 0 paths back here, and store its git patch and untracked files.",
-            "The last good copy is replaced only once the new one is verified."
-          ],
-          "trust": "untrusted",
-          "method": "harvest"
+          "trust": "untrusted"
         }
       }
     },
@@ -252,11 +236,7 @@
               "workId": "review-api"
             }
           },
-          "changes": [
-            "Hibernate the work's machine: it keeps its disk, memory and session, bills only for disk, and the next submit wakes it."
-          ],
-          "trust": "untrusted",
-          "method": "sleep"
+          "trust": "untrusted"
         }
       }
     },
@@ -270,7 +250,7 @@
             }
           },
           "changes": [
-            "Wake the work review-api and  machine, or rebuild it from its recorded image and import its saved transcript when it is gone.",
+            "Wake the work review-api machine, or rebuild it from its recorded image and import its saved transcript when it is gone.",
             "A rebuild creates a machine, which bills until it is dropped or hibernated."
           ],
           "cost": "A machine bills by the hour until it is dropped or hibernated.",
@@ -284,13 +264,7 @@
               "workId": "review-api"
             }
           },
-          "changes": [
-            "Wake the work review-api and  machine, or rebuild it from its recorded image and import its saved transcript when it is gone.",
-            "A rebuild creates a machine, which bills until it is dropped or hibernated."
-          ],
-          "cost": "A machine bills by the hour until it is dropped or hibernated.",
-          "trust": "untrusted",
-          "method": "resume"
+          "trust": "untrusted"
         }
       }
     },
@@ -305,7 +279,7 @@
             }
           },
           "changes": [
-            "Rename and relabel the work and its  machine to the work review-docs.",
+            "Rename and relabel the machine of the work review-api to the work review-docs.",
             "The rename reboots the machine, and it is refused unless the work has no session, no uploaded files and a clean tree."
           ],
           "trust": "untrusted"
@@ -319,12 +293,7 @@
               "to": "review-docs"
             }
           },
-          "changes": [
-            "Rename and relabel the work and its  machine to the work review-docs.",
-            "The rename reboots the machine, and it is refused unless the work has no session, no uploaded files and a clean tree."
-          ],
-          "trust": "untrusted",
-          "method": "reassign"
+          "trust": "untrusted"
         }
       }
     },
@@ -354,13 +323,7 @@
               "size": "2x8"
             }
           },
-          "changes": [
-            "Build, save, prune or list golden and warm images in fra at 2x8.",
-            "A build runs on a short-lived builder machine, which bills until it is removed, and never saves a work's machine."
-          ],
-          "cost": "A machine bills by the hour until it is dropped or hibernated.",
-          "trust": "untrusted",
-          "method": "golden"
+          "trust": "untrusted"
         }
       }
     },
@@ -379,7 +342,7 @@
             }
           },
           "changes": [
-            "Run `git status --short` on the work review-api and  machine and return the exit code and its output.",
+            "Run `git status --short` on the work review-api machine and return the exit code and its output.",
             "It asks even at access all, and it refuses a hibernated machine unless wake is true."
           ],
           "trust": "untrusted"
@@ -397,12 +360,7 @@
               ]
             }
           },
-          "changes": [
-            "Run `git status --short` on the work review-api and  machine and return the exit code and its output.",
-            "It asks even at access all, and it refuses a hibernated machine unless wake is true."
-          ],
-          "trust": "untrusted",
-          "method": "exec"
+          "trust": "untrusted"
         }
       }
     },
@@ -416,7 +374,7 @@
             }
           },
           "changes": [
-            "Destroy the work review-api and  machine and close the work.",
+            "Destroy the work review-api machine and close the work.",
             "Every commit, path and session mark must already be saved or pushed, or the call refuses; once dropped the machine is gone."
           ],
           "trust": "untrusted"
@@ -429,12 +387,7 @@
               "workId": "review-api"
             }
           },
-          "changes": [
-            "Destroy the work review-api and  machine and close the work.",
-            "Every commit, path and session mark must already be saved or pushed, or the call refuses; once dropped the machine is gone."
-          ],
-          "trust": "untrusted",
-          "method": "drop"
+          "trust": "untrusted"
         }
       }
     }
@@ -460,11 +413,11 @@
     }
   },
   "grants": {
-    "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAmrCnPEo7uQ/jm9emndgyfbE+YqZBXFx8Qgv6m8r/77g=\n-----END PUBLIC KEY-----\n",
+    "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEASCGvEDEXdJP+Ire0gA3mwm0AKydgGBe/RT0mA4EXcFs=\n-----END PUBLIC KEY-----\n",
     "cases": [
       {
         "name": "valid",
-        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL2JveGQtcGx1Z2luIiwiY29uc3VtZXIiOiJleGFtcGxlLWFwcCIsImNhcGFiaWxpdHkiOiJib3hkLmRyb3AiLCJhY2NvdW50IjoiZGVmYXVsdCIsInNjb3BlIjp7fSwiYWN0IjoiYm94ZC5kcm9wIiwiZGlnZXN0Ijoic2hhMjU2OmIxNWZiNWY2MTQxYmZjZDc4NGRkYjE4ZThlNTFhMTNmODdiYTM5ZDFkNzI4NmM0NDY3NzQ4OTFjOTllMDBlZDEiLCJtYW5pZmVzdCI6InNoYTI1NjowMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwiaWF0IjoxNzY1MDAwMDAwLCJleHAiOjE3NjUwMDAwNjAsImp0aSI6Imp0aS1maXh0dXJlLTEiLCJjZm0iOnRydWV9.7cEMrFqj2KWOS78T0uwNZgVlU1lf-RwOfUnLzA74hzupzaVXjJgIGHF7yj3coHZpDb5aBK3HLWTFdmLzFVGFBw",
+        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL2JveGQtcGx1Z2luIiwiY29uc3VtZXIiOiJleGFtcGxlLWFwcCIsImNhcGFiaWxpdHkiOiJib3hkLmRyb3AiLCJhY2NvdW50IjoiZGVmYXVsdCIsInNjb3BlIjp7fSwiYWN0IjoiYm94ZC5kcm9wIiwiZGlnZXN0Ijoic2hhMjU2OmIxNWZiNWY2MTQxYmZjZDc4NGRkYjE4ZThlNTFhMTNmODdiYTM5ZDFkNzI4NmM0NDY3NzQ4OTFjOTllMDBlZDEiLCJtYW5pZmVzdCI6InNoYTI1NjowMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwiaWF0IjoxNzY1MDAwMDAwLCJleHAiOjE3NjUwMDAwNjAsImp0aSI6Imp0aS1maXh0dXJlLTEiLCJjZm0iOnRydWV9.2Ull7NotNWelzPkwbOhrAAUj2IQ0TFTIAgQeIADXSkcyeWaRvaPzWfYsD5k24hkQjNqtrtfS8fjQTvNeWSeeAQ",
         "input": {
           "workId": "review-api"
         },
@@ -493,7 +446,7 @@
       },
       {
         "name": "wrong-aud",
-        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJzb21lb25lLWVsc2UiLCJjb25zdW1lciI6ImV4YW1wbGUtYXBwIiwiY2FwYWJpbGl0eSI6ImJveGQuZHJvcCIsImFjY291bnQiOiJkZWZhdWx0Iiwic2NvcGUiOnt9LCJhY3QiOiJib3hkLmRyb3AiLCJkaWdlc3QiOiJzaGEyNTY6YjE1ZmI1ZjYxNDFiZmNkNzg0ZGRiMThlOGU1MWExM2Y4N2JhMzlkMWQ3Mjg2YzQ0Njc3NDg5MWM5OWUwMGVkMSIsIm1hbmlmZXN0Ijoic2hhMjU2OjAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAiLCJpYXQiOjE3NjUwMDAwMDAsImV4cCI6MTc2NTAwMDA2MCwianRpIjoianRpLWZpeHR1cmUtMiIsImNmbSI6dHJ1ZX0.5CTw6IJpuIHg-E697sqOHcjR-dZLkdUXkcKQWTk1w7DnFFFEm-nLzPaQyx4oFuHldxxeBxZA4a8qyYfY6nNhDQ",
+        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJzb21lb25lLWVsc2UiLCJjb25zdW1lciI6ImV4YW1wbGUtYXBwIiwiY2FwYWJpbGl0eSI6ImJveGQuZHJvcCIsImFjY291bnQiOiJkZWZhdWx0Iiwic2NvcGUiOnt9LCJhY3QiOiJib3hkLmRyb3AiLCJkaWdlc3QiOiJzaGEyNTY6YjE1ZmI1ZjYxNDFiZmNkNzg0ZGRiMThlOGU1MWExM2Y4N2JhMzlkMWQ3Mjg2YzQ0Njc3NDg5MWM5OWUwMGVkMSIsIm1hbmlmZXN0Ijoic2hhMjU2OjAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAiLCJpYXQiOjE3NjUwMDAwMDAsImV4cCI6MTc2NTAwMDA2MCwianRpIjoianRpLWZpeHR1cmUtMiIsImNmbSI6dHJ1ZX0.pC-auDry_RFVQ-l6YhhYGymRSYqlp2Lpw7P7tf-rF8k7zkBc210gJVetGTqw41wq9RrJitjRSUd52ysIVsG-AA",
         "input": {
           "workId": "review-api"
         },
@@ -523,7 +476,7 @@
       },
       {
         "name": "replayed",
-        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL2JveGQtcGx1Z2luIiwiY29uc3VtZXIiOiJleGFtcGxlLWFwcCIsImNhcGFiaWxpdHkiOiJib3hkLmRyb3AiLCJhY2NvdW50IjoiZGVmYXVsdCIsInNjb3BlIjp7fSwiYWN0IjoiYm94ZC5kcm9wIiwiZGlnZXN0Ijoic2hhMjU2OmIxNWZiNWY2MTQxYmZjZDc4NGRkYjE4ZThlNTFhMTNmODdiYTM5ZDFkNzI4NmM0NDY3NzQ4OTFjOTllMDBlZDEiLCJtYW5pZmVzdCI6InNoYTI1NjowMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwiaWF0IjoxNzY1MDAwMDAwLCJleHAiOjE3NjUwMDAwNjAsImp0aSI6Imp0aS1maXh0dXJlLTMiLCJjZm0iOnRydWV9.ISdQaAViZIwWyOpdv1qKE3QEm5CDEUq67P3g1TCNCiUSYLq7A5GYwyfH_kpyeCkPoF4Z72UL2C69wf2JGe0SCQ",
+        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL2JveGQtcGx1Z2luIiwiY29uc3VtZXIiOiJleGFtcGxlLWFwcCIsImNhcGFiaWxpdHkiOiJib3hkLmRyb3AiLCJhY2NvdW50IjoiZGVmYXVsdCIsInNjb3BlIjp7fSwiYWN0IjoiYm94ZC5kcm9wIiwiZGlnZXN0Ijoic2hhMjU2OmIxNWZiNWY2MTQxYmZjZDc4NGRkYjE4ZThlNTFhMTNmODdiYTM5ZDFkNzI4NmM0NDY3NzQ4OTFjOTllMDBlZDEiLCJtYW5pZmVzdCI6InNoYTI1NjowMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwiaWF0IjoxNzY1MDAwMDAwLCJleHAiOjE3NjUwMDAwNjAsImp0aSI6Imp0aS1maXh0dXJlLTMiLCJjZm0iOnRydWV9.P5WRn-JQLADg74HxZZAF_HqZQqtDSzX8UimrbeA-30H7hqXNQ7U4APDl53ZiJHo4lbIrKN6t6yWtn9amNf2-Dw",
         "input": {
           "workId": "review-api"
         },
@@ -555,7 +508,7 @@
       },
       {
         "name": "expired",
-        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL2JveGQtcGx1Z2luIiwiY29uc3VtZXIiOiJleGFtcGxlLWFwcCIsImNhcGFiaWxpdHkiOiJib3hkLmRyb3AiLCJhY2NvdW50IjoiZGVmYXVsdCIsInNjb3BlIjp7fSwiYWN0IjoiYm94ZC5kcm9wIiwiZGlnZXN0Ijoic2hhMjU2OmIxNWZiNWY2MTQxYmZjZDc4NGRkYjE4ZThlNTFhMTNmODdiYTM5ZDFkNzI4NmM0NDY3NzQ4OTFjOTllMDBlZDEiLCJtYW5pZmVzdCI6InNoYTI1NjowMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwiaWF0IjoxNzY0OTk5ODgwLCJleHAiOjE3NjQ5OTk5NDAsImp0aSI6Imp0aS1maXh0dXJlLTQiLCJjZm0iOnRydWV9.7mVVyEBLWk7Hg159PD6NeuuhHpbJtNHyWWnJAMGklNeHuvBcD0ZsQOP_t9yrZ0iwRizC8KyAcetMtJG2pcE5Bw",
+        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL2JveGQtcGx1Z2luIiwiY29uc3VtZXIiOiJleGFtcGxlLWFwcCIsImNhcGFiaWxpdHkiOiJib3hkLmRyb3AiLCJhY2NvdW50IjoiZGVmYXVsdCIsInNjb3BlIjp7fSwiYWN0IjoiYm94ZC5kcm9wIiwiZGlnZXN0Ijoic2hhMjU2OmIxNWZiNWY2MTQxYmZjZDc4NGRkYjE4ZThlNTFhMTNmODdiYTM5ZDFkNzI4NmM0NDY3NzQ4OTFjOTllMDBlZDEiLCJtYW5pZmVzdCI6InNoYTI1NjowMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwiaWF0IjoxNzY0OTk5ODgwLCJleHAiOjE3NjQ5OTk5NDAsImp0aSI6Imp0aS1maXh0dXJlLTQiLCJjZm0iOnRydWV9.wzNEEo0x9bD9dfCr_HtmjduFDTMe_bXJDY1jLf03HvJICkMmp68sIYd3M03L4s_D7Mm6_PJDs_o0VxpT0jd0Bw",
         "input": {
           "workId": "review-api"
         },
@@ -585,7 +538,7 @@
       },
       {
         "name": "digest-mismatch",
-        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL2JveGQtcGx1Z2luIiwiY29uc3VtZXIiOiJleGFtcGxlLWFwcCIsImNhcGFiaWxpdHkiOiJib3hkLmRyb3AiLCJhY2NvdW50IjoiZGVmYXVsdCIsInNjb3BlIjp7fSwiYWN0IjoiYm94ZC5kcm9wIiwiZGlnZXN0Ijoic2hhMjU2OmIxNWZiNWY2MTQxYmZjZDc4NGRkYjE4ZThlNTFhMTNmODdiYTM5ZDFkNzI4NmM0NDY3NzQ4OTFjOTllMDBlZDEiLCJtYW5pZmVzdCI6InNoYTI1NjowMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwiaWF0IjoxNzY1MDAwMDAwLCJleHAiOjE3NjUwMDAwNjAsImp0aSI6Imp0aS1maXh0dXJlLTUiLCJjZm0iOnRydWV9.fvDI0EfrLi0GPMq8uHvcbRjaHVdrcMbfJD4dPmCYqjpx7Ahq-sTBxRzR7TfUA2359gQjeS__cLfhv3EJ_yOgCA",
+        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL2JveGQtcGx1Z2luIiwiY29uc3VtZXIiOiJleGFtcGxlLWFwcCIsImNhcGFiaWxpdHkiOiJib3hkLmRyb3AiLCJhY2NvdW50IjoiZGVmYXVsdCIsInNjb3BlIjp7fSwiYWN0IjoiYm94ZC5kcm9wIiwiZGlnZXN0Ijoic2hhMjU2OmIxNWZiNWY2MTQxYmZjZDc4NGRkYjE4ZThlNTFhMTNmODdiYTM5ZDFkNzI4NmM0NDY3NzQ4OTFjOTllMDBlZDEiLCJtYW5pZmVzdCI6InNoYTI1NjowMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwiaWF0IjoxNzY1MDAwMDAwLCJleHAiOjE3NjUwMDAwNjAsImp0aSI6Imp0aS1maXh0dXJlLTUiLCJjZm0iOnRydWV9.hxjWOpnhuFuwg9827N93RijeTbozfDhuINHAKQQwh7863fX0f6tY1lTQh7qOkHSbn33tBLAwvLYBxru9F50pBQ",
         "input": {
           "workId": "another-work"
         },

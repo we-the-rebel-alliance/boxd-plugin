@@ -224,6 +224,10 @@
           "type": "string",
           "description": "An absolute path here to a script the golden builder runs before the scrub."
         },
+        "actionKeys": {
+          "type": "string",
+          "description": "An absolute path to the host's action-grant public keys, written from the host's published half: { keys: { kid: PEM }, revoked?: [kid] }. With none, no key is trusted and every action grant is refused with GRANT_INVALID (GRANT_KEY_UNKNOWN); an agent session's permission ask needs none of it."
+        },
         "warm": {
           "type": "array",
           "items": {
@@ -659,10 +663,360 @@
         "commit": "ensure",
         "input": {
           "type": "object",
-          "additionalProperties": true
+          "properties": {
+            "labels": {
+              "type": "object",
+              "description": "What the work is, for the fleet: product, role, feature and task, each a boxd label value. An ensure that passes labels replaces them; one that omits them keeps the recorded ones. A work on its own machine also carries them as work.product, work.role, work.feature and work.task; a slot on a shared machine records them here only.",
+              "properties": {
+                "product": {
+                  "type": "string",
+                  "description": "The product it serves, such as \"checkout\".",
+                  "title": "The product it serves, such as \"checkout\""
+                },
+                "role": {
+                  "type": "string",
+                  "description": "What it is doing for the feature, such as \"lane\" or \"review\".",
+                  "title": "What it is doing for the feature, such as \"lane\" or \"review\""
+                },
+                "feature": {
+                  "type": "string",
+                  "description": "The feature it serves, as a tracker reference such as \"boxd-plugin/59\".",
+                  "title": "The feature it serves, as a tracker reference such as \"bo..."
+                },
+                "task": {
+                  "type": "string",
+                  "description": "The task it does, as a tracker reference such as \"boxd-plugin/130\".",
+                  "title": "The task it does, as a tracker reference such as \"boxd-pl..."
+                }
+              },
+              "additionalProperties": false,
+              "title": "What the work is, for the fleet: product, role, feature a..."
+            },
+            "workId": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,24}$",
+              "description": "A short lowercase work id, such as \"review-api\". Its machine is oc-<id>.",
+              "title": "A short lowercase work id, such as \"review-api\""
+            },
+            "machine": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,24}$",
+              "description": "Take a slot on the shared machine oc-shared-<name> instead of a machine of the work's own. The first work that names it creates it at that work's region and size; later works join it, and a differing size or region is refused.",
+              "title": "Take a slot on the shared machine oc-shared-<name> instea..."
+            },
+            "region": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "fra",
+                "nyc"
+              ],
+              "description": "Where a new work goes; \"auto\" picks the region with the most free machines among those the option \"regions\" allows. An existing work keeps its own region, though a named region is still checked against \"regions\".",
+              "title": "Where a new work goes"
+            },
+            "size": {
+              "type": "string",
+              "enum": [
+                "1x4",
+                "2x8",
+                "4x16",
+                "8x32"
+              ],
+              "description": "The machine's size, vCPU x GiB, in boxd's own spelling.",
+              "title": "The machine's size, vCPU x GiB, in boxd's own spelling"
+            },
+            "model": {
+              "type": "string",
+              "description": "A model on the guest's OpenCode, as provider/model with #variant when it has one, such as \"anthropic/claude-sonnet-4-5\". Recorded as the work's default, for its first session.",
+              "title": "A model on the guest's OpenCode, as provider/model with #..."
+            },
+            "git": {
+              "type": "object",
+              "description": "The guest's git identity, set with git config --global. Never a token: a guest pushes with boxd's git integration or a host-bound boxd env secret.",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "title": "Name"
+                },
+                "email": {
+                  "type": "string",
+                  "title": "Email"
+                }
+              },
+              "required": [
+                "name",
+                "email"
+              ],
+              "additionalProperties": false,
+              "title": "The guest's git identity, set with git config --global"
+            },
+            "env": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Z_][A-Z0-9_]{0,63}$"
+              },
+              "maxItems": 64,
+              "description": "The names of the machine's variables the work's OpenCode, and every command it runs, may inherit, such as [\"GH_TOKEN\"]. Names only, never values. The OpenCode server starts without every other variable the machine holds, the operator's among them; the machine's basics (PATH, HOME, locale, proxy and certificate settings) always pass. This is not a barrier: a session can still read boxd's variables file, source it in a login shell, or use sudo. Recorded; an empty list declares none, and omitting it keeps the recorded list.",
+              "title": "The names of the machine's variables the work's OpenCode,..."
+            },
+            "repo": {
+              "type": "string",
+              "description": "An https://github.com/owner/repo URL, cloned into the guest folder when it is not a checkout yet. Stored and returned without userinfo.",
+              "title": "An https://github.com/owner/repo URL, cloned into the gue..."
+            },
+            "ref": {
+              "type": "string",
+              "description": "A branch or tag for the clone.",
+              "title": "A branch or tag for the clone"
+            },
+            "directory": {
+              "type": "string",
+              "description": "The folder here for the work, inside the project or an allowed root; the project by default. The guest always works in /home/boxd/work/<work id>.",
+              "title": "The folder here for the work, inside the project or an al..."
+            },
+            "title": {
+              "type": "string",
+              "description": "The guest session's title; the work id by default.",
+              "title": "The guest session's title"
+            },
+            "wait": {
+              "type": "string",
+              "enum": [
+                "ready",
+                "created",
+                "none"
+              ],
+              "description": "How long to wait: \"ready\" (default) waits up to 90 s for the guest's OpenCode; a list of more than 50 defaults to \"created\".",
+              "title": "How long to wait: \"ready\" (default) waits up to 90 s for..."
+            },
+            "repair": {
+              "type": "string",
+              "enum": [
+                "reboot"
+              ],
+              "description": "Reboot a machine whose boxd VM agent does not answer; a reboot ends a running run.",
+              "title": "Reboot a machine whose boxd VM agent does not answer"
+            },
+            "adopt": {
+              "type": "boolean",
+              "description": "Adopt an existing oc-<id> that lacks the plugin's labels.",
+              "title": "Adopt an existing oc-<id> that lacks the plugin's labels"
+            },
+            "select": {
+              "type": "string",
+              "enum": [
+                "orphans",
+                "registry"
+              ],
+              "description": "Act on a selector instead of naming works. \"orphans\" adopts every actionable orphan that boxd_status lists: it reads each guest's describe and work.* labels, records the work it finds and sets this ledger's labels, without setup, clone, upgrade or resize. \"registry\" restores an empty ledger from its registry machine: it wakes the registry, copies every record, export, patch and untracked set down, checks each digest, takes the copy's ledger id, then adopts the works made after the last copy. A ledger with records is refused. Pass either select, works or workId.",
+              "title": "Act on a selector instead of naming works"
+            },
+            "ledger": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{10}$",
+              "description": "With select: \"registry\": the ledger id whose copy to restore, when more than one registry machine is in the organisation.",
+              "title": "With select: \"registry\": the ledger id whose copy to rest..."
+            },
+            "workIds": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 300,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,24}$"
+              },
+              "description": "With select: \"orphans\": adopt only the orphans whose work id is named here, 1 to 300 ids. A named work id with no adoptable orphan answers one skipped result with its reason, and no machine the call did not name is answered.",
+              "title": "With select: \"orphans\": adopt only the orphans whose work..."
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 300,
+              "description": "With select: \"orphans\": adopt at most this many orphans, 1 to 300. Without workIds the call takes the eligible actionable ones in machine name then region order, where eligible means a session machine named oc-<id> that no record holds and that is neither shared nor isolated; the orphans left over wait for a later call. With workIds it caps the named list.",
+              "title": "With select: \"orphans\": adopt at most this many orphans,..."
+            },
+            "dryRun": {
+              "type": "boolean",
+              "description": "With select: list what it would restore or adopt, and write nothing to the ledger.",
+              "title": "With select: list what it would restore or adopt, and wri..."
+            },
+            "works": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 300,
+              "description": "Many works in one call, 1 to 300, each an object like the single form. Results come back in input order. Pass either works or workId, not both.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "labels": {
+                    "type": "object",
+                    "description": "What the work is, for the fleet: product, role, feature and task, each a boxd label value. An ensure that passes labels replaces them; one that omits them keeps the recorded ones. A work on its own machine also carries them as work.product, work.role, work.feature and work.task; a slot on a shared machine records them here only.",
+                    "properties": {
+                      "product": {
+                        "type": "string",
+                        "description": "The product it serves, such as \"checkout\".",
+                        "title": "The product it serves, such as \"checkout\""
+                      },
+                      "role": {
+                        "type": "string",
+                        "description": "What it is doing for the feature, such as \"lane\" or \"review\".",
+                        "title": "What it is doing for the feature, such as \"lane\" or \"review\""
+                      },
+                      "feature": {
+                        "type": "string",
+                        "description": "The feature it serves, as a tracker reference such as \"boxd-plugin/59\".",
+                        "title": "The feature it serves, as a tracker reference such as \"bo..."
+                      },
+                      "task": {
+                        "type": "string",
+                        "description": "The task it does, as a tracker reference such as \"boxd-plugin/130\".",
+                        "title": "The task it does, as a tracker reference such as \"boxd-pl..."
+                      }
+                    },
+                    "additionalProperties": false,
+                    "title": "What the work is, for the fleet: product, role, feature a..."
+                  },
+                  "workId": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,24}$",
+                    "description": "A short lowercase work id, such as \"review-api\". Its machine is oc-<id>.",
+                    "title": "A short lowercase work id, such as \"review-api\""
+                  },
+                  "machine": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,24}$",
+                    "description": "Take a slot on the shared machine oc-shared-<name> instead of a machine of the work's own. The first work that names it creates it at that work's region and size; later works join it, and a differing size or region is refused.",
+                    "title": "Take a slot on the shared machine oc-shared-<name> instea..."
+                  },
+                  "region": {
+                    "type": "string",
+                    "enum": [
+                      "auto",
+                      "fra",
+                      "nyc"
+                    ],
+                    "description": "Where a new work goes; \"auto\" picks the region with the most free machines among those the option \"regions\" allows. An existing work keeps its own region, though a named region is still checked against \"regions\".",
+                    "title": "Where a new work goes"
+                  },
+                  "size": {
+                    "type": "string",
+                    "enum": [
+                      "1x4",
+                      "2x8",
+                      "4x16",
+                      "8x32"
+                    ],
+                    "description": "The machine's size, vCPU x GiB, in boxd's own spelling.",
+                    "title": "The machine's size, vCPU x GiB, in boxd's own spelling"
+                  },
+                  "model": {
+                    "type": "string",
+                    "description": "A model on the guest's OpenCode, as provider/model with #variant when it has one, such as \"anthropic/claude-sonnet-4-5\". Recorded as the work's default, for its first session.",
+                    "title": "A model on the guest's OpenCode, as provider/model with #..."
+                  },
+                  "git": {
+                    "type": "object",
+                    "description": "The guest's git identity, set with git config --global. Never a token: a guest pushes with boxd's git integration or a host-bound boxd env secret.",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "title": "Name"
+                      },
+                      "email": {
+                        "type": "string",
+                        "title": "Email"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "email"
+                    ],
+                    "additionalProperties": false,
+                    "title": "The guest's git identity, set with git config --global"
+                  },
+                  "env": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[A-Z_][A-Z0-9_]{0,63}$"
+                    },
+                    "maxItems": 64,
+                    "description": "The names of the machine's variables the work's OpenCode, and every command it runs, may inherit, such as [\"GH_TOKEN\"]. Names only, never values. The OpenCode server starts without every other variable the machine holds, the operator's among them; the machine's basics (PATH, HOME, locale, proxy and certificate settings) always pass. This is not a barrier: a session can still read boxd's variables file, source it in a login shell, or use sudo. Recorded; an empty list declares none, and omitting it keeps the recorded list.",
+                    "title": "The names of the machine's variables the work's OpenCode,..."
+                  },
+                  "repo": {
+                    "type": "string",
+                    "description": "An https://github.com/owner/repo URL, cloned into the guest folder when it is not a checkout yet. Stored and returned without userinfo.",
+                    "title": "An https://github.com/owner/repo URL, cloned into the gue..."
+                  },
+                  "ref": {
+                    "type": "string",
+                    "description": "A branch or tag for the clone.",
+                    "title": "A branch or tag for the clone"
+                  },
+                  "directory": {
+                    "type": "string",
+                    "description": "The folder here for the work, inside the project or an allowed root; the project by default. The guest always works in /home/boxd/work/<work id>.",
+                    "title": "The folder here for the work, inside the project or an al..."
+                  },
+                  "title": {
+                    "type": "string",
+                    "description": "The guest session's title; the work id by default.",
+                    "title": "The guest session's title"
+                  },
+                  "wait": {
+                    "type": "string",
+                    "enum": [
+                      "ready",
+                      "created",
+                      "none"
+                    ],
+                    "description": "How long to wait: \"ready\" (default) waits up to 90 s for the guest's OpenCode; a list of more than 50 defaults to \"created\".",
+                    "title": "How long to wait: \"ready\" (default) waits up to 90 s for..."
+                  },
+                  "repair": {
+                    "type": "string",
+                    "enum": [
+                      "reboot"
+                    ],
+                    "description": "Reboot a machine whose boxd VM agent does not answer; a reboot ends a running run.",
+                    "title": "Reboot a machine whose boxd VM agent does not answer"
+                  },
+                  "adopt": {
+                    "type": "boolean",
+                    "description": "Adopt an existing oc-<id> that lacks the plugin's labels.",
+                    "title": "Adopt an existing oc-<id> that lacks the plugin's labels"
+                  }
+                },
+                "required": [
+                  "workId"
+                ],
+                "additionalProperties": false
+              },
+              "title": "Many works in one call, 1 to 300, each an object like the..."
+            }
+          },
+          "required": [],
+          "additionalProperties": false
         },
         "output": {
           "type": "object",
+          "properties": {
+            "input": {
+              "type": "object",
+              "additionalProperties": true,
+              "title": "The input that runs"
+            },
+            "receipt": {
+              "type": "object",
+              "additionalProperties": true,
+              "title": "What the write answered"
+            }
+          },
+          "required": [
+            "input"
+          ],
           "additionalProperties": true
         }
       },
@@ -673,10 +1027,183 @@
         "commit": "submit",
         "input": {
           "type": "object",
-          "additionalProperties": true
+          "properties": {
+            "workId": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,24}$",
+              "description": "A short lowercase work id, such as \"review-api\". Its machine is oc-<id>.",
+              "title": "A short lowercase work id, such as \"review-api\""
+            },
+            "text": {
+              "type": "string",
+              "description": "The prompt.",
+              "title": "The prompt"
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "steer",
+                "queue",
+                "interrupt"
+              ],
+              "description": "How the prompt reaches a running session.",
+              "title": "How the prompt reaches a running session"
+            },
+            "model": {
+              "type": "string",
+              "description": "A model on the guest's OpenCode, as provider/model with #variant when it has one, such as \"anthropic/claude-sonnet-4-5\". A new session starts on it and an idle one switches; a running one switches only with mode \"interrupt\".",
+              "title": "A model on the guest's OpenCode, as provider/model with #..."
+            },
+            "files": {
+              "type": "array",
+              "description": "Files here to copy into the work tree before the prompt. 8 MiB each, 32 MiB together.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "description": "A file here inside the project or an allowed root; no symlinks.",
+                    "title": "A file here inside the project or an allowed root"
+                  },
+                  "to": {
+                    "type": "string",
+                    "description": "A path inside the work tree, such as \"data/input.json\".",
+                    "title": "A path inside the work tree, such as \"data/input.json\""
+                  }
+                },
+                "required": [
+                  "from",
+                  "to"
+                ],
+                "additionalProperties": false
+              },
+              "title": "Files here to copy into the work tree before the prompt"
+            },
+            "title": {
+              "type": "string",
+              "description": "The guest session's title; the work id by default.",
+              "title": "The guest session's title"
+            },
+            "notify": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^ses_[A-Za-z0-9_-]{1,80}$"
+                }
+              ],
+              "description": "Which session gets this work's notices: true (the root of the calling session), false (none), or a session id. Left out from a script, the existing subscription stays.",
+              "title": "Which session gets this work's notices: true (the root of..."
+            },
+            "works": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 300,
+              "description": "Many works in one call, 1 to 300, each an object like the single form. Results come back in input order. Pass either works or workId, not both.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "workId": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,24}$",
+                    "description": "A short lowercase work id, such as \"review-api\". Its machine is oc-<id>.",
+                    "title": "A short lowercase work id, such as \"review-api\""
+                  },
+                  "text": {
+                    "type": "string",
+                    "description": "The prompt.",
+                    "title": "The prompt"
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "steer",
+                      "queue",
+                      "interrupt"
+                    ],
+                    "description": "How the prompt reaches a running session.",
+                    "title": "How the prompt reaches a running session"
+                  },
+                  "model": {
+                    "type": "string",
+                    "description": "A model on the guest's OpenCode, as provider/model with #variant when it has one, such as \"anthropic/claude-sonnet-4-5\". A new session starts on it and an idle one switches; a running one switches only with mode \"interrupt\".",
+                    "title": "A model on the guest's OpenCode, as provider/model with #..."
+                  },
+                  "files": {
+                    "type": "array",
+                    "description": "Files here to copy into the work tree before the prompt. 8 MiB each, 32 MiB together.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "from": {
+                          "type": "string",
+                          "description": "A file here inside the project or an allowed root; no symlinks.",
+                          "title": "A file here inside the project or an allowed root"
+                        },
+                        "to": {
+                          "type": "string",
+                          "description": "A path inside the work tree, such as \"data/input.json\".",
+                          "title": "A path inside the work tree, such as \"data/input.json\""
+                        }
+                      },
+                      "required": [
+                        "from",
+                        "to"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "title": "Files here to copy into the work tree before the prompt"
+                  },
+                  "title": {
+                    "type": "string",
+                    "description": "The guest session's title; the work id by default.",
+                    "title": "The guest session's title"
+                  },
+                  "notify": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^ses_[A-Za-z0-9_-]{1,80}$"
+                      }
+                    ],
+                    "description": "Which session gets this work's notices: true (the root of the calling session), false (none), or a session id. Left out from a script, the existing subscription stays.",
+                    "title": "Which session gets this work's notices: true (the root of..."
+                  }
+                },
+                "required": [
+                  "workId",
+                  "text"
+                ],
+                "additionalProperties": false
+              },
+              "title": "Many works in one call, 1 to 300, each an object like the..."
+            }
+          },
+          "required": [],
+          "additionalProperties": false
         },
         "output": {
           "type": "object",
+          "properties": {
+            "input": {
+              "type": "object",
+              "additionalProperties": true,
+              "title": "The input that runs"
+            },
+            "receipt": {
+              "type": "object",
+              "additionalProperties": true,
+              "title": "What the write answered"
+            }
+          },
+          "required": [
+            "input"
+          ],
           "additionalProperties": true
         }
       },
@@ -687,10 +1214,124 @@
         "commit": "harvest",
         "input": {
           "type": "object",
-          "additionalProperties": true
+          "properties": {
+            "workId": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,24}$",
+              "description": "A short lowercase work id, such as \"review-api\". Its machine is oc-<id>.",
+              "title": "A short lowercase work id, such as \"review-api\""
+            },
+            "files": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Paths inside the work tree to copy back, such as SUMMARY.md. 8 MiB each, 32 MiB together.",
+              "title": "Paths inside the work tree to copy back, such as SUMMARY.md"
+            },
+            "to": {
+              "type": "string",
+              "description": "The folder here that receives the files; the work's folder by default.",
+              "title": "The folder here that receives the files"
+            },
+            "localDirectory": {
+              "type": "string",
+              "description": "The folder here the transcript is imported into; the work's folder by default.",
+              "title": "The folder here the transcript is imported into"
+            },
+            "partial": {
+              "type": "boolean",
+              "description": "Harvest a running session as it is now. The work stays not saved, so drop still refuses.",
+              "title": "Harvest a running session as it is now"
+            },
+            "select": {
+              "type": "string",
+              "enum": [
+                "unsaved-finished",
+                "adopted-idle"
+              ],
+              "description": "Act on every work that matches, instead of naming them: \"unsaved-finished\" is every finished work, running or asleep, that is not saved; \"adopted-idle\" is every orphan this ledger adopted whose sessions are idle or absent, that waits on no person, and that no keep selector names. Pass either select, works or workId.",
+              "title": "Act on every work that matches, instead of naming them: \"..."
+            },
+            "dryRun": {
+              "type": "boolean",
+              "description": "With select: list the works that match, and change nothing.",
+              "title": "With select: list the works that match, and change nothing"
+            },
+            "works": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 300,
+              "description": "Many works in one call, 1 to 300, each an object like the single form, or just its work id (\"review-api\" means { workId: \"review-api\" }). Results come back in input order. Pass either works or workId, not both.",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,24}$"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "workId": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{0,24}$",
+                        "description": "A short lowercase work id, such as \"review-api\". Its machine is oc-<id>.",
+                        "title": "A short lowercase work id, such as \"review-api\""
+                      },
+                      "files": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "Paths inside the work tree to copy back, such as SUMMARY.md. 8 MiB each, 32 MiB together.",
+                        "title": "Paths inside the work tree to copy back, such as SUMMARY.md"
+                      },
+                      "to": {
+                        "type": "string",
+                        "description": "The folder here that receives the files; the work's folder by default.",
+                        "title": "The folder here that receives the files"
+                      },
+                      "localDirectory": {
+                        "type": "string",
+                        "description": "The folder here the transcript is imported into; the work's folder by default.",
+                        "title": "The folder here the transcript is imported into"
+                      },
+                      "partial": {
+                        "type": "boolean",
+                        "description": "Harvest a running session as it is now. The work stays not saved, so drop still refuses.",
+                        "title": "Harvest a running session as it is now"
+                      }
+                    },
+                    "required": [
+                      "workId"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "title": "Many works in one call, 1 to 300, each an object like the..."
+            }
+          },
+          "required": [],
+          "additionalProperties": false
         },
         "output": {
           "type": "object",
+          "properties": {
+            "input": {
+              "type": "object",
+              "additionalProperties": true,
+              "title": "The input that runs"
+            },
+            "receipt": {
+              "type": "object",
+              "additionalProperties": true,
+              "title": "What the write answered"
+            }
+          },
+          "required": [
+            "input"
+          ],
           "additionalProperties": true
         }
       },
@@ -701,10 +1342,78 @@
         "commit": "sleep",
         "input": {
           "type": "object",
-          "additionalProperties": true
+          "properties": {
+            "workId": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,24}$",
+              "description": "A short lowercase work id, such as \"review-api\". Its machine is oc-<id>.",
+              "title": "A short lowercase work id, such as \"review-api\""
+            },
+            "select": {
+              "type": "string",
+              "enum": [
+                "idle",
+                "finished"
+              ],
+              "description": "Act on every work that matches, instead of naming them: \"idle\" is every running work that is idle or ready and not waiting on a person; \"finished\" is every idle work whose last run has an outcome. Pass either select, works or workId.",
+              "title": "Act on every work that matches, instead of naming them: \"..."
+            },
+            "dryRun": {
+              "type": "boolean",
+              "description": "With select: list the works that match, and change nothing.",
+              "title": "With select: list the works that match, and change nothing"
+            },
+            "works": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 300,
+              "description": "Many works in one call, 1 to 300, each an object with a workId, or just its work id (\"review-api\" means { workId: \"review-api\" }). Results come back in input order. Pass either works or workId, not both.",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,24}$"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "workId": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{0,24}$",
+                        "description": "A short lowercase work id, such as \"review-api\". Its machine is oc-<id>.",
+                        "title": "A short lowercase work id, such as \"review-api\""
+                      }
+                    },
+                    "required": [
+                      "workId"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "title": "Many works in one call, 1 to 300, each an object with a w..."
+            }
+          },
+          "required": [],
+          "additionalProperties": false
         },
         "output": {
           "type": "object",
+          "properties": {
+            "input": {
+              "type": "object",
+              "additionalProperties": true,
+              "title": "The input that runs"
+            },
+            "receipt": {
+              "type": "object",
+              "additionalProperties": true,
+              "title": "What the write answered"
+            }
+          },
+          "required": [
+            "input"
+          ],
           "additionalProperties": true
         }
       },
@@ -715,10 +1424,64 @@
         "commit": "resume",
         "input": {
           "type": "object",
-          "additionalProperties": true
+          "properties": {
+            "workId": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,24}$",
+              "description": "A short lowercase work id, such as \"review-api\". Its machine is oc-<id>.",
+              "title": "A short lowercase work id, such as \"review-api\""
+            },
+            "works": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 300,
+              "description": "Many works in one call, 1 to 300, each an object with a workId, or just its work id (\"review-api\" means { workId: \"review-api\" }). Results come back in input order. Pass either works or workId, not both.",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,24}$"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "workId": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{0,24}$",
+                        "description": "A short lowercase work id, such as \"review-api\". Its machine is oc-<id>.",
+                        "title": "A short lowercase work id, such as \"review-api\""
+                      }
+                    },
+                    "required": [
+                      "workId"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "title": "Many works in one call, 1 to 300, each an object with a w..."
+            }
+          },
+          "required": [],
+          "additionalProperties": false
         },
         "output": {
           "type": "object",
+          "properties": {
+            "input": {
+              "type": "object",
+              "additionalProperties": true,
+              "title": "The input that runs"
+            },
+            "receipt": {
+              "type": "object",
+              "additionalProperties": true,
+              "title": "What the write answered"
+            }
+          },
+          "required": [
+            "input"
+          ],
           "additionalProperties": true
         }
       },
@@ -729,10 +1492,88 @@
         "commit": "reassign",
         "input": {
           "type": "object",
-          "additionalProperties": true
+          "properties": {
+            "from": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,24}$",
+              "description": "The work whose machine moves.",
+              "title": "The work whose machine moves"
+            },
+            "to": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,24}$",
+              "description": "The new work id.",
+              "title": "The new work id"
+            },
+            "directory": {
+              "type": "string",
+              "description": "The folder here for the work, inside the project or an allowed root; the project by default. The guest always works in /home/boxd/work/<work id>.",
+              "title": "The folder here for the work, inside the project or an al..."
+            },
+            "repo": {
+              "type": "string",
+              "description": "An https://github.com/owner/repo URL, cloned into the guest folder when it is not a checkout yet. Stored and returned without userinfo.",
+              "title": "An https://github.com/owner/repo URL, cloned into the gue..."
+            },
+            "ref": {
+              "type": "string",
+              "description": "A branch or tag for the clone.",
+              "title": "A branch or tag for the clone"
+            },
+            "model": {
+              "type": "string",
+              "description": "A model on the guest's OpenCode, as provider/model with #variant when it has one, such as \"anthropic/claude-sonnet-4-5\".",
+              "title": "A model on the guest's OpenCode, as provider/model with #..."
+            },
+            "git": {
+              "type": "object",
+              "description": "The guest's git identity, set with git config --global. Never a token: a guest pushes with boxd's git integration or a host-bound boxd env secret.",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "title": "Name"
+                },
+                "email": {
+                  "type": "string",
+                  "title": "Email"
+                }
+              },
+              "required": [
+                "name",
+                "email"
+              ],
+              "additionalProperties": false,
+              "title": "The guest's git identity, set with git config --global"
+            },
+            "title": {
+              "type": "string",
+              "description": "The guest session's title; the work id by default.",
+              "title": "The guest session's title"
+            }
+          },
+          "required": [
+            "from",
+            "to"
+          ],
+          "additionalProperties": false
         },
         "output": {
           "type": "object",
+          "properties": {
+            "input": {
+              "type": "object",
+              "additionalProperties": true,
+              "title": "The input that runs"
+            },
+            "receipt": {
+              "type": "object",
+              "additionalProperties": true,
+              "title": "What the write answered"
+            }
+          },
+          "required": [
+            "input"
+          ],
           "additionalProperties": true
         }
       },
@@ -743,10 +1584,77 @@
         "commit": "golden",
         "input": {
           "type": "object",
-          "additionalProperties": true
+          "properties": {
+            "region": {
+              "type": "string",
+              "enum": [
+                "fra",
+                "nyc",
+                "all"
+              ],
+              "description": "Which region; every region the option \"regions\" allows by default, and a prune may name any region.",
+              "title": "Which region"
+            },
+            "size": {
+              "type": "string",
+              "enum": [
+                "1x4",
+                "2x8",
+                "4x16",
+                "8x32"
+              ],
+              "description": "The machine's size, vCPU x GiB, in boxd's own spelling.",
+              "title": "The machine's size, vCPU x GiB, in boxd's own spelling"
+            },
+            "from": {
+              "type": "string",
+              "description": "\"stock\", or a base snapshot name in that region; the goldenBase option by default. A warm build always starts from its version's image.",
+              "title": "\"stock\", or a base snapshot name in that region"
+            },
+            "repo": {
+              "type": "string",
+              "description": "An https://github.com/owner/repo URL listed in the plugin option \"warm\": build that repository's warm image, with its checkout and setup script, from its OpenCode version's golden image.",
+              "title": "An https://github.com/owner/repo URL listed in the plugin..."
+            },
+            "warm": {
+              "type": "string",
+              "enum": [
+                "all"
+              ],
+              "description": "Rebuild every repository in the plugin option \"warm\", in every region that option \"regions\" allows and at the option \"size\"; answers one image, failure or still-building entry for each repository and region. Pass either warm or repo, not both.",
+              "title": "Rebuild every repository in the plugin option \"warm\", in..."
+            },
+            "rebuild": {
+              "type": "boolean",
+              "description": "Rebuild an image that exists, under the same name.",
+              "title": "Rebuild an image that exists, under the same name"
+            },
+            "prune": {
+              "type": "boolean",
+              "description": "Remove the images that no open work records and that are not the current version's, and list them.",
+              "title": "Remove the images that no open work records and that are..."
+            }
+          },
+          "required": [],
+          "additionalProperties": false
         },
         "output": {
           "type": "object",
+          "properties": {
+            "input": {
+              "type": "object",
+              "additionalProperties": true,
+              "title": "The input that runs"
+            },
+            "receipt": {
+              "type": "object",
+              "additionalProperties": true,
+              "title": "What the write answered"
+            }
+          },
+          "required": [
+            "input"
+          ],
           "additionalProperties": true
         }
       },
@@ -757,10 +1665,58 @@
         "commit": "exec",
         "input": {
           "type": "object",
-          "additionalProperties": true
+          "properties": {
+            "workId": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,24}$",
+              "description": "A short lowercase work id, such as \"review-api\". Its machine is oc-<id>.",
+              "title": "A short lowercase work id, such as \"review-api\""
+            },
+            "command": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              },
+              "description": "The command and its arguments, such as [\"git\", \"status\", \"--short\"].",
+              "title": "The command and its arguments, such as [\"git\", \"status\",..."
+            },
+            "timeout": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 600,
+              "description": "Seconds before boxd kills the command; 60 by default.",
+              "title": "Seconds before boxd kills the command"
+            },
+            "wake": {
+              "type": "boolean",
+              "description": "Wake a hibernated machine first.",
+              "title": "Wake a hibernated machine first"
+            }
+          },
+          "required": [
+            "workId",
+            "command"
+          ],
+          "additionalProperties": false
         },
         "output": {
           "type": "object",
+          "properties": {
+            "input": {
+              "type": "object",
+              "additionalProperties": true,
+              "title": "The input that runs"
+            },
+            "receipt": {
+              "type": "object",
+              "additionalProperties": true,
+              "title": "What the write answered"
+            }
+          },
+          "required": [
+            "input"
+          ],
           "additionalProperties": true
         }
       },
@@ -771,10 +1727,88 @@
         "commit": "drop",
         "input": {
           "type": "object",
-          "additionalProperties": true
+          "properties": {
+            "workId": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,24}$",
+              "description": "A short lowercase work id, such as \"review-api\". Its machine is oc-<id>.",
+              "title": "A short lowercase work id, such as \"review-api\""
+            },
+            "confirmGone": {
+              "type": "boolean",
+              "description": "Close a work with no recorded machine id as gone.",
+              "title": "Close a work with no recorded machine id as gone"
+            },
+            "select": {
+              "type": "string",
+              "enum": [
+                "saved-finished",
+                "adopted-idle"
+              ],
+              "description": "Act on every work that matches, instead of naming them: \"saved-finished\" is every work, running or asleep, that is saved and whose last run completed; \"adopted-idle\" is every orphan this ledger adopted whose sessions are idle or absent, that waits on no person, and that no keep selector names; each still passes the whole guard. Pass either select, works or workId.",
+              "title": "Act on every work that matches, instead of naming them: \"..."
+            },
+            "dryRun": {
+              "type": "boolean",
+              "description": "With select: list the works that match, and change nothing.",
+              "title": "With select: list the works that match, and change nothing"
+            },
+            "works": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 300,
+              "description": "Many works in one call, 1 to 300, each an object like the single form, or just its work id (\"review-api\" means { workId: \"review-api\" }). Results come back in input order. Pass either works or workId, not both.",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,24}$"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "workId": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{0,24}$",
+                        "description": "A short lowercase work id, such as \"review-api\". Its machine is oc-<id>.",
+                        "title": "A short lowercase work id, such as \"review-api\""
+                      },
+                      "confirmGone": {
+                        "type": "boolean",
+                        "description": "Close a work with no recorded machine id as gone.",
+                        "title": "Close a work with no recorded machine id as gone"
+                      }
+                    },
+                    "required": [
+                      "workId"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "title": "Many works in one call, 1 to 300, each an object like the..."
+            }
+          },
+          "required": [],
+          "additionalProperties": false
         },
         "output": {
           "type": "object",
+          "properties": {
+            "input": {
+              "type": "object",
+              "additionalProperties": true,
+              "title": "The input that runs"
+            },
+            "receipt": {
+              "type": "object",
+              "additionalProperties": true,
+              "title": "What the write answered"
+            }
+          },
+          "required": [
+            "input"
+          ],
           "additionalProperties": true
         }
       }

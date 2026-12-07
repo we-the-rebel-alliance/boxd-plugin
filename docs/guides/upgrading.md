@@ -19,7 +19,7 @@ switchover runbook in [switchover.md](switchover.md), which runs both builds sid
 The old build left each work's helper, its OpenCode server's password and pid under `~/.opencode-boxd` on the machine,
 its server on port 4096 and its sessions in the machine's one OpenCode store. Its machines carry `owner=opencode-boxd`,
 `role=session` and `work=<id>`, and no `ledger` label. Once steps 2 to 4 are done, `/boxd` lists each one as an orphan
-with the next step `boxd_plan_ensure({ select: "orphans" })`. That call, for each such machine:
+with the next step `boxd_plan_ensure({ select: "orphans" })`, then its commit. That commit, for each such machine:
 
 1. uploads this plugin's helper, which copies the old server's password and pid to `~/.boxd-plugin`, so it speaks to
    the same server; nothing is started, stopped or prompted;
@@ -39,7 +39,7 @@ it out of the orphan list with `"keep": ["owner=opencode-boxd"]`.
 
 ### 2. Move OpenCode to 2.4.1
 
-The old build runs on OpenCode `>=2.2.3 <2.4.0`; This release runs on `>=2.4.1 <2.5.0` and is tested on 2.4.1. Install
+The old build runs on OpenCode `>=2.2.3 <2.4.0`; this release runs on `>=2.4.1 <2.5.0` and is tested on 2.4.1. Install
 OpenCode 2.4.1. Do not set `allowUntestedHost` to keep either build running outside its range.
 
 ### 3. Change the plugin entry
@@ -97,7 +97,8 @@ reports the fleet, the cost and one next step.
 
 The upgrade does not stop, sleep or remove any machine. A work the old build left open keeps its machine, its guest
 OpenCode server and its session until step 1 takes it over. Adopting one by name with `boxd_plan_ensure({ workId, adopt:
-true })` does not take its old server over; use `boxd_plan_ensure({ select: "orphans" })`.
+true })` and its commit does not take its old server over; use `boxd_plan_ensure({ select: "orphans" })` and its
+commit.
 
 ### 7. Expect a new golden image and a registry machine
 

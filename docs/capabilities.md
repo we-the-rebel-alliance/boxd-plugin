@@ -228,8 +228,12 @@ Every method, source, action and bus event the manifest declares.
 - **Every write is an action, previewed then committed.** Each write-capable method is a declared action
   (`capabilities.actions`), so a person can offer it from an app: `plan_<commit>` is a `plans: true` read that writes
   nothing and answers what the change would do, and the write method takes only the `planId` that read answered. The
-  preview validates the input with the commit's own checks, and the commit runs only the input the plan showed. `boxd.drop`
-  stays irreversible and keeps its whole guard in the commit it protects.
+  preview applies the commit's own `select` and item rules, so an input a commit would refuse is refused before anyone
+  confirms it; the commit runs only the input the plan showed and answers `{ output, trust: "untrusted" }`. The action's
+  input schema carries a `title` on every property, at every depth. An app with no agent confirms a commit with a
+  host-signed, single-use grant, which `register` verifies against the host's public keys in the `actionKeys` option;
+  the `jti` spend is a file created with `link(2)` under the ledger root. `boxd.drop` stays irreversible and keeps its
+  whole guard in the commit it protects.
 
 ## Machine classes
 

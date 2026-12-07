@@ -182,18 +182,23 @@ describe("the automation recipes", () => {
 
   test("the warm recipe rebuilds everywhere and reports each failure, never a build still running", async () => {
     const warm = recipeNamed("boxd-warm-images")
-    const clean = { boxd: { golden: async () => ({ images: [{ repo: "a" }, { repo: "b" }], failures: [], building: [] }) } }
+    // The recipe plans, then commits: a fake that answers the plan's planId and the commit's own result.
+    const planned = (result: unknown) => ({
+      boxd: {
+        plan_golden: async () => ({ planId: "plan-warm" }),
+        golden: async () => result,
+      },
+    })
+    const clean = planned({ images: [{ repo: "a" }, { repo: "b" }], failures: [], building: [] })
     expect(await run(warm, at(null, 0), clean)).toEqual({ state: { built: 2, building: 0, failed: 0 } })
 
-    const building = { boxd: { golden: async () => ({ images: [{ repo: "a" }], failures: [], building: [{ repo: "b" }] }) } }
+    const building = planned({ images: [{ repo: "a" }], failures: [], building: [{ repo: "b" }] })
     expect(await run(warm, at(null, 0), building)).toEqual({
       state: { built: 1, building: 1, failed: 0 },
       send: { prompt: "building: 1 (the next run joins or starts them)" },
     })
 
-    const failed = {
-      boxd: { golden: async () => ({ images: [], failures: [{ repo: "a", region: "fra", error: "BUILD_FAILED", message: "the setup script exited 1" }] }) },
-    }
+    const failed = planned({ images: [], failures: [{ repo: "a", region: "fra", error: "BUILD_FAILED", message: "the setup script exited 1" }] })
     expect(await run(warm, at(null, 0), failed)).toEqual({
       state: { built: 0, building: 0, failed: 1 },
       send: { prompt: "a (fra): BUILD_FAILED: the setup script exited 1" },
