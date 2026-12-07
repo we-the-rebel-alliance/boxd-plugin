@@ -1088,12 +1088,12 @@
               "anyOf": [
                 {
                   "type": "boolean",
-                  "title": "A boolean"
+                  "title": "Every notice, or none"
                 },
                 {
                   "type": "string",
                   "pattern": "^ses_[A-Za-z0-9_-]{1,80}$",
-                  "title": "A work id"
+                  "title": "One session id"
                 }
               ],
               "description": "Which session gets this work's notices: true (the root of the calling session), false (none), or a session id. Left out from a script, the existing subscription stays.",
@@ -1167,12 +1167,12 @@
                     "anyOf": [
                       {
                         "type": "boolean",
-                        "title": "A boolean"
+                        "title": "Every notice, or none"
                       },
                       {
                         "type": "string",
                         "pattern": "^ses_[A-Za-z0-9_-]{1,80}$",
-                        "title": "A work id"
+                        "title": "One session id"
                       }
                     ],
                     "description": "Which session gets this work's notices: true (the root of the calling session), false (none), or a session id. Left out from a script, the existing subscription stays.",

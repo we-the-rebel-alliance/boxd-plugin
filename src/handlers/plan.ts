@@ -14,9 +14,11 @@
  * effect. It never carries the guest's text, which is data.
  */
 import type { MethodCall, MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
+import type { FleetServices } from "../services.js"
 import { selectionOf, type SelectionSpec } from "../call.js"
 import { PLAN_ANSWER, type ActionSpec } from "./actions.js"
-import { CHANGES, PREVIEW_CHECK } from "./preview.js"
+import { CHECKS } from "./checks.js"
+import { CHANGES } from "./preview.js"
 import { guarded } from "./run.js"
 
 /** How each action's commit reads its `select`, so the preview applies the same rule before anyone confirms. */
@@ -30,7 +32,7 @@ const SELECTS: Readonly<Record<string, SelectionSpec>> = {
 }
 
 /** The preview of one action: its description, its schema and the plan it answers. */
-export function previewHandler(spec: ActionSpec): MethodHandler {
+export function previewHandler(spec: ActionSpec, services: FleetServices): MethodHandler {
   const changes = CHANGES[spec.commit]
   return {
     description: `Preview boxd_${spec.commit}: show what it would change, and write nothing. It answers the plan the commit runs, so pass the planId it answers to boxd_${spec.commit}.`,
@@ -42,7 +44,7 @@ export function previewHandler(spec: ActionSpec): MethodHandler {
         // The commit's own `select` and list/single rules, so a plan the commit would refuse is refused here.
         const select = SELECTS[spec.commit]
         if (select !== undefined) selectionOf(select, value)
-        PREVIEW_CHECK[spec.commit]?.(value)
+        await CHECKS[spec.commit]?.(value, { services })
         return {
           method: spec.commit,
           output: { input: value },

@@ -254,7 +254,7 @@ export const SUBMIT_INPUT = listable(
     },
     title: TITLE,
     notify: {
-      anyOf: [{ type: "boolean" }, { type: "string", pattern: SESSION_PATTERN }],
+      anyOf: [{ type: "boolean", title: "Every notice, or none" }, { type: "string", pattern: SESSION_PATTERN, title: "One session id" }],
       description: "Which session gets this work's notices: true (the root of the calling session), false (none), or a session id. Left out from a script, the existing subscription stays.",
     },
   },

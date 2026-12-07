@@ -76,7 +76,8 @@ adopted and left running. A hibernated orphan is woken for the read and left run
 skipped with its error, and no record is written from a guess. The record keeps what `describe` said of the root session,
 so an adopted orphan is selected only when it is idle or absent and waits on no person.
 
-The rule for removing an adopted orphan is two calls, in order: the `plan_harvest` and `harvest` pair with `select: "adopted-idle"` saves every
+The rule for removing an adopted orphan is two pairs of calls, in order: the `plan_harvest` and `harvest` pair with
+`select: "adopted-idle"` saves every
 adopted orphan that is idle or absent and waits on no person, then the `plan_drop` and `drop` pair with the same select removes each
 that passes drop's whole guard. A busy or waiting adopted orphan is never selected. A work whose machine matches a
 `keep` selector is left out, even after adoption: `keep` names machines owned elsewhere, so the fleet status gives it no

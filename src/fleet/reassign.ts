@@ -24,7 +24,8 @@ import type { MachineId, MachineName, OpContext, Region } from "../ports.js"
 import type { WorkRecord } from "../ledger/types.js"
 import type { ReassignResult } from "../results.js"
 import type { CallContext } from "../call.js"
-import { carriesLabels, ensureOne, listSettings, missingLabels, newRecord, opOf, parseItem, recordPhase, type Machines } from "./ensure.js"
+import type { FleetServices } from "../services.js"
+import { carriesLabels, ensureOne, listSettings, missingLabels, newRecord, opOf, parseItem, recordPhase, type EnsureItem, type Machines } from "./ensure.js"
 import { runOne } from "./list.js"
 
 const WORK_ID = /^[a-z][a-z0-9-]{0,24}$/
@@ -114,8 +115,12 @@ export async function finishRename(machines: Machines, record: WorkRecord, op: O
   return (await ledger.get(record.workId, op)) ?? record
 }
 
-export async function runReassign(machines: Machines, input: Record<string, unknown>, call: CallContext): Promise<ReassignResult> {
-  const { ledger, boxd, guest, runner } = machines.services
+/**
+ * `boxd_reassign`'s input, checked: the keys it takes, two different work ids, and the item the new work id carries,
+ * which `parseItem` checks. `runReassign` and the preview both call it, so a plan the commit would refuse is refused
+ * before anyone confirms it.
+ */
+export async function parseReassign(services: FleetServices, input: Record<string, unknown>): Promise<{ readonly from: string; readonly to: string; readonly item: EnsureItem }> {
   for (const key of Object.keys(input)) if (!KEYS.has(key)) throw boxdError("NAME_INVALID", `${key} is not an input of boxd_reassign.`, { field: key })
   for (const key of ["from", "to"] as const) {
     if (typeof input[key] !== "string" || !WORK_ID.test(input[key] as string)) throw boxdError("NAME_INVALID", `${key} must be a short lowercase work id.`, { field: key })
@@ -124,7 +129,13 @@ export async function runReassign(machines: Machines, input: Record<string, unkn
   const to = input.to as string
   if (from === to) throw boxdError("NAME_INVALID", "from and to must be two different work ids.", { field: "to" })
   const { from: _from, to: _to, ...rest } = input
-  const item = await parseItem({ ...rest, workId: to }, machines.services, "ready")
+  const item = await parseItem({ ...rest, workId: to }, services, "ready")
+  return { from, to, item }
+}
+
+export async function runReassign(machines: Machines, input: Record<string, unknown>, call: CallContext): Promise<ReassignResult> {
+  const { ledger, boxd, guest, runner } = machines.services
+  const { from, to, item } = await parseReassign(machines.services, input)
   const op = opOf(call, "boxd_reassign")
 
   return runOne({ signal: call.signal, ...listSettings(machines) }, async (context) => {

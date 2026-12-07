@@ -12,6 +12,7 @@ import { ACTIONS } from "../../src/handlers/actions.js"
 import { previewHandler } from "../../src/handlers/plan.js"
 import { VERSION } from "../../src/manifest.js"
 import { grantCases, hostKey, PREVIEW_INPUTS } from "./actions-fixture.js"
+import { checkServices } from "./check-services.js"
 
 const ROOT = new URL("../..", import.meta.url).pathname
 const FIXTURE = join(ROOT, "fixtures", "conformance.json")
@@ -21,7 +22,7 @@ export async function actionRecordings(): Promise<readonly { readonly id: string
   const recorded = []
   for (const action of ACTIONS) {
     const input = PREVIEW_INPUTS[action.preview] ?? {}
-    const plan = (await previewHandler(action).run(input, {} as never)) as Record<string, unknown>
+    const plan = (await previewHandler(action, checkServices() as never).run(input, {} as never)) as Record<string, unknown>
     // §8's preview answer carries no `method`: the register adds it, and the fixture keeps only the fields it defines.
     const { method: _method, ...answer } = plan
     recorded.push({

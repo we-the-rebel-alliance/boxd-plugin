@@ -19,6 +19,7 @@
  * the handler runs, so a commit never trusts the caller.
  */
 import { readdir, link, mkdir, readFile, unlink, writeFile } from "node:fs/promises"
+import { randomBytes } from "node:crypto"
 import { join } from "node:path"
 import type { GrantClaims, GrantStore } from "@we-the-rebel-alliance/plugin-contract/grant"
 import type { GrantWiring } from "@we-the-rebel-alliance/plugin-contract/register"
@@ -88,7 +89,7 @@ export function createGrantStore(root: string): GrantStore & { prune(now: number
       await pruneBefore(Math.floor(Date.now() / 1000)).catch(() => undefined)
       // A temp file beside the receipt, then a hard link: link(2) fails with EEXIST when the name is taken, so exactly
       // one caller creates the receipt even when two verifiers consume the same grant at the same moment.
-      const temp = `${path}.${process.pid}.${Date.now()}.tmp`
+      const temp = `${path}.${process.pid}.${Date.now()}.${randomBytes(6).toString("hex")}.tmp`
       const receipt: Receipt = { jti: claims.jti, act: claims.act, digest: claims.digest, at: new Date().toISOString(), exp: claims.exp }
       try {
         await writeTemp(temp, `${JSON.stringify(receipt)}\n`)

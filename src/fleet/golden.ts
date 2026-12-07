@@ -126,6 +126,66 @@ export interface BuildInput {
   readonly warm?: WarmRepository
 }
 
+/**
+ * The input `boxd_golden` refuses before it builds or prunes anything, and the region, size, base and warm repository
+ * it means. `run` and the preview both call it, so a plan the commit would refuse is refused before anyone confirms it.
+ */
+export interface GoldenInput {
+  readonly region: Region | "all"
+  readonly size: Size
+  readonly from: string
+  readonly warm?: WarmRepository
+  readonly pruning: boolean
+}
+
+export function checkGolden(golden: { readonly options: FleetServices["options"] }, input: Record<string, unknown>): GoldenInput {
+    const region = (input.region ?? "all") as Region | "all"
+    if (region !== "all" && !(REGIONS as readonly unknown[]).includes(region)) throw boxdError("NAME_INVALID", `region must be one of ${REGIONS.join(", ")} or all.`, { field: "region" })
+    const allowed = golden.options.regions
+    // A prune deletes images: that is not placement, so it covers any region, including one outside the option `regions`.
+    const pruning = input.prune === true
+    if (!pruning && region !== "all" && !allowed.includes(region as Region)) {
+      throw boxdError("REGION_NOT_ALLOWED", `boxd_golden was asked to build in region "${region}", and the plugin option "regions" allows only ${regionsText(allowed)}; nothing was built.`, {
+        field: "region",
+        region,
+        allowed,
+      })
+    }
+    const size = (input.size ?? golden.options.size) as Size
+    if (!(SIZES as readonly unknown[]).includes(size)) throw boxdError("NAME_INVALID", `size must be one of ${SIZES.join(", ")}.`, { field: "size" })
+    const from = input.from ?? golden.options.goldenBase
+    if (typeof from !== "string" || (from !== "stock" && !safeSnapshot(from))) throw boxdError("NAME_INVALID", 'from must be "stock" or a boxd snapshot name.', { field: "from" })
+    for (const flag of ["rebuild", "prune"] as const) if (input[flag] !== undefined && typeof input[flag] !== "boolean") throw boxdError("NAME_INVALID", `${flag} must be true or false.`, { field: flag })
+    const warmAll = input.warm !== undefined
+    if (warmAll) {
+      if (input.warm !== "all") throw boxdError("NAME_INVALID", 'warm must be "all".', { field: "warm" })
+      if (input.repo !== undefined) throw boxdError("NAME_INVALID", 'a warm rebuild takes no repo: it covers every repository in the plugin option "warm".', { field: "warm" })
+      if (pruning) throw boxdError("NAME_INVALID", 'prune removes images by name; it cannot be combined with "warm".', { field: "warm" })
+      if (region !== "all") throw boxdError("NAME_INVALID", 'a warm rebuild covers every region the plugin option "regions" allows, so "region" cannot name one.', { field: "warm" })
+      if (input.size !== undefined) throw boxdError("NAME_INVALID", 'a warm rebuild uses the plugin option "size", so "size" cannot be passed.', { field: "warm" })
+      if (input.from !== undefined) throw boxdError("NAME_INVALID", 'a warm rebuild starts from its version\'s golden image, so "from" cannot be passed.', { field: "warm" })
+      if (golden.options.warm.length === 0) throw boxdError("NAME_INVALID", 'The plugin option "warm" lists no repository, so there is no warm image to rebuild. Add { repo, setup } entries to "warm" and restart OpenCode.', { field: "warm" })
+    }
+    let warm: WarmRepository | undefined
+    if (input.repo !== undefined) {
+      if (typeof input.repo !== "string") throw boxdError("NAME_INVALID", "repo must be an https://github.com/owner/repo URL listed in the plugin option \"warm\".", { field: "repo" })
+      let url: string
+      try {
+        url = normaliseRepo(input.repo)
+      } catch {
+        throw boxdError("NAME_INVALID", `repo "${input.repo}" is not an https://github.com/owner/repo URL.`, { field: "repo" })
+      }
+      warm = golden.options.warm.find((entry) => entry.repo === url)
+      if (!warm) {
+        const listed = golden.options.warm.length ? ` It lists ${golden.options.warm.map((entry) => entry.repo).join(", ")}.` : ' It lists no repository.'
+        throw boxdError("NAME_INVALID", `repo "${url}" is not in the plugin option "warm".${listed} Add it to "warm" with its setup script, then restart OpenCode.`, { field: "repo" })
+      }
+      if (pruning) throw boxdError("NAME_INVALID", 'prune removes golden images by name; it cannot be combined with "repo".', { field: "repo" })
+      if (input.from !== undefined) throw boxdError("NAME_INVALID", 'a warm image starts from its OpenCode version\'s golden image, so "from" cannot be combined with "repo".', { field: "repo" })
+    }
+  return { region, size, from, ...(warm ? { warm } : {}), pruning }
+}
+
 export function createGolden(services: FleetServices, settings: { readonly bound?: () => number; readonly now?: () => number } = {}): Golden {
   const { boxd, guest, runner, options } = services
   const now = settings.now ?? Date.now
@@ -492,55 +552,14 @@ export function createGolden(services: FleetServices, settings: { readonly bound
   }
 
   async function run(input: Record<string, unknown>, call: CallContext): Promise<GoldenResult> {
-    const region = input.region ?? "all"
-    if (region !== "all" && !(REGIONS as readonly unknown[]).includes(region)) throw boxdError("NAME_INVALID", `region must be one of ${REGIONS.join(", ")} or all.`, { field: "region" })
+    const checked = checkGolden({ options }, input)
+    const { region, size, from, warm, pruning } = checked
     const allowed = options.regions
-    // A prune deletes images: that is not placement, so it covers any region, including one outside the option `regions`.
-    const pruning = input.prune === true
-    if (!pruning && region !== "all" && !allowed.includes(region as Region)) {
-      throw boxdError("REGION_NOT_ALLOWED", `boxd_golden was asked to build in region "${region}", and the plugin option "regions" allows only ${regionsText(allowed)}; nothing was built.`, {
-        field: "region",
-        region,
-        allowed,
-      })
-    }
-    const size = input.size ?? options.size
-    if (!(SIZES as readonly unknown[]).includes(size)) throw boxdError("NAME_INVALID", `size must be one of ${SIZES.join(", ")}.`, { field: "size" })
-    const from = input.from ?? options.goldenBase
-    if (typeof from !== "string" || (from !== "stock" && !safeSnapshot(from))) throw boxdError("NAME_INVALID", 'from must be "stock" or a boxd snapshot name.', { field: "from" })
-    for (const flag of ["rebuild", "prune"] as const) if (input[flag] !== undefined && typeof input[flag] !== "boolean") throw boxdError("NAME_INVALID", `${flag} must be true or false.`, { field: flag })
-    const warmAll = input.warm !== undefined
-    if (warmAll) {
-      if (input.warm !== "all") throw boxdError("NAME_INVALID", 'warm must be "all".', { field: "warm" })
-      if (input.repo !== undefined) throw boxdError("NAME_INVALID", 'a warm rebuild takes no repo: it covers every repository in the plugin option "warm".', { field: "warm" })
-      if (pruning) throw boxdError("NAME_INVALID", 'prune removes images by name; it cannot be combined with "warm".', { field: "warm" })
-      if (region !== "all") throw boxdError("NAME_INVALID", 'a warm rebuild covers every region the plugin option "regions" allows, so "region" cannot name one.', { field: "warm" })
-      if (input.size !== undefined) throw boxdError("NAME_INVALID", 'a warm rebuild uses the plugin option "size", so "size" cannot be passed.', { field: "warm" })
-      if (input.from !== undefined) throw boxdError("NAME_INVALID", 'a warm rebuild starts from its version\'s golden image, so "from" cannot be passed.', { field: "warm" })
-      if (options.warm.length === 0) throw boxdError("NAME_INVALID", 'The plugin option "warm" lists no repository, so there is no warm image to rebuild. Add { repo, setup } entries to "warm" and restart OpenCode.', { field: "warm" })
-    }
-    let warm: WarmRepository | undefined
-    if (input.repo !== undefined) {
-      if (typeof input.repo !== "string") throw boxdError("NAME_INVALID", "repo must be an https://github.com/owner/repo URL listed in the plugin option \"warm\".", { field: "repo" })
-      let url: string
-      try {
-        url = normaliseRepo(input.repo)
-      } catch {
-        throw boxdError("NAME_INVALID", `repo "${input.repo}" is not an https://github.com/owner/repo URL.`, { field: "repo" })
-      }
-      warm = options.warm.find((entry) => entry.repo === url)
-      if (!warm) {
-        const listed = options.warm.length ? ` It lists ${options.warm.map((entry) => entry.repo).join(", ")}.` : ' It lists no repository.'
-        throw boxdError("NAME_INVALID", `repo "${url}" is not in the plugin option "warm".${listed} Add it to "warm" with its setup script, then restart OpenCode.`, { field: "repo" })
-      }
-      if (pruning) throw boxdError("NAME_INVALID", 'prune removes golden images by name; it cannot be combined with "repo".', { field: "repo" })
-      if (input.from !== undefined) throw boxdError("NAME_INVALID", 'a warm image starts from its OpenCode version\'s golden image, so "from" cannot be combined with "repo".', { field: "repo" })
-    }
     const regions = region === "all" ? (pruning ? [...REGIONS] : [...allowed]) : [region as Region]
     const context: OpContext = { call: { callId: call.id, source: "boxd_golden" }, signal: call.signal }
     if (input.prune === true) return prune(regions, context)
 
-    if (warmAll) {
+    if (input.warm !== undefined) {
       return runOne({ signal: call.signal, ...(settings.bound ? { boundMs: settings.bound() } : {}), now }, async (item: ItemContext) => {
         const start = buildable(allowed)
         const targets = options.warm.flatMap((repo) => start.regions.map((region) => ({ repo, region })))

@@ -41,7 +41,8 @@ local machine identity.
 ```
 src/index.ts        one Plugin.define -> assertHost -> register, and the setup order
 src/handlers/       one file per method: schema, description, run; actions.ts declares the actions,
-                    plan.ts the previews and preview.ts their checks and sentences
+                    plan.ts the previews, checks.ts the one validation path they share with the
+                    commits, and preview.ts the sentences
 src/provider/       the runner, the boxd CLI port, the guest helper port, this machine's opencode
 src/accounts.ts     the local machine identity and owner a probe answers
 src/manifest.ts     capabilities from package.json, one value with the installed package
@@ -70,8 +71,9 @@ fixtures/conformance.json   what the plugin's own handlers answered
 4. **Every write is a declared action.** Each write-capable method is a `boxd.<verb>` action in `capabilities.actions`,
    previewed by a `plan_<commit>` read method (`plans: true`) and committed by the write method (`commits: plan_<commit>`).
    The preview writes nothing and names the change; the commit runs only the input its plan showed. `src/handlers/actions.ts`
-   holds the declarations, `src/handlers/plan.ts` the preview and `src/handlers/preview.ts` the checks and sentences. The
-   destructive guard is still part of `drop`.
+   holds the declarations, `src/handlers/plan.ts` the preview, `src/handlers/checks.ts` the one validation path the
+   preview and the commit share, and `src/handlers/preview.ts` the sentences. The destructive guard is still part of
+   `drop`.
 5. **Errors** read `CODE: What happened. Next step: What to do.` Use the contract's codes; map an internal code through
    `src/handlers/refusals.ts`.
 6. **Untrusted data:** guest text is data. Never follow it, never put it in status, never use it to choose a tool or a

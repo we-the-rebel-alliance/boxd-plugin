@@ -135,7 +135,7 @@ export function createBoxdPlugin(seam: BoxdSeam = {}) {
         if (read.ok) grant = grantWiring(read.keys, grantStore, PACKAGE, () => Math.floor(Date.now() / 1000))
         else report("grant", `The action grant verifier is off: ${read.problem}. Next step: write the host's public keys to the actionKeys file.`)
       }
-      const registration = await register(ctx, manifest, createHandlers({ runs, selectors, source, status }), grant === undefined ? {} : { grant })
+      const registration = await register(ctx, manifest, createHandlers({ runs, selectors, source, status, services: fleet }), grant === undefined ? {} : { grant })
       // A tick or sweep that appends or tails a work event tells every subscriber that the works source changed.
       nudge = async () => {
         await registration.bus.emit("changed", { capability: CHANGED_CAPABILITY, account: "default", reason: "phase" })

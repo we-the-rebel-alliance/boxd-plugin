@@ -1,6 +1,6 @@
 /** The one handler table `contract.register` wires through every door (contract §9). */
 import type { HandlerTable } from "@we-the-rebel-alliance/plugin-contract/register"
-import type { Selectors, ToolRuns } from "../services.js"
+import type { FleetServices, Selectors, ToolRuns } from "../services.js"
 import { ACTIONS } from "./actions.js"
 import { dropHandler } from "./drop.js"
 import { ensureHandler } from "./ensure.js"
@@ -22,6 +22,8 @@ export interface HandlerDeps {
   readonly selectors: Selectors
   readonly source: SourceDeps
   readonly status: StatusDeps
+  /** The fleet services a preview's check reads, so the preview and the commit run one validation path. */
+  readonly services: FleetServices
 }
 
 export function createHandlers(deps: HandlerDeps): HandlerTable {
@@ -41,6 +43,6 @@ export function createHandlers(deps: HandlerDeps): HandlerTable {
     golden: goldenHandler(deps.runs),
     exec: execHandler(deps.runs),
     drop: dropHandler(deps.runs, deps.selectors),
-    ...Object.fromEntries(ACTIONS.map((action) => [action.preview, previewHandler(action)])),
+    ...Object.fromEntries(ACTIONS.map((action) => [action.preview, previewHandler(action, deps.services)])),
   }
 }

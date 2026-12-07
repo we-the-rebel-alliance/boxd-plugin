@@ -169,7 +169,7 @@ describe("the contract's act against this plugin", () => {
       // Ensure the work first, so `sleep` has a machine to hibernate: the commit then succeeds, and `act` must check
       // the commit's answer against the action's declared schema (`{ output: { input, receipt }, trust }`).
       for (const action of ["boxd.ensure", "boxd.sleep"]) {
-        const preview = await act(read, { installed: installed(), action, grant: grantFor(action), consumer: "example-app", phase: "preview", input: action === "boxd.ensure" ? { workId: "review-api" } : { workId: "review-api" } })
+        const preview = await act(read, { installed: installed(), action, grant: grantFor(action), consumer: "example-app", phase: "preview", input: { workId: "review-api" } })
         if (!preview.ok || preview.phase !== "preview") throw new Error(`${action} preview failed: ${JSON.stringify(preview)}`)
         const commit = await act(read, {
           installed: installed(),

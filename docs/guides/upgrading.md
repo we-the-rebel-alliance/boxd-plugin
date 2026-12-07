@@ -28,9 +28,9 @@ with the next step `boxd_plan_ensure({ select: "orphans" })`, then its commit. T
    `WORK_MOVED`, and the old helper is kept beside it as `~/.opencode-boxd/guest.py.moved`;
 4. sets this ledger's labels and writes a record with the root session.
 
-A busy work is adopted and left running. The next `plan_submit` and its commit continue its root session. The next `plan_ensure` with
-the work's `env` writes the done tool and, once the session is idle, restarts its server with only the declared
-variables; the session is kept in the store, so it continues after the restart. A failed step skips the machine with
+A busy work is adopted and left running. The next `plan_submit` and its commit continue its root session. The next
+`plan_ensure` and its commit, with the work's `env`, write the done tool and, once the session is idle, restart its
+server with only the declared variables; the session is kept in the store, so it continues after the restart. A failed step skips the machine with
 its error, and the next call tries again. To give a machine back to the old build, move
 `~/.opencode-boxd/guest.py.moved` back to `~/.opencode-boxd/guest.py` and remove the machine's `ledger` label.
 

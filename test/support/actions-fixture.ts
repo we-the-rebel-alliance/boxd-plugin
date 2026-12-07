@@ -10,6 +10,7 @@ import { signGrant } from "@we-the-rebel-alliance/plugin-contract/grant"
 import { ACTIONS } from "../../src/handlers/actions.js"
 import { previewHandler } from "../../src/handlers/plan.js"
 import { PACKAGE } from "../../src/manifest.js"
+import { checkServices } from "./check-services.js"
 
 /** The preview each action runs, as the fixture records it: the answer, not the planId the register mints. */
 export interface RecordedAction {
@@ -126,7 +127,7 @@ export function grantCases(keys: { readonly privateKey: string; readonly kid: st
 export async function previewAnswer(preview: string, input: Record<string, unknown>): Promise<unknown> {
   const action = ACTIONS.find((entry) => entry.preview === preview)
   if (action === undefined) throw new Error(`no action previews through ${preview}`)
-  const handler = previewHandler(action)
+  const handler = previewHandler(action, checkServices() as never)
   return handler.run(input, {} as never)
 }
 

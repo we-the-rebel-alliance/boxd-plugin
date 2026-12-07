@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test"
 import { manifest } from "../../src/manifest.js"
 import { ACTIONS } from "../../src/handlers/actions.js"
 import { plannedInput, previewHandler } from "../../src/handlers/plan.js"
+import { checkServices } from "../support/check-services.js"
 
 const MESSAGES = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
@@ -36,7 +37,7 @@ describe("the declared actions", () => {
   test("a preview writes nothing and names the change, the effect and the work", async () => {
     const action = ACTIONS.find((entry) => entry.commit === "drop")
     expect(action).toBeDefined()
-    const answer = (await previewHandler(action!).run({ workId: "review-api" }, {} as never)) as Record<string, unknown>
+    const answer = (await previewHandler(action!, checkServices() as never).run({ workId: "review-api" }, {} as never)) as Record<string, unknown>
     expect(answer.method).toBe("drop")
     expect(answer.trust).toBe("untrusted")
     expect(answer.output).toEqual({ input: { workId: "review-api" } })
@@ -49,34 +50,66 @@ describe("the declared actions", () => {
   test("a preview refuses the input its commit would refuse, before anyone is asked to confirm it", async () => {
     const exec = ACTIONS.find((entry) => entry.commit === "exec")!
     // `exec` takes a workId and a command; a command that is not an argv is refused by the commit's own check.
-    await expect(previewHandler(exec).run({ workId: "review-api", command: "git status" }, {} as never)).rejects.toThrow()
-    await expect(previewHandler(exec).run({ command: ["git", "status"] }, {} as never)).rejects.toThrow()
+    await expect(previewHandler(exec, checkServices() as never).run({ workId: "review-api", command: "git status" }, {} as never)).rejects.toThrow()
+    await expect(previewHandler(exec, checkServices() as never).run({ command: ["git", "status"] }, {} as never)).rejects.toThrow()
     // `ensure` takes a workId or a select; an empty input names neither, as its own selection rule says.
     const ensure = ACTIONS.find((entry) => entry.commit === "ensure")!
-    await expect(previewHandler(ensure).run({}, {} as never)).rejects.toThrow()
-    await expect(previewHandler(ensure).run({ select: "orphans", workId: "review-api" }, {} as never)).rejects.toThrow()
+    await expect(previewHandler(ensure, checkServices() as never).run({}, {} as never)).rejects.toThrow()
+    await expect(previewHandler(ensure, checkServices() as never).run({ select: "orphans", workId: "review-api" }, {} as never)).rejects.toThrow()
     // A select a method does not take is refused.
     const sleep = ACTIONS.find((entry) => entry.commit === "sleep")!
-    await expect(previewHandler(sleep).run({ select: "orphans" }, {} as never)).rejects.toThrow()
-    // A single-form method needs its own workId, and a `works` list runs each item's check.
-    await expect(previewHandler(sleep).run({}, {} as never)).rejects.toThrow()
-    await expect(previewHandler(ACTIONS.find((entry) => entry.commit === "submit")!).run({ works: [{ workId: "a", text: "   " }] }, {} as never)).rejects.toThrow()
-    await expect(previewHandler(ACTIONS.find((entry) => entry.commit === "harvest")!).run({ works: [{ workId: "a", files: ["../x"] }] }, {} as never)).rejects.toThrow()
-    await expect(previewHandler(ACTIONS.find((entry) => entry.commit === "reassign")!).run({ from: "a", to: "a" }, {} as never)).rejects.toThrow()
+    await expect(previewHandler(sleep, checkServices() as never).run({ select: "orphans" }, {} as never)).rejects.toThrow()
+    // A single-form method needs its own workId, and a list form runs each item's check.
+    await expect(previewHandler(sleep, checkServices() as never).run({}, {} as never)).rejects.toThrow()
+    await expect(previewHandler(ACTIONS.find((entry) => entry.commit === "reassign")!, checkServices() as never).run({ from: "a", to: "a" }, {} as never)).rejects.toThrow()
+  })
+
+  // One case per gap the review named: the commit refuses it, so the preview must refuse it too. Each calls the
+  // commit's own check through the shared path, so a case fails the moment the two drift apart again.
+  const GAPS: readonly (readonly [string, Record<string, unknown>])[] = [
+    ["submit", { workId: "review-api" }],
+    ["submit", { workId: "review-api", text: "hi", model: "bad" }],
+    ["submit", { workId: "review-api", text: "hi", files: [{ from: "a", to: "../x" }] }],
+    ["submit", { works: [{ workId: "a", text: "hi" }, { workId: "a", text: "hi2" }] }],
+    ["submit", { works: [{ workId: "a", text: "hi", model: "bad" }] }],
+    ["harvest", { workId: "review-api", to: "" }],
+    ["harvest", { workId: "review-api", files: [""] }],
+    ["harvest", { workId: "review-api", files: ["."] }],
+    ["harvest", { workId: "review-api", files: ["a/"] }],
+    ["harvest", { works: ["a", "a"] }],
+    ["sleep", { works: ["a", "a"] }],
+    ["drop", { works: ["a", "a"] }],
+    ["ensure", { workId: "review-api", model: "bad" }],
+    ["reassign", { from: "a", to: "b", model: "bad" }],
+    ["reassign", { from: "a", to: "b", title: "x\ny" }],
+    ["reassign", { from: "a", to: "b", ref: "a/../b" }],
+  ]
+
+  test.each(GAPS)("the preview refuses %s with an input the commit refuses: %j", async (commit, input) => {
+    const action = ACTIONS.find((entry) => entry.commit === commit)
+    expect(action).toBeDefined()
+    await expect(previewHandler(action!, checkServices() as never).run(input as never, {} as never)).rejects.toThrow()
+  })
+
+  test("the preview and the commit run one validation path", async () => {
+    // Every declared action shares the commit's own check: CHECKS is keyed by the commit method, and every action's
+    // commit has one, so no action can be declared without the preview validating what its commit validates.
+    const { CHECKS } = await import("../../src/handlers/checks.js")
+    for (const action of ACTIONS) expect({ commit: action.commit, checked: CHECKS[action.commit] !== undefined }).toEqual({ commit: action.commit, checked: true })
   })
 
   test("a preview answers its refusal in the contract's error form, not as an internal failure", async () => {
     const exec = ACTIONS.find((entry) => entry.commit === "exec")!
-    const refusal = await previewHandler(exec).run({ workId: "review-api", command: [""] }, {} as never).then(() => undefined, (error: unknown) => error)
+    const refusal = await previewHandler(exec, checkServices() as never).run({ workId: "review-api", command: [""] }, {} as never).then(() => undefined, (error: unknown) => error)
     // `contractFailure` rewrites a BoxdError as `CODE: What happened. Next step: What to do.`
     // `NAME_INVALID` is an internal code the contract maps to `INPUT_INVALID`, which is the point of going through it.
     expect(failureOf(refusal)).toMatch(/^INPUT_INVALID: .+ Next step: /)
   })
 
   test("a spend action's preview says what it costs; a local one says nothing about money", async () => {
-    const ensure = (await previewHandler(ACTIONS.find((entry) => entry.commit === "ensure")!).run({ workId: "review-api" }, {} as never)) as Record<string, unknown>
+    const ensure = (await previewHandler(ACTIONS.find((entry) => entry.commit === "ensure")!, checkServices() as never).run({ workId: "review-api" }, {} as never)) as Record<string, unknown>
     expect(typeof ensure.cost).toBe("string")
-    const sleep = (await previewHandler(ACTIONS.find((entry) => entry.commit === "sleep")!).run({ workId: "review-api" }, {} as never)) as Record<string, unknown>
+    const sleep = (await previewHandler(ACTIONS.find((entry) => entry.commit === "sleep")!, checkServices() as never).run({ workId: "review-api" }, {} as never)) as Record<string, unknown>
     expect(sleep).not.toHaveProperty("cost")
   })
 })

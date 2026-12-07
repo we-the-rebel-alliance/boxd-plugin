@@ -26,9 +26,10 @@ const third = "ru" + "ne"
 // The first two are banned anywhere, substrings included, so a compound name is caught. The third only on a word edge.
 const PATTERN = new RegExp(`(${first}[A-Za-z0-9._+-]*)|(${second}[A-Za-z0-9._+-]*)|(?<![A-Za-z0-9])${third}(?![A-Za-z0-9])`, "gi")
 
-// History and built output keep the words they were written with; a lockfile records what shipped, and the bundle
-// carries whatever the contract's own modules carry. The organisation's own check reads `dist/` as built output too.
-const SKIP = new Set(["CHANGELOG.md", "package-lock.json", "bun.lockb"])
+// A lockfile records what shipped, and the bundle carries whatever the contract's own modules carry: the
+// organisation's own check reads `dist/` as built output too. Every other file, the changelog included, is scanned
+// (boxd-plugin#274 invariant 5 names the changelog).
+const SKIP = new Set(["package-lock.json", "bun.lockb"])
 const SKIP_DIRS = new Set(["node_modules", "dist", "site", ".venv", ".git"])
 
 /** Every finding in one file's text and path, as `{ path, what, where }`. */
@@ -84,19 +85,18 @@ function selfTest(root) {
       if (caught !== item.caught) problems.push(`--self-test: ${item.name} was ${caught ? "caught" : "not caught"}, and it should ${item.caught ? "" : "not "}be`)
       rmSync(path)
     }
+    // The guard itself, over the same plants, so `--self-test` proves `guard(root)`'s own `git ls-files` and skips: a
+    // plant at the root is caught, and one under a skipped directory (dist) is not.
+    const land = join(directory, "land.ts")
+    const inside = join(directory, "dist", "land.ts")
+    writeFileSync(land, `export const planted = ${JSON.stringify(`${first}Name`)}\n`)
+    mkdirSync(join(directory, "dist"), { recursive: true })
+    writeFileSync(inside, `export const skipped = ${JSON.stringify(`${first}Name`)}\n`)
+    const caughtPaths = guard(root).map((finding) => finding.path)
+    if (!caughtPaths.some((path) => path.endsWith("brand-selftest/land.ts"))) problems.push("--self-test: guard(root) did not catch a plant git sees")
+    if (caughtPaths.some((path) => path.includes("brand-selftest/dist/"))) problems.push("--self-test: guard(root) caught a plant under a skipped directory")
   } finally {
     rmSync(directory, { recursive: true, force: true })
-  }
-  // The guard itself, over the same plants, so `--self-test` proves `guard(root)`'s own `git ls-files` and skips too: a
-  // plant under a skipped directory (dist, node_modules) is not caught, and one at the root is.
-  const land = join(directory, "land.ts")
-  mkdirSync(join(directory, "dist"), { recursive: true })
-  try {
-    writeFileSync(land, `export const planted = ${JSON.stringify(`${first}Name`)}\n`)
-    if (guard(root).length === 0) problems.push("--self-test: guard(root) did not catch a plant git sees")
-  } finally {
-    rmSync(land, { force: true })
-    rmSync(join(directory, "dist"), { recursive: true, force: true })
   }
   if (problems.length > 0) {
     for (const problem of problems) console.error(problem)
