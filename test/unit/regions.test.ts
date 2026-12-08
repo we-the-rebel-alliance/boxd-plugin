@@ -162,7 +162,7 @@ describe("the regions allowlist", () => {
     expect(error.code).toBe("REGION_NOT_ALLOWED")
     expect(error.details).toMatchObject({ region: "nyc", allowed: ["fra"] })
     expect(error.what).toContain('allows only "fra"')
-    expect(error.next).toContain("/boxd-status")
+    expect(error.next).toContain("/boxd shows them")
   })
 
   test("boxd's own limit refusal carries rows for allowed regions only", () => {

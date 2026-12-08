@@ -62,7 +62,6 @@ SLOTS = HELPER_HOME + "/slots"
 HELPER_PATH = HELPER_HOME + "/guest.py"
 PASSWORD_PATH = HELPER_HOME + "/password"
 SERVER_LOG = HELPER_HOME + "/server.log"
-SERVER_PID = HELPER_HOME + "/server.pid"
 SETUP_LOG = HELPER_HOME + "/setup.log"
 ENV_NAMES = HELPER_HOME + "/env.json"
 SECRETS = HELPER_HOME + "/secrets"
@@ -91,7 +90,7 @@ DONE_MESSAGES = 200
 
 # The completion tool, written into the guest OpenCode's global plugins folder by setup. Its arguments are the work's
 # claim of completion and the pull requests it opened; they stay in the transcript, which is where the laptop reads
-# them. It uses only the public @opencode/plugin 2.4.1 API.
+# them. It uses only the public @opencode/plugin 2.4.5 API.
 DONE_PLUGIN = r'''// boxd_done: the work's completion tool, written by the guest helper.
 import { Plugin } from "@opencode/plugin"
 
@@ -167,7 +166,6 @@ def emit(payload):
 
 # ── Input checks ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-SAFE_PATH = re.compile(r"/[A-Za-z0-9_./-]+")
 WORK_ID = re.compile(r"[a-z][a-z0-9-]{0,24}")
 SESSION = re.compile(r"ses_[A-Za-z0-9_-]{1,80}")
 MODEL = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]{0,63})/([A-Za-z0-9][A-Za-z0-9._:/@-]{0,127})(?:#([A-Za-z0-9][A-Za-z0-9._-]{0,31}))?")
@@ -1514,7 +1512,7 @@ def action_upgrade(request):
     place = place_of(request)
     target = request.get("version")
     if not isinstance(target, str) or not VERSION.fullmatch(target):
-        fail("NAME_INVALID", "version must be a release such as 2.4.1")
+        fail("NAME_INVALID", "version must be a release such as 2.4.5")
     current = opencode_version()
     if current != target:
         if major(current) < major(target):

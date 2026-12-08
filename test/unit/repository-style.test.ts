@@ -162,6 +162,18 @@ describe("repository style", () => {
     expect(triggers?.workflow_dispatch).toBeDefined()
   })
 
+  test("the Pages workflow and ci.yml trust the runner's TLS, and the Pages actions run after the trust is set", () => {
+    // The public runner intercepts TLS, and the Pages actions run on Node, which does not trust the intercepting CA by
+    // itself. The variable is set at the workflow level, so every step below it sees the system store.
+    for (const path of [".github/workflows/docs.yml", ".github/workflows/ci.yml"]) {
+      const workflow = parse(read(path)) as { env?: Record<string, string> }
+      const certs = workflow.env?.["NODE_EXTRA_CA_CERTS"]
+      expect({ path, certs }).toEqual({ path, certs: "/etc/ssl/certs/ca-certificates.crt" })
+    }
+    const steps = parse(read(".github/workflows/docs.yml")).jobs.build.steps as readonly { readonly uses?: string }[]
+    expect(steps.some((step) => String(step.uses).startsWith("actions/configure-pages@"))).toBe(true)
+  })
+
   test("the Release calls the org's reusable plugin release, which names bare files", () => {
     const workflow = parse(read(".github/workflows/release.yml"))
     const release = workflow.jobs.release

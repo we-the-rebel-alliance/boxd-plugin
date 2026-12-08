@@ -10,6 +10,7 @@ import { listWorks, probeWorks } from "../../src/handlers/events.js"
 import { worksSnapshot } from "../../src/status.js"
 import type { WorkBrief } from "../../src/results.js"
 import type { WorkEvent } from "../../src/ports.js"
+import { actionRecordings, recordedFixture, rpcInputs, writeFixture } from "../support/record-fixture.js"
 
 interface RecordedFixture {
   readonly plugin: string
@@ -18,7 +19,7 @@ interface RecordedFixture {
   readonly grants?: { readonly cases: readonly { readonly name: string }[] }
   readonly events: { readonly status: Record<string, unknown>; readonly emitted?: readonly string[] }
   readonly sources: Record<string, { readonly cases: { readonly input: Record<string, unknown>; readonly answer: unknown }[]; readonly probe: { readonly answer: unknown }; readonly snapshot: { readonly answer: unknown } }>
-  readonly rpc: { readonly inputs: Record<string, unknown> }
+  readonly rpc: { readonly inputs: Record<string, Record<string, unknown>> }
 }
 
 const fixture = JSON.parse(readFileSync(join(import.meta.dir, "..", "..", "fixtures", "conformance.json"), "utf8")) as RecordedFixture
@@ -86,13 +87,29 @@ describe("the recorded conformance fixture", () => {
     }
   })
 
-  test("records every action's plan and the five grant cases #40 names", () => {
+  test("records every action's plan and the five grant cases #40 names", async () => {
     expect(fixture.actions?.map((action) => action.id).sort()).toEqual(manifest.actions.map((action) => action.id).sort())
     for (const action of fixture.actions ?? []) {
       expect(action.preview.answer).toBeDefined()
       expect(action.commit.answer).toBeDefined()
     }
+    // The committed previews are the ones the handlers answer now, and the replay inputs are the plans' own.
+    expect(await actionRecordings()).toEqual(fixture.actions as never)
+    expect(rpcInputs()).toEqual(fixture.rpc.inputs)
     expect(fixture.grants?.cases.map((entry) => entry.name)).toEqual(["valid", "wrong-aud", "replayed", "expired", "digest-mismatch"])
+  })
+
+  test("is the recording the recorder writes, apart from the host key each recording mints", async (): Promise<void> => {
+    const recorded = await recordedFixture()
+    if (process.env["BOXD_RECORD"] === "1") return writeFixture()
+    // The grants carry a fresh key and signature per recording, so the test compares the shape it knows: every other
+    // section is byte-for-byte what the handlers answer.
+    const { grants: committed, ...rest } = fixture as unknown as Record<string, unknown>
+    const { grants: fresh, ...now } = recorded
+    expect(now as unknown as Record<string, Record<string, unknown>>).toEqual(rest as Record<string, Record<string, unknown>>)
+    expect((fresh as { cases: readonly { readonly name: string }[] }).cases.map((entry) => entry.name)).toEqual(
+      (committed as { cases: readonly { readonly name: string }[] }).cases.map((entry) => entry.name),
+    )
   })
 
   test("declares the one emitted bus event", () => {

@@ -3,8 +3,8 @@
  * answer, the declared actions' plans and receipts, the RPC replay inputs and the grant cases.
  *
  * The fixture is committed, and `test/conformance/fixture.test.ts` fails when it drifts from what this function answers
- * now, so a change to a handler or to a manifest cannot leave the recording behind. Run it with
- * `bun run test/conformance/fixture.test.ts` after setting `BOXD_RECORD=1` to write the file again.
+ * now, so a change to a handler or to a manifest cannot leave the recording behind. Write it again with
+ * `BOXD_RECORD=1 bun test test/conformance/fixture.test.ts`; without the variable the test only compares.
  */
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"

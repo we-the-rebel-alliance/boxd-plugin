@@ -145,10 +145,6 @@ export function record(workId: string, over: Partial<WorkRecord> = {}): WorkReco
   }
 }
 
-export interface FakeBoxdLog {
-  readonly calls: string[]
-}
-
 export interface Fakes {
   readonly services: CostServices
   readonly watch: FakeWatch

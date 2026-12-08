@@ -266,12 +266,3 @@ export interface LedgerIndex {
 
 /** One line of `events.jsonl`: exactly one `WorkEvent` (`src/ports.ts`), the one event shape, as JSON. */
 export type EventLine = WorkEvent
-
-/** The `complete` marker's body. */
-export interface CompleteMarker {
-  readonly at: string
-  readonly works: number
-  readonly blocked: number
-  /** sha256 of the sorted list of input files. */
-  readonly inputDigest: string
-}

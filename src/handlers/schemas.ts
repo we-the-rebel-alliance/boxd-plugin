@@ -14,8 +14,6 @@ const object = (properties: Record<string, JsonSchema>, required: readonly strin
   additionalProperties: false,
 })
 
-export const EMPTY: JsonSchema = object({})
-
 export const SESSION_PATTERN = "^ses_[A-Za-z0-9_-]{1,80}$"
 
 export const WORK = { type: "string", pattern: WORK_PATTERN, description: 'A short lowercase work id, such as "review-api". Its machine is oc-<id>.' }
@@ -24,7 +22,6 @@ export const boolean = (description: string): JsonSchema => ({ type: "boolean", 
 export const integer = (minimum: number, maximum: number, description: string): JsonSchema => ({ type: "integer", minimum, maximum, description })
 export const choice = (values: readonly string[], description: string): JsonSchema => ({ type: "string", enum: [...values], description })
 
-export const REGION = choice(REGIONS, "A boxd region.")
 export const SIZE = choice(SIZES, "The machine's size, vCPU x GiB, in boxd's own spelling.")
 export const MODEL = string('A model on the guest\'s OpenCode, as provider/model with #variant when it has one, such as "anthropic/claude-sonnet-4-5".')
 export const GIT = {

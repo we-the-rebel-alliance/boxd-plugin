@@ -232,7 +232,7 @@ any lane today. A work makes signed commits through GitHub's API instead (for ex
 
 ## What was proved
 
-On throwaway machines, with OpenCode 2.4.1 and the current guest helper:
+On throwaway machines, with the OpenCode release this build replaced (2.4.1) and the current guest helper:
 
 - A machine set up and prompted by the old build's own helper (`d7e0a96`) was taken over with `legacy` `adopt`,
   `describe` and `legacy` `fence`. The old helper's next call answered `WORK_MOVED`, and a prompt through the new helper
@@ -240,7 +240,7 @@ On throwaway machines, with OpenCode 2.4.1 and the current guest helper:
 - `setup` with `env: ["GH_TOKEN", "OPENCODE_API_KEY"]` passed `ACTS_AS_OPERATOR` and restarted the server with only
   those variables and the basics. The same session then made a signed commit through GitHub's API, opened draft pull
   request as the app, closed it, deleted its branch and still knew the codeword.
-- Two OpenCode 2.4.1 services ran on one host with separate XDG folders and ports.
+- Two OpenCode services, at that release, ran on one host with separate XDG folders and ports.
 - The plugin's own path is a host test (`test/host/boxd.test.ts`): with the fake boxd CLI and the real guest helper, an
   orphan the earlier build started is adopted with its busy root session, the old server's password moves, the old
   helper answers `WORK_MOVED`, and a second call adopts nothing.

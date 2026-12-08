@@ -21,8 +21,6 @@ export const DISK_GIB_ESTIMATE = 20
 /** A running work with no guest reading yet: OpenCode's server at rest. */
 export const DEFAULT_READING: Reading = { residentGiB: 1, load1: 0 }
 
-export { RUNNING_PHASES }
-
 export const isRunning = (phase: Phase) => RUNNING_PHASES.has(phase)
 
 /** Money rounded to 4 decimals, so the per-hour figure of a hibernated work (about 0.0016) is not lost. */

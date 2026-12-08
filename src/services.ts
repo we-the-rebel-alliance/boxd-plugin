@@ -16,7 +16,6 @@
  * before it built.
  */
 import type { Plugin } from "@opencode/plugin"
-import type { Phase, SavedState } from "./ledger/types.js"
 import type { Options } from "./options.js"
 import type { BoxdPort, CallTag, FleetWatch, GuestPort, LaptopPort, LedgerPort, Listing, Runner, WorkLabels } from "./ports.js"
 import type { AutomationState, BudgetState, CleanupAction, CostBlock, HarvestResult, ListResult, Refusal, SleepResult, ToolResults } from "./results.js"
@@ -109,7 +108,6 @@ export interface SelectorValues {
   readonly boxd_harvest: "unsaved-finished" | "adopted-idle"
   readonly boxd_drop: "saved-finished" | "adopted-idle"
 }
-export type Selector = SelectorValues[keyof SelectorValues]
 
 /**
  * Resolves a `select` to work ids at call time, against a fresh listing and the ledger. A read: it changes nothing.
@@ -169,6 +167,3 @@ export interface CostPort {
     },
   ): Promise<void>
 }
-
-// A phase and a saved state are part of the status report's vocabulary; re-exported so a handler needs one import.
-export type { Phase, SavedState }
