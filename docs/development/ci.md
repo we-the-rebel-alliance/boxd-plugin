@@ -38,7 +38,8 @@ gate. Its concurrency group cancels a superseded pull request run but never a pu
 publishes it to GitHub Pages with `actions/configure-pages`, `actions/upload-pages-artifact` and `actions/deploy-pages`.
 Its deploy job carries the condition, so it runs only when the event is a push and the ref is `refs/heads/master`; a
 manual run from another branch builds the site without publishing it. Pages must be on for the repository, which is a
-repository setting.
+repository setting. The workflow sets `NODE_EXTRA_CA_CERTS` to the system trust store as `ci.yml` does, because the
+Pages actions run on Node.
 
 ## Release
 
