@@ -60,7 +60,7 @@ describe("the recorded conformance fixture", () => {
   })
 
   test("records the status answer the contract's statusAnswer builds", () => {
-    const answer = statusAnswer({ manifest, version: VERSION, hostVersion: "2.4.1", accounts: [], problems: [], unguardedAgents: { ok: true, agents: [] } })
+    const answer = statusAnswer({ manifest, version: VERSION, hostVersion: "2.4.5", accounts: [], problems: [], unguardedAgents: { ok: true, agents: [] } })
     expect(answer as unknown).toEqual(fixture.events.status)
   })
 

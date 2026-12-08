@@ -1919,11 +1919,11 @@ describe("the regions option pins new placement", () => {
     const one = (await k.runs.boxd_golden({ region: "nyc", prune: true }, k.call())) as GoldenResult
     expect(one.state).toBe("pruned")
     expect(one.removed?.map((image) => image.name)).toEqual(["oc-golden-2.4.2-2x8"])
-    k.counter.fake.snapshot({ region: "nyc", name: "oc-golden-2.4.5-2x8" })
+    k.counter.fake.snapshot({ region: "nyc", name: "oc-golden-2.4.3-2x8" })
     k.reset()
     const all = (await k.runs.boxd_golden({ prune: true }, k.call())) as GoldenResult
     expect(all.state).toBe("pruned")
-    expect(all.removed?.map((image) => `${image.region}/${image.name}`).sort()).toEqual(["fra/oc-golden-2.4.4-2x8", "nyc/oc-golden-2.4.5-2x8"])
+    expect(all.removed?.map((image) => `${image.region}/${image.name}`).sort()).toEqual(["fra/oc-golden-2.4.4-2x8", "nyc/oc-golden-2.4.3-2x8"])
     expect(k.calls().some((entry) => entry.startsWith("machine new"))).toBe(false)
   })
 

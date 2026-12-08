@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.4 (2026-12-08)
+
+Moves the plugin to OpenCode 2.4.5 and plugin-contract v0.4.3, and makes CI fetch and trust the tools it needs. No rule is
+loosened, and the one change an agent sees is the wording of the preview tools' descriptions.
+
+- **`plugin-contract` 0.4.3.** The pin moves from the raw commit `ae5b758c92cc6652d8738ce130b766026cfbbabd` to the tag `v0.4.3`, which names the commit `a1c2ddc6f4337d061285081cb70a884ce8891f90`. A tag, not a bare commit, so a reader sees the release in `package.json` and the lockfile records the commit it names. The README's generated error table takes the contract's wording for a declined change.
+- **OpenCode 2.4.5.** `@opencode/client`, `@opencode/plugin` and `@opencode/sdk` move from `2.4.1` to `2.4.5`, the stock host every check runs on is 2.4.5 (the golden images it builds are `oc-golden-2.4.5-<size>`), and `TESTED_HOSTS` is `["2.4.5"]`. The host range stays `>=2.4.1 <2.5.0`, so 2.4.1 still starts and status calls it untested.
+- **A preview names the tool that commits it.** Each `plan_<action>` description said `boxd_<action>`, a name no Code Mode caller has: `plan_resume` now says `Preview tools.boxd.resume` and `pass the planId it answers to tools.boxd.resume`, and the other eight previews name their commits the same way.
+- **CI fetches Bun and trusts the runner's TLS.** `ci.yml` replaces `oven-sh/setup-bun` with the runner's own Bun when it is 1.4.5 or newer, and the pinned `bun-v1.4.5` installer through curl when the runner has none or an older one, and sets `NODE_EXTRA_CA_CERTS: /etc/ssl/certs/ca-certificates.crt` so Node and curl trust the public runner's intercepted TLS. `docs.yml` sets the same variable, so the Pages actions that publish the site from `master` trust it too. The stock OpenCode the pack test installs is `@opencode/cli@2.4.5`, published to `OPENCODE_BIN_2_4_5`.
+- **Reusable workflows.** `reusable-plugin-ci.yml` and `reusable-plugin-release.yml` pin the `.github` commit `9845d9676dc7424f09171cec82ebefa97e77b88a`.
+- **Both stock host tests run where the stock host is.** `test/unit/guest-tree.test.ts` starts a stock OpenCode server, as `prover.test.ts` does, and ran in `npm test` on whatever OpenCode the machine had. The reusable check job has the runner's own, which is not 2.4.5, so `npm test` and the `unit` stage now leave both files out, and the `prover` stage and `npm run prover` run both on the binary `OPENCODE_BIN_2_4_5` names.
+- **Docs.** The install pins name `#v0.1.4`, and the status answer in `fixtures/conformance.json` is `0.1.4` on host `2.4.5`.
+
 ## 0.1.3 (2026-12-07)
 
 The plugins wave on `plugin-contract` 0.4.1 (strict `+0.0.1` increment from `0.1.2`, because `v0.0.0` is an existing protected tag), plus the orphan status read and batched adoption.

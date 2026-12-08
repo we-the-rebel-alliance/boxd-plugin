@@ -57,7 +57,7 @@ describe("the registry machine", () => {
         workId: "refused-nyc",
         region: "nyc",
         createdAt: "2026-11-01T10:00:00.000Z",
-        pendingCreate: { at: "2026-11-01T10:00:00.000Z", image: "oc-golden-2.4.1-2x8", refused: { at: "2026-11-01T10:00:01.000Z", why: "region-not-enabled" } },
+        pendingCreate: { at: "2026-11-01T10:00:00.000Z", image: "oc-golden-2.4.5-2x8", refused: { at: "2026-11-01T10:00:01.000Z", why: "region-not-enabled" } },
       },
       { workId: "later-fra", region: "fra", createdAt: "2026-11-02T10:00:00.000Z" },
     ])
@@ -120,7 +120,7 @@ describe("the registry machine", () => {
         workId: "refused-nyc",
         region: "nyc",
         createdAt: "2026-11-01T10:00:00.000Z",
-        pendingCreate: { at: "2026-11-01T10:00:00.000Z", image: "oc-golden-2.4.1-2x8", refused: { at: "2026-11-01T10:00:01.000Z", why: "region-not-enabled" } },
+        pendingCreate: { at: "2026-11-01T10:00:00.000Z", image: "oc-golden-2.4.5-2x8", refused: { at: "2026-11-01T10:00:01.000Z", why: "region-not-enabled" } },
       },
     ])
     await w.watcher.tick()
@@ -143,7 +143,7 @@ describe("the registry machine", () => {
         workId: "refused-nyc",
         region: "nyc",
         createdAt: "2026-11-01T10:00:00.000Z",
-        pendingCreate: { at: "2026-11-01T10:00:00.000Z", image: "oc-golden-2.4.1-2x8", refused: { at: "2026-11-01T10:00:01.000Z", why: "region-not-enabled" } },
+        pendingCreate: { at: "2026-11-01T10:00:00.000Z", image: "oc-golden-2.4.5-2x8", refused: { at: "2026-11-01T10:00:01.000Z", why: "region-not-enabled" } },
       },
     ])
     await off.watcher.tick()

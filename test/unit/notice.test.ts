@@ -81,7 +81,7 @@ describe("the bundled third-party notices", () => {
   test("every bundled package has its heading and verbatim licence in NOTICE", async () => {
     const packages = await bundledPackages()
     expect(packages.map((pkg) => pkg.name)).toEqual(["@we-the-rebel-alliance/plugin-contract", "yaml", "zod"])
-    expect(packages.map((pkg) => `${pkg.version} ${pkg.license}`)).toEqual(["0.4.1 MIT", "2.9.1 ISC", "4.6.7 MIT"])
+    expect(packages.map((pkg) => `${pkg.version} ${pkg.license}`)).toEqual(["0.4.3 MIT", "2.9.1 ISC", "4.6.7 MIT"])
     const notice = readFileSync(join(root, "NOTICE"), "utf8")
     expect(missingNotices(notice, packages)).toEqual([])
   })

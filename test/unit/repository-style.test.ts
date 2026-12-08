@@ -118,7 +118,7 @@ describe("repository style", () => {
     const workflow = parse(read(".github/workflows/ci.yml"))
     const plugin = workflow.jobs.plugin
     expect(plugin.uses).toBe(
-      "we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@494b0603415be54b4028b4c33e4f64b1a3d98266",
+      "we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@9845d9676dc7424f09171cec82ebefa97e77b88a",
     )
     expect(plugin.with).toEqual({ runner: "boxd-public", install: true })
 
@@ -166,7 +166,7 @@ describe("repository style", () => {
     const workflow = parse(read(".github/workflows/release.yml"))
     const release = workflow.jobs.release
     expect(release.uses).toBe(
-      "we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-release.yml@494b0603415be54b4028b4c33e4f64b1a3d98266",
+      "we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-release.yml@9845d9676dc7424f09171cec82ebefa97e77b88a",
     )
     expect(release.with).toEqual({ runner: "boxd-public" })
     expect(release.permissions).toEqual({ contents: "write" })

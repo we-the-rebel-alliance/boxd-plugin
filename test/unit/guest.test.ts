@@ -32,7 +32,7 @@ const context = (callId = "call_guest"): OpContext => ({ call: { callId, source:
 const fail = <T>(promise: Promise<T>) => promise.then(() => undefined, (error: unknown) => error as BoxdError)
 
 beforeAll(() => {
-  guestServer = startFakeGuest({ version: "2.4.1" })
+  guestServer = startFakeGuest({ version: "2.4.5" })
 })
 afterAll(async () => {
   await guestServer.close()
@@ -86,7 +86,7 @@ async function readTarget(): Promise<ReadTarget> {
 /** The port's serve read of one folder, which also reports that folder's detached clone. */
 const serveOf = async (directory: string) => runtime.guest.serve(await readTarget(), { directory }, context())
 
-const setup = (input: Partial<Parameters<Runtime["guest"]["setup"]>[1]> = {}) => change((target) => runtime.guest.setup(target, { directory: DIRECTORY, opencode: "2.4.1", ...input }, context()))
+const setup = (input: Partial<Parameters<Runtime["guest"]["setup"]>[1]> = {}) => change((target) => runtime.guest.setup(target, { directory: DIRECTORY, opencode: "2.4.5", ...input }, context()))
 
 /** git in a test repository, failing the test when git itself fails. */
 function gitAt(directory: string, ...args: string[]): string {
@@ -113,7 +113,7 @@ function slowFetch(): void {
 describe("the helper on the machine", () => {
   test("the first change uploads it and it installs itself at the stable path; the next change is one exec", async () => {
     const first = await setup()
-    expect(first).toEqual({ server: "up", opencode: "2.4.1", workspace: "ready", helperUploaded: true })
+    expect(first).toEqual({ server: "up", opencode: "2.4.5", workspace: "ready", helperUploaded: true })
     const helper = await helperFile()
     expect(createHash("sha256").update(readFileSync(onDisk(GUEST_HELPER_PATH))).digest("hex")).toBe(helper.sha256)
     expect(existsSync(onDisk("/home/boxd/.boxd-plugin-upload.py"))).toBe(false)
@@ -185,7 +185,7 @@ describe("the helper on the machine", () => {
 
   test("serve reports the server and the release, and starts nothing", async () => {
     await setup()
-    expect(await runtime.guest.serve(await readTarget(), {}, context())).toEqual({ server: "up", opencode: "2.4.1" })
+    expect(await runtime.guest.serve(await readTarget(), {}, context())).toEqual({ server: "up", opencode: "2.4.5" })
   })
 
   test("two identical reads in flight share one exec", async () => {
@@ -221,7 +221,7 @@ describe("sessions", () => {
     const queued = await change((target) => runtime.guest.prompt(target, { directory: DIRECTORY, sessionId: "ses_root", title: "x", text: "Then docs.", delivery: "queue" }, context()))
     expect(queued).toMatchObject({ delivery: "queue", waitingBefore: 1 })
     const phase = await runtime.guest.phase(await readTarget(), { sessionId: "ses_root" }, context())
-    expect(phase).toMatchObject({ phase: "busy", waiting: { steer: 1, queue: 1 }, guestVersion: "2.4.1" })
+    expect(phase).toMatchObject({ phase: "busy", waiting: { steer: 1, queue: 1 }, guestVersion: "2.4.5" })
     const interrupted = await change((target) => runtime.guest.prompt(target, { directory: DIRECTORY, sessionId: "ses_root", title: "x", text: "Stop and do this.", delivery: "interrupt" }, context()))
     expect(interrupted).toMatchObject({ interrupted: true, delivery: "started" })
     expect(guestServer.interrupts).toEqual(["ses_root"])
@@ -463,7 +463,7 @@ describe("sessions", () => {
     const local = join(fake.dir, "parent.json")
     await change((target) => runtime.boxd.copyFrom(target, exported.sessions[0]!.file, local, context()))
     expect(createHash("sha256").update(readFileSync(local)).digest("hex")).toBe(exported.sessions[0]!.sha256)
-    expect(exported.guestVersion).toBe("2.4.1")
+    expect(exported.guestVersion).toBe("2.4.5")
     expect((await fail(change((target) => runtime.guest.export(target, { rootId: "ses_missing" }, context()))))?.code).toBe("SESSION_MISSING")
   })
 
@@ -473,7 +473,7 @@ describe("sessions", () => {
     await change((target) => runtime.guest.prompt(target, { directory: DIRECTORY, sessionId: null, title: "t", text: "go", delivery: "steer" }, context()))
     fake.update((state) => { state.log = [] })
     const busy = await change((target) => runtime.guest.export(target, { rootId: "ses_parent" }, context()))
-    expect(busy).toMatchObject({ outcome: "busy", guestVersion: "2.4.1" })
+    expect(busy).toMatchObject({ outcome: "busy", guestVersion: "2.4.5" })
     expect(existsSync(onDisk("/home/boxd/.boxd-plugin/exports/ses_parent.json"))).toBe(false)
     expect(verbs()).toEqual(["machine get", "machine exec"])
     const partial = await change((target) => runtime.guest.export(target, { rootId: "ses_parent", partial: true }, context()))
@@ -745,8 +745,8 @@ describe("the work tree", () => {
 
 describe("slots", () => {
   test("two works keep their own port, password, sessions, exports and folder; release touches only its own", async () => {
-    const one = startFakeGuest({ version: "2.4.1" })
-    const two = startFakeGuest({ version: "2.4.1" })
+    const one = startFakeGuest({ version: "2.4.5" })
+    const two = startFakeGuest({ version: "2.4.5" })
     try {
       fake.update((state) => {
         state.guestPorts = { one: one.port, two: two.port }
@@ -754,7 +754,7 @@ describe("slots", () => {
       const oneDirectory = "/home/boxd/work/one"
       const twoDirectory = "/home/boxd/work/two"
       const setupSlot = (slot: string, directory: string) =>
-        change((target) => runtime.guest.setup(target, { directory, slot, opencode: "2.4.1" }, context()))
+        change((target) => runtime.guest.setup(target, { directory, slot, opencode: "2.4.5" }, context()))
       expect(await setupSlot("one", oneDirectory)).toMatchObject({ server: "up", workspace: "ready" })
       expect(await setupSlot("two", twoDirectory)).toMatchObject({ server: "up", workspace: "ready" })
       expect(await runtime.guest.slots(await readTarget(), context())).toEqual([
@@ -826,14 +826,14 @@ describe("slots", () => {
   // The report is read through its own slot's Place: if phase's or export's done_report is given Place(None), the
   // slot's server is not reached and this test fails at the done it expects for slot one.
   test("a done report stays in its own slot: one slot declares done, the other answers none", async () => {
-    const one = startFakeGuest({ version: "2.4.1" })
-    const two = startFakeGuest({ version: "2.4.1" })
+    const one = startFakeGuest({ version: "2.4.5" })
+    const two = startFakeGuest({ version: "2.4.5" })
     try {
       fake.update((state) => {
         state.guestPorts = { one: one.port, two: two.port }
       })
       const setupSlot = (slot: string) =>
-        change((target) => runtime.guest.setup(target, { directory: `/home/boxd/work/${slot}`, slot, opencode: "2.4.1" }, context()))
+        change((target) => runtime.guest.setup(target, { directory: `/home/boxd/work/${slot}`, slot, opencode: "2.4.5" }, context()))
       await setupSlot("one")
       await setupSlot("two")
       one.next("ses_one_done")

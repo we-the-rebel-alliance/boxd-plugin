@@ -24,7 +24,7 @@ const record = (workId: string, over: Partial<WorkRecord> = {}): WorkRecord => (
   machine: `oc-${workId}`,
   machineId: `vm_${workId}` as MachineId,
   size: "2x8",
-  image: { name: "oc-golden-2.4.1-2x8", opencode: "2.4.1" },
+  image: { name: "oc-golden-2.4.5-2x8", opencode: "2.4.5" },
   laptopDirectory: "/work/projects/api",
   guestDirectory: `/home/boxd/work/${workId}`,
   createdAt: "2026-11-16T09:00:00.000Z",

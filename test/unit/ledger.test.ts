@@ -36,7 +36,7 @@ const record = (workId: string, over: Partial<WorkRecord> = {}): WorkRecord => (
   machine: `oc-${workId}`,
   machineId: `vm_${workId}` as MachineId,
   size: "2x8",
-  image: { name: "oc-golden-2.4.1-2x8", opencode: "2.4.1" },
+  image: { name: "oc-golden-2.4.5-2x8", opencode: "2.4.5" },
   laptopDirectory: "/work/projects/api",
   guestDirectory: `/home/boxd/work/${workId}`,
   createdAt: "2026-11-15T10:00:00.000Z",
@@ -56,7 +56,7 @@ const child = (...args: string[]) =>
   })
 
 describe("saved is computed", () => {
-  const saved = { at: "2026-11-15T11:00:00.000Z", complete: true, guestVersion: "2.4.1", sessions: [] }
+  const saved = { at: "2026-11-15T11:00:00.000Z", complete: true, guestVersion: "2.4.5", sessions: [] }
   test("none, fresh, stale after a later prompt, stale when partial", () => {
     expect(savedState({})).toBe("none")
     expect(savedState({ saved })).toBe("fresh")

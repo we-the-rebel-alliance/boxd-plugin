@@ -8,12 +8,12 @@ import type { ChangeTarget, MachineId } from "../../src/ports.js"
 
 // A test builds a target by hand; in the plugin only checkOwned makes one.
 const target = { region: "nyc", name: "oc-review-api", machineId: "vm_0042" as MachineId, checkedAt: 1 } as unknown as ChangeTarget
-const work = { kind: "work", region: "nyc", name: "oc-review-api", workId: "review-api", image: "oc-golden-2.4.1-4x16", ledger: "0a1b2c3d4e", autoSuspendSeconds: 0, autoHibernateSeconds: 7200 } as const
+const work = { kind: "work", region: "nyc", name: "oc-review-api", workId: "review-api", image: "oc-golden-2.4.5-4x16", ledger: "0a1b2c3d4e", autoSuspendSeconds: 0, autoHibernateSeconds: 7200 } as const
 
 describe("argv", () => {
   test("a work's create: its image, the plugin's labels, the cost bounds, and the lease only when asked", () => {
     expect(argv.createWorkArgs(work)).toEqual([
-      "machine", "new", "oc-review-api", "--region", "nyc", "--from-snapshot", "oc-golden-2.4.1-4x16",
+      "machine", "new", "oc-review-api", "--region", "nyc", "--from-snapshot", "oc-golden-2.4.5-4x16",
       "--label", "ledger=0a1b2c3d4e", "--label", "owner=boxd", "--label", "role=session", "--label", "work=review-api",
       "--auto-suspend-timeout", "0", "--auto-hibernate-timeout", "7200", "--idle-ignore-outbound=off", "--json",
     ])
@@ -22,7 +22,7 @@ describe("argv", () => {
     expect(argv.createWorkArgs(work).join(" ")).not.toMatch(/--shared|--isolated|--vcpu/)
     expect(() => argv.createWorkArgs({ ...work, name: "oc-other" })).toThrow(/NAME_INVALID/)
     expect(argv.createWorkArgs({ ...work, labels: { product: "checkout", role: "lane", feature: "boxd-plugin/59", task: "boxd-plugin/130" } })).toEqual([
-      "machine", "new", "oc-review-api", "--region", "nyc", "--from-snapshot", "oc-golden-2.4.1-4x16",
+      "machine", "new", "oc-review-api", "--region", "nyc", "--from-snapshot", "oc-golden-2.4.5-4x16",
       "--label", "ledger=0a1b2c3d4e", "--label", "owner=boxd", "--label", "role=session", "--label", "work=review-api",
       "--label", "work.feature=boxd-plugin/59", "--label", "work.product=checkout", "--label", "work.role=lane", "--label", "work.task=boxd-plugin/130",
       "--auto-suspend-timeout", "0", "--auto-hibernate-timeout", "7200", "--idle-ignore-outbound=off", "--json",
@@ -32,7 +32,7 @@ describe("argv", () => {
   test("a shared machine's create: oc-shared-<name>, the owner, role, shared and ledger labels, and no work label", () => {
     const shared = { ...work, name: "oc-shared-common", shared: "common" } as const
     expect(argv.createWorkArgs(shared)).toEqual([
-      "machine", "new", "oc-shared-common", "--region", "nyc", "--from-snapshot", "oc-golden-2.4.1-4x16",
+      "machine", "new", "oc-shared-common", "--region", "nyc", "--from-snapshot", "oc-golden-2.4.5-4x16",
       "--label", "ledger=0a1b2c3d4e", "--label", "owner=boxd", "--label", "role=session", "--label", "shared=common",
       "--auto-suspend-timeout", "0", "--auto-hibernate-timeout", "7200", "--idle-ignore-outbound=off", "--json",
     ])
@@ -69,7 +69,7 @@ describe("argv", () => {
     expect(argv.leaseArgs(target, 2)).toEqual(["machine", "config", "set", "vm_0042", "delete-after", "2d", "--region", "nyc"])
     expect(argv.backupsArgs(target, "24h")).toEqual(["machine", "config", "set", "vm_0042", "backups.period", "24h", "--region", "nyc"])
     expect(() => argv.backupsArgs(target, "often")).toThrow(/NAME_INVALID/)
-    expect(argv.saveSnapshotArgs(target, "oc-golden-2.4.1-2x8")).toEqual(["snapshots", "save", "vm_0042", "oc-golden-2.4.1-2x8", "--region", "nyc", "--json"])
+    expect(argv.saveSnapshotArgs(target, "oc-golden-2.4.5-2x8")).toEqual(["snapshots", "save", "vm_0042", "oc-golden-2.4.5-2x8", "--region", "nyc", "--json"])
   })
 
   test("reads: one list for every region, a get in its region, and the account's lists", () => {

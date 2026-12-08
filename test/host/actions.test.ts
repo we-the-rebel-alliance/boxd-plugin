@@ -1,4 +1,4 @@
-// Every write is a declared action on a real OpenCode 2.4.1 host: the preview is a read tool that writes nothing, and
+// Every write is a declared action on a real OpenCode 2.4.5 host: the preview is a read tool that writes nothing, and
 // the commit takes only the planId the register mints. The host proof here is the pair the contract's §8 describes, run
 // through the real doors, so a manifest, a handler and the register cannot drift apart.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
@@ -16,7 +16,7 @@ const CAPABILITIES = (
   }
 ).capabilities
 
-describe("a declared action on OpenCode 2.4.1", () => {
+describe("a declared action on OpenCode 2.4.5", () => {
   test("registers a tool for every preview and every commit", async () => {
     const host = await startHost()
     try {

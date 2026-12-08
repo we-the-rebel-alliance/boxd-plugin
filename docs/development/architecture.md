@@ -96,7 +96,7 @@ fleet status lists it in `attention`.
 
 ## OpenCode APIs
 
-Only the public `@opencode/plugin` 2.4.1 API: `ctx.app.version` for the host gate, `ctx.tool` and `ctx.rpc` through
+Only the public `@opencode/plugin` 2.4.5 API: `ctx.app.version` for the host gate, `ctx.tool` and `ctx.rpc` through
 `register`, `ctx.agent` for the access rules and the status read, `ctx.session.synthetic` for a notice and
 `ctx.command` for `/boxd`, `ctx.skill` for the skill, and `ctx.options` for the plugin options. The plugin reads no
 OpenCode database and imports no internal module.

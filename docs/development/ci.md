@@ -19,13 +19,16 @@ required check is the top-level `ci`. A skipped job never passes it.
 
 The reusable `check` runs `npm ci --ignore-scripts`, the lint, the typecheck, a bundle that must leave `dist/`
 unchanged, `npm test`, `npx plugin-kit check` and `npx plugin-kit docs --check`. Its `install` job proves the pushed
-commit installs in OpenCode 2.4.1, and its `docs` job builds the site with `mkdocs build --strict` and the pinned
-`docs/requirements.txt`. `npm test` leaves out `test/unit/prover.test.ts`, because that test starts the stock host it
-is given.
+commit installs in OpenCode 2.4.5, and its `docs` job builds the site with `mkdocs build --strict` and the pinned
+`docs/requirements.txt`. `npm test` leaves out `test/unit/prover.test.ts` and `test/unit/guest-tree.test.ts`, because
+those tests start the stock host they are given, and the reusable job has only the runner's own OpenCode, which is not
+the tested release.
 
-The `contract` job installs Node 24, Bun 1.4.4 and the stock OpenCode 2.4.1 the pack test starts, then runs
+The `contract` job installs Node 24 and the stock OpenCode 2.4.5 the pack test starts, and takes the runner's own Bun
+when it is 1.4.5 or newer, or the pinned `bun-v1.4.5` from bun.sh when the runner has none or an older one. It then runs
 `node scripts/check.mjs conformance record prover host pack`. Each of those stages is in the local `npm run check` gate
-too.
+too. The workflow sets `NODE_EXTRA_CA_CERTS` to the system trust store, because the runner intercepts TLS with a
+certificate Node does not trust by itself.
 
 The workflow runs on `pull_request`, on a push to `master` and on `merge_group`, so a merge queue waits for the same
 gate. Its concurrency group cancels a superseded pull request run but never a push to `master`.
@@ -36,7 +39,8 @@ gate. Its concurrency group cancels a superseded pull request run but never a pu
 publishes it to GitHub Pages with `actions/configure-pages`, `actions/upload-pages-artifact` and `actions/deploy-pages`.
 Its deploy job carries the condition, so it runs only when the event is a push and the ref is `refs/heads/master`; a
 manual run from another branch builds the site without publishing it. Pages must be on for the repository, which is a
-repository setting.
+repository setting. The workflow sets `NODE_EXTRA_CA_CERTS` to the system trust store as `ci.yml` does, because the
+Pages actions run on Node.
 
 ## Release
 

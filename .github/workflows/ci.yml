@@ -27,6 +27,11 @@ on:
 permissions:
   contents: read
 
+# The public runner intercepts TLS, so Node and curl need the system trust store to reach GitHub and bun.sh. The file
+# exists on the Ubuntu runner and nowhere else, so a runner without it is unaffected.
+env:
+  NODE_EXTRA_CA_CERTS: /etc/ssl/certs/ca-certificates.crt
+
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
@@ -34,7 +39,7 @@ concurrency:
 jobs:
   plugin:
     name: plugin
-    uses: we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@494b0603415be54b4028b4c33e4f64b1a3d98266
+    uses: we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@9845d9676dc7424f09171cec82ebefa97e77b88a
     with:
       runner: boxd-public
       install: true
@@ -51,18 +56,43 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
-        with:
-          bun-version: 1.4.4
-          no-cache: true
+      # Every `boxd-public` runner brings Bun already, and it is used as it is: the setup action downloads the release
+      # through GitHub Actions' Node HTTP client, which refuses the runner's proxy certificate. A runner with no bun on
+      # `PATH`, or with one older than the pin, gets the pin from bun.sh through curl, which trusts the system store,
+      # and `GITHUB_PATH` carries it to the later steps.
+      - name: Bun 1.4.5, from the runner or the pinned installer
+        env:
+          BUN_VERSION: 1.4.5
+        run: |
+          set -euo pipefail
+          # True when a dotted version is the pin or newer: `sort -V` puts the lower one first.
+          at_least_pin() {
+            test "$(printf '%s\n%s\n' "$BUN_VERSION" "$1" | sort -V | head -n 1)" = "$BUN_VERSION"
+          }
+          install_pin() {
+            echo "Installing bun v$BUN_VERSION from bun.sh."
+            curl -fsSL https://bun.sh/install | bash -s -- "bun-v$BUN_VERSION"
+            export PATH="${BUN_INSTALL:-$HOME/.bun}/bin:$PATH"
+            echo "${BUN_INSTALL:-$HOME/.bun}/bin" >>"$GITHUB_PATH"
+          }
+          if ! command -v bun >/dev/null 2>&1; then
+            echo "No bun on PATH; the runner does not carry it."
+            install_pin
+          elif ! at_least_pin "$(bun --version)"; then
+            echo "bun $(bun --version) is older than the pin v$BUN_VERSION."
+            install_pin
+          else
+            echo "Using the runner's bun at $(command -v bun)."
+          fi
+          bun --version
       - run: npm ci --ignore-scripts
       - name: The stock OpenCode the pack test installs from
         run: |
           platform="$(node -p 'process.platform')-$(node -p 'process.arch')"
-          dir="$RUNNER_TEMP/stock-2.4.1"
+          dir="$RUNNER_TEMP/stock-2.4.5"
           mkdir -p "$dir"
-          (cd "$dir" && npm init -y >/dev/null && npm install "@opencode/cli@2.4.1" "@opencode/cli-$platform@2.4.1" --omit=optional --ignore-scripts --no-audit --no-fund)
-          echo "OPENCODE_BIN_2_4_1=$dir/node_modules/@opencode/cli-$platform/bin/opencode" >> "$GITHUB_ENV"
+          (cd "$dir" && npm init -y >/dev/null && npm install "@opencode/cli@2.4.5" "@opencode/cli-$platform@2.4.5" --omit=optional --ignore-scripts --no-audit --no-fund)
+          echo "OPENCODE_BIN_2_4_5=$dir/node_modules/@opencode/cli-$platform/bin/opencode" >> "$GITHUB_ENV"
       - name: The stages the reusable check does not run
         run: node scripts/check.mjs conformance record prover host pack
 

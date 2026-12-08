@@ -28,7 +28,7 @@ local machine identity.
 |---|---|
 | `npm ci` | installs dev tooling only; there are no runtime dependencies |
 | `npm run check` | everything CI runs: lint, brand, typecheck, bundle, unit, prover, conformance, host, pack, actionlint, `plugin-kit check` (T0/T1, docs, forbidden) |
-| `npm run prover` | the stock host test, on the OpenCode binary `OPENCODE_BIN_2_4_1` names |
+| `npm run prover` | the two stock host tests, on the OpenCode binary `OPENCODE_BIN_2_4_5` names |
 | `npm run bundle` | builds `dist/index.js` from `src/index.ts`; `dist/` is committed |
 | `python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt` | installs the docs site's pinned dependencies |
 | `.venv/bin/mkdocs build --strict` | builds the docs site as the `docs` job does |
@@ -82,7 +82,7 @@ fixtures/conformance.json   what the plugin's own handlers answered
 8. **Greenfield:** no compatibility code, legacy paths, deprecated aliases, dead code or app-specific code. Delete rather
    than deprecate.
 9. **One provider endpoint**, named once in `src/provider/`.
-10. **Public OpenCode API only** (`@opencode/plugin` 2.4.1); the kit's forbidden list is final.
+10. **Public OpenCode API only** (`@opencode/plugin` 2.4.5); the kit's forbidden list is final.
 
 ## Contract wiring
 

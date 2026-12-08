@@ -280,7 +280,7 @@ describe("boxd_job", () => {
   test("one running work: one listing and one guest read", async () => {
     await world.work("review-api")
     const answer = (await job({ workId: "review-api" })) as JobResult
-    expect(answer).toMatchObject({ state: "idle", workId: "review-api", outcome: "completed", saved: "none", sessionId: "ses_review_api", guestVersion: "2.4.1", next: 'boxd_harvest({ workId: "review-api" })' })
+    expect(answer).toMatchObject({ state: "idle", workId: "review-api", outcome: "completed", saved: "none", sessionId: "ses_review_api", guestVersion: "2.4.5", next: 'boxd_harvest({ workId: "review-api" })' })
     expect(budgetProblems(row("boxd_job"), world.counter.count("call_job"))).toEqual([])
   })
 

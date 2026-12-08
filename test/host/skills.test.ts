@@ -1,4 +1,4 @@
-// The real OpenCode 2.4.1 host must register every skills/<name>/SKILL.md after the plugin loads. The project is an
+// The real OpenCode 2.4.5 host must register every skills/<name>/SKILL.md after the plugin loads. The project is an
 // empty temp directory: OpenCode discovers <project>/skills/ itself, so the repository root would let this test pass
 // without the plugin's registration.
 import { afterAll, expect, setDefaultTimeout, test } from "bun:test"

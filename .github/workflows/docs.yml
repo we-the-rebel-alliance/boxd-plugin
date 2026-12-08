@@ -16,6 +16,11 @@ permissions:
   pages: write
   id-token: write
 
+# The public runner intercepts TLS, so Node needs the system trust store to reach GitHub Pages APIs. The file exists
+# on the Ubuntu runner and nowhere else, so a runner without it is unaffected.
+env:
+  NODE_EXTRA_CA_CERTS: /etc/ssl/certs/ca-certificates.crt
+
 concurrency:
   group: pages
   cancel-in-progress: false

@@ -30,8 +30,8 @@ child sessions its subagents start. This machine is the source of truth; the wor
   `we-the-rebel-alliance-boxd-plugin-X.Y.Z.tgz` (the package `@we-the-rebel-alliance/boxd-plugin`, capability
   manifest version 1, host range OpenCode `>=2.4.1 <2.5.0`), `conformance.json` (the plugin-contract conformance
   report) and `SHA256SUMS`; and the docs site. It is not published to npm.
-- **Consumes:** `plugin-contract` 0.4.1, pinned in `package-lock.json` at tag `v0.4.1` (commit
-  `ae5b758c92cc6652d8738ce130b766026cfbbabd`); OpenCode's public plugin API 2.4.1 (`>=2.4.1 <2.5.0`); and the signed-in
+- **Consumes:** `plugin-contract` 0.4.3, pinned in `package-lock.json` at tag `v0.4.3` (commit
+  `a1c2ddc6f4337d061285081cb70a884ce8891f90`); OpenCode's public plugin API 2.4.5 (`>=2.4.1 <2.5.0`); and the signed-in
   `boxd` CLI (0.3.10) on the host's `PATH`, which the operator installs. The plugin has no runtime dependency.
 - **Run by:** the OpenCode hosts that install it: the managed host built from `app` and a person's own OpenCode.
   `deploy` does not run it.
@@ -55,7 +55,7 @@ OpenCode `>=2.4.1 <2.5.0`, the boxd CLI signed in on the `PATH`, and a model key
 
 ```sh
 boxd auth login
-opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.1.3
+opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.1.4
 opencode reload
 ```
 
@@ -179,7 +179,7 @@ The contract's codes, generated from the contract.
 | `INPUT_INVALID` | the input does not match the method's schema |
 | `SOURCE_UNKNOWN` | the plugin declares no such source |
 | `SCHEMA_VIOLATION` | an answer does not keep the contract's shape |
-| `PERMISSION_DENIED` | the person's grant does not cover the call |
+| `PERMISSION_DENIED` | the person's grant does not cover the call, or the person declined the change |
 | `PLAN_INVALID` | the plan is missing, or belongs to another method |
 | `PLAN_USED` | the plan was already used by an earlier commit |
 | `GRANT_INVALID` | the action grant did not verify, or was already spent |

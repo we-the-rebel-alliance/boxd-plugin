@@ -347,7 +347,7 @@ describe("the status read", () => {
 
       // The status tool takes the same call: include cost with a past day answers cost.reconcile.
       const handler = statusHandler({
-        hostVersion: "2.4.1",
+        hostVersion: "2.4.5",
         problems: () => [],
         fleet: (input = {}) => fleetStatus(world.services, statusInput(input, world.clock.now), { tag: { callId: "status-door", source: "boxd_status" }, guestReads: false }),
         works: () => fleetStatus(world.services, { view: "all", limit: 300, include: [], order: "activity" }, { tag: { callId: "works-door", source: "status-command" }, guestReads: false }),
@@ -372,7 +372,7 @@ describe("the status read", () => {
       await world.bulk([{ workId: "metered", status: "hibernated", createdAt: at.toISOString(), hours: { ...hours(), day: localDay(at), at: at.toISOString(), phase: "asleep" } }])
       await world.watcher.tick()
       const handler = statusHandler({
-        hostVersion: "2.4.1",
+        hostVersion: "2.4.5",
         problems: () => [],
         fleet: (input = {}) => fleetStatus(world.services, statusInput(input, world.clock.now), { tag: { callId: "status-door", source: "boxd_status" }, guestReads: false }),
         works: () => fleetStatus(world.services, { view: "all", limit: 300, include: [], order: "activity" }, { tag: { callId: "works-door", source: "status-command" }, guestReads: false }),

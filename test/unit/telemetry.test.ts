@@ -80,7 +80,7 @@ const record: WorkRecord = {
   machine: "oc-review-api",
   machineId: "vm_1" as WorkRecord["machineId"],
   size: "2x8",
-  image: { name: "oc-golden-2.4.1-2x8", opencode: "2.4.1" },
+  image: { name: "oc-golden-2.4.5-2x8", opencode: "2.4.5" },
   laptopDirectory: "/tmp/work",
   guestDirectory: "/home/boxd/work/review-api",
   createdAt: "2026-11-16T22:00:00.000Z",

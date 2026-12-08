@@ -11,7 +11,7 @@ import { fleet } from "../support/fleet.js"
 const token = ["ghp", "abcdefghijklmnop123456"].join("_")
 const sources = (over: Partial<Parameters<typeof readReport>[0]> = {}) => ({
   version: "0.0.0",
-  hostVersion: "2.4.1",
+  hostVersion: "2.4.5",
   access: "all" as const,
   options: {
     access: "all" as const,
@@ -177,10 +177,10 @@ describe("the works list snapshot", () => {
 
 describe("the contract status answer", () => {
   test("redacts a problem and reports the host range with no account profiles", () => {
-    const answer = statusAnswer({ manifest, version: "0.0.0", hostVersion: "2.4.1", accounts: [], problems: [`the CLI said ${token}`], unguardedAgents: { ok: true, agents: [] } })
+    const answer = statusAnswer({ manifest, version: "0.0.0", hostVersion: "2.4.5", accounts: [], problems: [`the CLI said ${token}`], unguardedAgents: { ok: true, agents: [] } })
     expect(answer.state).toBe("error")
     expect(answer.nextStep).not.toContain(token)
-    expect(answer.host).toEqual({ version: "2.4.1", range: ">=2.4.1 <2.5.0", tested: ["2.4.1"] })
+    expect(answer.host).toEqual({ version: "2.4.5", range: ">=2.4.1 <2.5.0", tested: ["2.4.5"] })
     expect(answer.accounts).toEqual([])
   })
 })
