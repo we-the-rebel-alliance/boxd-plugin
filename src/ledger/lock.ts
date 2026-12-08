@@ -117,15 +117,6 @@ async function removeAsideIfMine(path: string, aside: string, token: string | nu
   await remove(aside)
 }
 
-/** Reads a note a holder wrote with `LockHandle.note`; null when there is none or the lock is gone. */
-export async function readNote<T>(path: string, name: string): Promise<T | null> {
-  try {
-    return JSON.parse(await readFile(join(path, `${name}.json`), "utf8")) as T
-  } catch {
-    return null
-  }
-}
-
 /** Whether a process with this pid exists on this host. */
 export const alive = (pid: number) => {
   try {

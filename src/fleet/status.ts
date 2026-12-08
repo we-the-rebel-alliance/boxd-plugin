@@ -79,7 +79,7 @@ export interface StatusInput {
   readonly order?: "id" | "activity"
 }
 
-/** How a status call reads: `boxd_status` reads busy guests; `/boxd-status` makes no guest read at all. */
+/** How a status call reads: `boxd_status` reads busy guests; the `/boxd` report makes no guest read at all. */
 export interface StatusCall {
   readonly tag: CallTag
   readonly signal?: AbortSignal
@@ -421,7 +421,7 @@ async function within<T>(promise: Promise<T>, ms: number): Promise<T | undefined
   }
 }
 
-/** The `boxd_status` answer (and, with `guestReads: false`, the fleet part of `/boxd-status`). */
+/** The `boxd_status` answer (and, with `guestReads: false`, the fleet part of the `/boxd` report). */
 export async function fleetStatus(services: FleetServices, input: StatusInput, call: StatusCall): Promise<StatusResult> {
   const now = () => services.clock.now()
   const op = (pool: OpContext["pool"] = "foreground"): OpContext => ({ call: call.tag, ...(call.signal ? { signal: call.signal } : {}), pool })

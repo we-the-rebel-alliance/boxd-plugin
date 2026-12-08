@@ -222,17 +222,3 @@ export function suggestions(works: readonly WorkSnapshot[], rates: Rates): Clean
   if (saved.length) out.push({ action: "drop", select: "saved-finished", works: saved.length, savesPerDay: money(saved.reduce((sum, work) => sum + workPerHour(work, rates), 0) * 24), call: call("boxd_drop", "saved-finished") })
   return out
 }
-
-/** A currency's sign for the short lines: € and $, or the code and a space. */
-export const sign = (currency: string) => (currency === "EUR" ? "€" : currency === "USD" ? "$" : `${currency} `)
-
-/** Money for a line: two decimals. */
-export const shown = (currency: string, value: number) => `${sign(currency)}${value.toFixed(2)}`
-
-/**
- * What a figure from these rates is labelled with: nothing for the organisation's own rates; for a member, who cannot
- * read them, the public rates' currency, so a figure is never presented as the organisation's own currency.
- */
-export const ratesLabel = (rates: Rates) => (rates.source === "public" ? ` (public ${rates.currency} rates)` : "")
-/** The same, inside parentheses that are already open. */
-export const ratesNote = (rates: Rates) => (rates.source === "public" ? `, public ${rates.currency} rates` : "")

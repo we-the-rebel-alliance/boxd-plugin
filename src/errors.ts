@@ -32,7 +32,7 @@ export const CODES = {
     next: `Use OpenCode ${SUPPORTED_HOST}, or set the plugin option "allowUntestedHost": true to run anyway.`,
   },
   OPTIONS_INVALID: { state: null, message: "The plugin options are not valid.", next: "Fix the plugin options in opencode.json, then restart OpenCode." },
-  STATUS_UNAVAILABLE: { state: null, message: "boxd's status could not be read.", next: "Restart OpenCode, then run /boxd-status again." },
+  STATUS_UNAVAILABLE: { state: null, message: "boxd's status could not be read.", next: "Restart OpenCode, then run /boxd again." },
   SKILLS_INVALID: { state: null, message: "The plugin's skill file is missing or invalid.", next: "Reinstall the plugin so its skill file is present, then restart OpenCode." },
 
   // Input.
@@ -69,7 +69,7 @@ export const CODES = {
   REGION_NOT_ALLOWED: {
     state: "refused",
     message: "A new machine or golden image would be placed in a region the plugin option \"regions\" does not allow.",
-    next: 'Pass region: "<an allowed region>" ("fra" or "nyc" by default; the message lists the ones this project allows, and /boxd-status shows them), or add this region to "regions" and restart OpenCode.',
+    next: 'Pass region: "<an allowed region>" ("fra" or "nyc" by default; the message lists the ones this project allows, and /boxd shows them), or add this region to "regions" and restart OpenCode.',
   },
   REGION_DISABLED: {
     state: "refused",
@@ -276,7 +276,7 @@ export const CODES = {
   RULES_NOT_ADDED: {
     state: null,
     message: "boxd's default permission rules did not load.",
-    next: "Restart OpenCode, then run /boxd-status; a machine change may run without asking until the rules load.",
+    next: "Restart OpenCode, then run /boxd; a machine change may run without asking until the rules load.",
   },
 } as const satisfies Record<string, CodeSpec>
 
@@ -346,9 +346,6 @@ export class BoxdError extends Error {
 
 /** A coded error with the table's next step for its code; the table's sentence when no message is given. */
 export const boxdError = (code: Code, message?: string, details?: ErrorDetails) => new BoxdError(code, message, details)
-
-/** The state a code's result carries; a code that is never a tool's answer reads as `failed`. */
-export const errorState = (code: Code): ErrorState => CODES[code].state ?? "failed"
 
 /** True for a `BoxdError` with this code, narrowing the type: a caller that reacts to one code reads it in one place. */
 export const isBoxdError = (error: unknown, code: Code): error is BoxdError => error instanceof BoxdError && error.code === code
