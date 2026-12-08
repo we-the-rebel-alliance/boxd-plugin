@@ -232,7 +232,7 @@ any lane today. A work makes signed commits through GitHub's API instead (for ex
 
 ## What was proved
 
-On throwaway machines, with the OpenCode release this build replaced (2.4.1) and the current guest helper:
+On throwaway machines, with the OpenCode release this build replaced (`2.4.1`) and the current guest helper:
 
 - A machine set up and prompted by the old build's own helper (`d7e0a96`) was taken over with `legacy` `adopt`,
   `describe` and `legacy` `fence`. The old helper's next call answered `WORK_MOVED`, and a prompt through the new helper

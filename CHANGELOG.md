@@ -17,8 +17,9 @@ Polish and dead-code sweep on OpenCode 2.4.5 and plugin-contract v0.4.3. No rule
   guest helper's unused `SERVER_PID` and `SAFE_PATH`. `dist/index.js` is rebuilt, so the bundle is smaller and names no
   removed symbol.
 - **The conformance fixture's recorder runs.** `test/conformance/fixture.test.ts` fails when the committed fixture drifts
-  from the plugin's own handlers, and `BOXD_RECORD=1 bun test test/conformance/fixture.test.ts` writes it again, so the
-  documented regeneration path is the one the test runs.
+  from the plugin's own handlers, and `BOXD_RECORD=1 bun test test/conformance/fixture.test.ts` writes the whole file
+  again: the recorder now records the sources and the status answer as well as the actions, grants and replay inputs,
+  and it writes before any comparison, so the documented regeneration path exits 0 on a fixture that had drifted.
 - **The docs job's TLS is proved.** `repository-style.test.ts` now fails if `docs.yml` or `ci.yml` drops
   `NODE_EXTRA_CA_CERTS`, or if the Pages workflow stops calling `actions/configure-pages`.
 

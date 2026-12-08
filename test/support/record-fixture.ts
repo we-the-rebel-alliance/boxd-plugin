@@ -4,21 +4,105 @@
  *
  * The fixture is committed, and `test/conformance/fixture.test.ts` fails when it drifts from what this function answers
  * now, so a change to a handler or to a manifest cannot leave the recording behind. Write it again with
- * `BOXD_RECORD=1 bun test test/conformance/fixture.test.ts`; without the variable the test only compares.
+ * `BOXD_RECORD=1 bun test test/conformance/fixture.test.ts`; without the variable the test only compares. Every section
+ * this file writes is what the tests read back, so the recording command exits 0 on a fixture that had drifted.
  */
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { statusAnswer } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { ACTIONS } from "../../src/handlers/actions.js"
+import { listWorks, probeWorks } from "../../src/handlers/events.js"
 import { previewHandler } from "../../src/handlers/plan.js"
-import { VERSION } from "../../src/manifest.js"
+import { manifest, PACKAGE, VERSION } from "../../src/manifest.js"
+import type { WorkBrief } from "../../src/results.js"
+import type { WorkEvent } from "../../src/ports.js"
+import { worksSnapshot } from "../../src/status.js"
 import { grantCases, hostKey, PREVIEW_INPUTS } from "./actions-fixture.js"
 import { checkServices } from "./check-services.js"
 
 const ROOT = new URL("../..", import.meta.url).pathname
 const FIXTURE = join(ROOT, "fixtures", "conformance.json")
 
+/** The identity the recorded page and probe answer for: one local account, as a probe reports this machine. */
+const OWNER = { id: "os-user:ana@studio", label: "ana on studio" }
+
+/** The instant the recording says it was read at: fixed, so a recording is the same file every time. */
+export const RECORDED_AS_OF = "2026-11-16T10:00:00.000Z"
+
+/** The three events the recorded page holds, from `ready` to `idle` with a completed run. */
+const EVENTS: readonly WorkEvent[] = [
+  { seq: 1, at: "2026-11-16T09:30:00.000Z", workId: "review-api", from: null, to: "ready" },
+  { seq: 2, at: "2026-11-16T09:40:00.000Z", workId: "review-api", from: "ready", to: "busy" },
+  { seq: 3, at: "2026-11-16T09:50:00.000Z", workId: "review-api", from: "busy", to: "idle", outcome: "completed" },
+]
+
+/** The two works the recorded snapshot holds: one finished and saved, one asleep and stale. */
+export const RECORDED_WORKS: readonly WorkBrief[] = [
+  {
+    workId: "review-api",
+    region: "fra",
+    phase: "idle",
+    outcome: "completed",
+    saved: "fresh",
+    done: {
+      at: "2026-11-16T09:50:00.000Z",
+      summary: "The API is reviewed and its tests pass.",
+      prs: ["https://github.com/example/api/pull/7"],
+    },
+    lastActivityAt: "2026-11-16T09:50:00.000Z",
+  },
+  { workId: "docs", region: "nyc", phase: "asleep", outcome: null, saved: "stale", lastActivityAt: "2026-11-15T18:00:00.000Z" },
+]
+
+/** The deps the recorded page and probe run against: the events above, this machine's identity and the fixed instant. */
+export const recordedDeps = {
+  ledger: {
+    eventsSince: async (q: number) => ({ events: EVENTS.filter((event) => event.seq > q), cursor: 3, cursorExpired: false }),
+  },
+  identity: () => ({ id: OWNER.id, label: OWNER.label }),
+  now: () => new Date(RECORDED_AS_OF),
+}
+
+/** The input the recorded page was asked for: the works source from that day's start, ten at a time. */
+export const RECORDED_PAGE_INPUT = { source: "works", since: "2026-11-16T00:00:00Z", limit: 10 }
+
+/** The page, both probes and the works snapshot, as the handlers answer them now. */
+export async function sourceRecordings(): Promise<Record<string, unknown>> {
+  const page = await listWorks(recordedDeps, RECORDED_PAGE_INPUT)
+  const probe = probeWorks(recordedDeps, { source: "works" })
+  const snapshot = worksSnapshot({ asOf: RECORDED_AS_OF, works: RECORDED_WORKS } as never)
+  return {
+    // A case carries no `name`: the key is redacted as personal data by the kit's recorder, so the recording keeps only
+    // what the kit would not change, and the file it writes is the file the test compares.
+    "boxd.works": {
+      cases: [{ input: RECORDED_PAGE_INPUT, expect: "page", answer: page }],
+      probe: { answer: probe },
+    },
+    "boxd.works.list": { probe: { answer: probe }, snapshot: { answer: snapshot } },
+  }
+}
+
+/** The plugin status answer, from the manifest and the version this package installs. */
+export function statusRecording(): Record<string, unknown> {
+  const answer = statusAnswer({
+    manifest,
+    version: VERSION,
+    hostVersion: String(manifest.plugin.host.tested[0]),
+    accounts: [],
+    problems: [],
+    unguardedAgents: { ok: true, agents: [] },
+  })
+  return answer as unknown as Record<string, unknown>
+}
+
 /** The plan each declared action's preview answers, with no planId: the register mints that. */
-export async function actionRecordings(): Promise<readonly { readonly id: string; readonly preview: { readonly answer: unknown }; readonly commit: { readonly answer: unknown } }[]> {
+export interface ActionRecording {
+  readonly id: string
+  readonly preview: { readonly answer: unknown }
+  readonly commit: { readonly answer: unknown }
+}
+
+export async function actionRecordings(): Promise<readonly ActionRecording[]> {
   const recorded = []
   for (const action of ACTIONS) {
     const input = PREVIEW_INPUTS[action.preview] ?? {}
@@ -47,14 +131,13 @@ export async function recordedFixture(): Promise<Record<string, unknown>> {
   const current = JSON.parse(readFileSync(FIXTURE, "utf8")) as Record<string, unknown>
   const keys = hostKey()
   const next: Record<string, unknown> = {}
-  for (const key of ["$comment", "plugin", "namespace", "sources"]) if (current[key] !== undefined) next[key] = current[key]
+  if (current["$comment"] !== undefined) next["$comment"] = current["$comment"]
+  next["plugin"] = PACKAGE
+  next["namespace"] = manifest.plugin.summary
+  next["sources"] = await sourceRecordings()
   next["actions"] = await actionRecordings()
-  // The status answer records the version that answered it, so a version bump is part of the recording.
-  const events = current["events"] as Record<string, unknown> | undefined
-  if (events !== undefined) {
-    const status = events["status"] as Record<string, unknown> | undefined
-    next["events"] = status === undefined ? events : { ...events, status: { ...status, version: VERSION } }
-  }
+  // The bus event the plugin declares, then the status answer the contract's own builder makes.
+  next["events"] = { ...(current["events"] as Record<string, unknown> | undefined), status: statusRecording() }
   next["grants"] = { publicKey: keys.publicKey, cases: grantCases(keys) }
   next["rpc"] = { inputs: rpcInputs() }
   return next
