@@ -28,7 +28,7 @@ local machine identity.
 |---|---|
 | `npm ci` | installs dev tooling only; there are no runtime dependencies |
 | `npm run check` | everything CI runs: lint, brand, typecheck, bundle, unit, prover, conformance, host, pack, actionlint, `plugin-kit check` (T0/T1, docs, forbidden) |
-| `npm run prover` | the stock host test, on the OpenCode binary `OPENCODE_BIN_2_4_5` names |
+| `npm run prover` | the two stock host tests, on the OpenCode binary `OPENCODE_BIN_2_4_5` names |
 | `npm run bundle` | builds `dist/index.js` from `src/index.ts`; `dist/` is committed |
 | `python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt` | installs the docs site's pinned dependencies |
 | `.venv/bin/mkdocs build --strict` | builds the docs site as the `docs` job does |

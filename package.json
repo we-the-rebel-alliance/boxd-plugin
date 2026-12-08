@@ -1834,14 +1834,14 @@
     "lint": "biome check .",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "unit": "bun test ./test/unit",
-    "prover": "bun test ./test/unit/prover.test.ts",
+    "prover": "bun test ./test/unit/prover.test.ts ./test/unit/guest-tree.test.ts",
     "host": "bun test ./test/host",
     "pack": "bun test ./test/pack",
     "docs": "plugin-kit docs",
     "conformance": "plugin-kit conformance",
     "record:check": "plugin-kit record --check",
     "check": "node scripts/check.mjs",
-    "test": "bun test ./test/unit --path-ignore-patterns='**/prover.test.ts'",
+    "test": "bun test ./test/unit --path-ignore-patterns='**/prover.test.ts' --path-ignore-patterns='**/guest-tree.test.ts'",
     "brand": "node scripts/check-brand.mjs"
   },
   "devDependencies": {

@@ -16,9 +16,10 @@ const stages = {
   },
   typecheck: () => run("tsc", ["--noEmit", "-p", "tsconfig.json"]),
   bundle: () => run("npm", ["run", "bundle"]),
-  unit: () => run("bun", ["test", "./test/unit", "--path-ignore-patterns=**/prover.test.ts"]),
-  // The one unit test that starts the stock host, and fails when the host it was given is missing.
-  prover: () => run("bun", ["test", "./test/unit/prover.test.ts"]),
+  // Every unit test that needs no stock host. The two that start one run in `prover`, on the binary they are given.
+  unit: () => run("bun", ["test", "./test/unit", "--path-ignore-patterns=**/prover.test.ts", "--path-ignore-patterns=**/guest-tree.test.ts"]),
+  // The two unit tests that start the stock host, and fail when the host they were given is missing or is another release.
+  prover: () => run("bun", ["test", "./test/unit/prover.test.ts", "./test/unit/guest-tree.test.ts"]),
   // The contract's whole gate: T0, the declaration, the recordings, T1 on the real 2.4.5 host, docs drift, forbidden
   // patterns and the bundled-kit check.
   conformance: () => run("bun", ["test", "./test/conformance"]),

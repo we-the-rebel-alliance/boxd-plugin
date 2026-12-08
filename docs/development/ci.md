@@ -20,8 +20,9 @@ required check is the top-level `ci`. A skipped job never passes it.
 The reusable `check` runs `npm ci --ignore-scripts`, the lint, the typecheck, a bundle that must leave `dist/`
 unchanged, `npm test`, `npx plugin-kit check` and `npx plugin-kit docs --check`. Its `install` job proves the pushed
 commit installs in OpenCode 2.4.5, and its `docs` job builds the site with `mkdocs build --strict` and the pinned
-`docs/requirements.txt`. `npm test` leaves out `test/unit/prover.test.ts`, because that test starts the stock host it
-is given.
+`docs/requirements.txt`. `npm test` leaves out `test/unit/prover.test.ts` and `test/unit/guest-tree.test.ts`, because
+those tests start the stock host they are given, and the reusable job has only the runner's own OpenCode, which is not
+the tested release.
 
 The `contract` job installs Node 24 and the stock OpenCode 2.4.5 the pack test starts, and takes the runner's own Bun
 when it is 1.4.5 or newer, or the pinned `bun-v1.4.5` from bun.sh when the runner has none or an older one. It then runs
