@@ -13,13 +13,14 @@ Polish and dead-code sweep on OpenCode 2.4.5 and plugin-contract v0.4.3. No rule
 - **A dead-code sweep.** Unused exports are gone: `sign` and `shown`, `ratesLabel` and `ratesNote`, `errorState`,
   `readNote`, `CompleteMarker`, `EMPTY`, `REGION` and the `Selector` alias, with the `Phase` and `SavedState`
   re-export that nothing imported, the `RUNNING_PHASES` re-export, `previewAnswer` and `OUTPUT_SCHEMA` in the action
-  fixture, `FakeBoxdLog` and the ledger test's `TreeEntry`, `readTree`, `contentOf` and `publishedContent`, and the
-  guest helper's unused `SERVER_PID` and `SAFE_PATH`. `dist/index.js` is rebuilt, so the bundle is smaller and names no
-  removed symbol.
-- **The conformance fixture's recorder runs.** `test/conformance/fixture.test.ts` fails when the committed fixture drifts
-  from the plugin's own handlers, and `BOXD_RECORD=1 bun test test/conformance/fixture.test.ts` writes the whole file
-  again: the recorder now records the sources and the status answer as well as the actions, grants and replay inputs,
-  and it writes before any comparison, so the documented regeneration path exits 0 on a fixture that had drifted.
+  fixture, `FakeBoxdLog` and the ledger test's `TreeEntry`, `readTree`, `contentOf` and `publishedContent`, the
+  `Phase` and `CALL_TAG_ENV` re-exports in the test helpers, and the guest helper's unused `SERVER_PID` and `SAFE_PATH`.
+  `dist/index.js` is rebuilt, so the bundle is smaller and names no removed symbol.
+- **The conformance fixture's recorder runs.** `test/conformance/fixture.test.ts` fails when the fixture drifts from the
+  plugin's own handlers, and `BOXD_RECORD=1 bun test test/conformance/fixture.test.ts` writes the whole file
+  again: the recorder writes every section from the handlers and the manifest rather than copying the file it
+  replaces, so a drifted page, status answer, bus event list, action, grant or replay input is repaired. It writes
+  before any comparison, so the documented path exits 0 on a fixture that had drifted.
 - **The docs job's TLS is proved.** `repository-style.test.ts` now fails if `docs.yml` or `ci.yml` drops
   `NODE_EXTRA_CA_CERTS`, or if the Pages workflow stops calling `actions/configure-pages`.
 

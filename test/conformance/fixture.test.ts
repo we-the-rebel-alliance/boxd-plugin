@@ -102,11 +102,14 @@ describe("the recorded conformance fixture", () => {
 
   test("is the recording the recorder writes, apart from the host key each recording mints", async () => {
     // One recording, made once: the grants carry a fresh key and signature per recording, so the test compares their
-    // case names and leaves the signature to `npx plugin-kit record --check`.
-    const recorded = await recordedFixture()
-    const { grants: committed, ...rest } = fixture as unknown as Record<string, unknown>
-    const { grants: fresh, ...now } = recorded
-    expect(now as unknown as Record<string, Record<string, unknown>>).toEqual(rest as Record<string, Record<string, unknown>>)
+    // case names and leaves the signature to `npx plugin-kit record --check`. Every other section is what the handlers
+    // and the manifest answer now, so a drifted one fails here.
+    const now = (await recordedFixture()) as Record<string, unknown>
+    const { grants: committed } = fixture as unknown as Record<string, unknown>
+    const { grants: fresh } = now
+    const withoutGrants = (value: unknown) =>
+      Object.fromEntries(Object.entries(value as Record<string, unknown>).filter(([key]) => key !== "grants"))
+    expect(withoutGrants(now)).toEqual(withoutGrants(fixture))
     expect((fresh as { cases: readonly { readonly name: string }[] }).cases.map((entry) => entry.name)).toEqual(
       (committed as { cases: readonly { readonly name: string }[] }).cases.map((entry) => entry.name),
     )

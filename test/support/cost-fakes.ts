@@ -6,7 +6,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createCost } from "../../src/cost/index.js"
 import { boxdError } from "../../src/errors.js"
-import type { Phase, SavedState, WorkRecord } from "../../src/ledger/types.js"
+import type { SavedState, WorkRecord } from "../../src/ledger/types.js"
 import { parseOptions } from "../../src/options.js"
 import type { FleetWatch, Listing, MachineId, MachineName, MachineRow, PhaseAnswer, Region, Usage, BillingActivity, WorkEvent, WorkSnapshot } from "../../src/ports.js"
 import type { ListResult } from "../../src/results.js"
@@ -307,5 +307,3 @@ export function fakes(input: { options?: Record<string, unknown>; works?: WorkSn
     dispose: () => removeRoot(root),
   }) as Fakes
 }
-
-export type { Phase }

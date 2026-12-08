@@ -26,8 +26,8 @@ and a test that finds another release there fails instead of running on it.
 The repository's own style is a test too: `test/unit/repository-style.test.ts` reads the README's sections and its
 contract, the MkDocs nav, the docs job, the Pages workflow, every relative link and the standard's legacy words.
 `test/unit/release-drift.test.ts` holds the release the package runs on: the manifest and `src/constants.ts` agree, no
-page, error next step or guest comment names another OpenCode release, and no page or next step names a slash command but
-`/boxd`.
+page, error next step or guest comment names another OpenCode release, and no page or next step names a slash command
+but `/boxd`.
 
 The conformance fixture is committed, and `test/conformance/fixture.test.ts` fails when it drifts from the handlers.
 After a change to a handler or to the manifest, write it again with

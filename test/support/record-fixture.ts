@@ -7,7 +7,7 @@
  * `BOXD_RECORD=1 bun test test/conformance/fixture.test.ts`; without the variable the test only compares. Every section
  * this file writes is what the tests read back, so the recording command exits 0 on a fixture that had drifted.
  */
-import { readFileSync, writeFileSync } from "node:fs"
+import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { statusAnswer } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { ACTIONS } from "../../src/handlers/actions.js"
@@ -126,18 +126,26 @@ export function rpcInputs(): Record<string, Record<string, unknown>> {
   return Object.fromEntries(ACTIONS.map((action) => [action.preview, PREVIEW_INPUTS[action.preview] ?? {}]))
 }
 
+/** What the recording is, in one sentence: the fixture's own `$comment`. */
+export const RECORDED_COMMENT = [
+  "Recorded from the plugin's own handlers: one local account, the works source's page and probe, the works list",
+  "snapshot, the status answer, the declared actions' plans and receipts, the grant cases and the inputs each non-read",
+  "method is refused with over RPC.",
+].join(" ")
+
 /** The fixture with the actions, the grants and the new replay inputs folded in, in a stable key order. */
 export async function recordedFixture(): Promise<Record<string, unknown>> {
-  const current = JSON.parse(readFileSync(FIXTURE, "utf8")) as Record<string, unknown>
   const keys = hostKey()
   const next: Record<string, unknown> = {}
-  if (current["$comment"] !== undefined) next["$comment"] = current["$comment"]
+  // Every section is written from the handlers or the manifest, never copied from the file being replaced, so a
+  // recording repairs a drifted section instead of carrying it forward.
+  next["$comment"] = RECORDED_COMMENT
   next["plugin"] = PACKAGE
   next["namespace"] = manifest.plugin.summary
   next["sources"] = await sourceRecordings()
   next["actions"] = await actionRecordings()
-  // The bus event the plugin declares, then the status answer the contract's own builder makes.
-  next["events"] = { ...(current["events"] as Record<string, unknown> | undefined), status: statusRecording() }
+  // The bus events the manifest declares, so a drifted list is repaired rather than copied, then the status answer.
+  next["events"] = { emitted: Object.keys(manifest.events), status: statusRecording() }
   next["grants"] = { publicKey: keys.publicKey, cases: grantCases(keys) }
   next["rpc"] = { inputs: rpcInputs() }
   return next

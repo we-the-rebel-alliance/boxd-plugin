@@ -90,7 +90,9 @@ describe("every next step names the command the plugin registers", () => {
   })
 
   test("no error's next step sends a person to a slash command the plugin does not register", () => {
-    const named = commandNamesIn(read("src/errors.ts").replace(/`[^`\n]*`/g, ""))
+    // The whole file, not a backtick-stripped copy: a `next` in a template literal or a quoted string is still a
+    // command a person will read, and `COMMANDS` already ignores a path or a URL.
+    const named = commandNamesIn(read("src/errors.ts"))
     expect(named.length).toBeGreaterThan(0)
     expect(named.filter((name) => name !== "boxd")).toEqual([])
   })

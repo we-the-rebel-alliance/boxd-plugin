@@ -8,9 +8,6 @@
  * call's id, and the fake binaries log it beside their argv. A spawn without the tag is a spawn that bypassed the
  * runner, which `untagged()` reports and every budget test expects to be empty.
  */
-import { CALL_TAG_ENV } from "../../src/ports.js"
-
-export { CALL_TAG_ENV }
 
 /** The verbs a budget counts. `other` is anything else, which no budget allows. */
 export type Verb =
