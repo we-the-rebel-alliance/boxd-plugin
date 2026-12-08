@@ -398,12 +398,12 @@
     ],
     "status": {
       "name": "boxd",
-      "version": "0.1.3",
+      "version": "0.1.4",
       "host": {
-        "version": "2.4.1",
+        "version": "2.4.5",
         "range": ">=2.4.1 <2.5.0",
         "tested": [
-          "2.4.1"
+          "2.4.5"
         ]
       },
       "state": "ready",

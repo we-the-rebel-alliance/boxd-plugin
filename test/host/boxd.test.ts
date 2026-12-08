@@ -26,7 +26,7 @@ const OLD_TOOLS = ["status", "job", "read", "ensure", "submit", "harvest", "slee
 type WorksEvent = { external_id: string; thread: string; title: string; labels: string[] }
 type WorksPage = { events: WorksEvent[]; cursor: string; more: boolean }
 
-describe("the plugin on OpenCode 2.4.1", () => {
+describe("the plugin on OpenCode 2.4.5", () => {
   test("registers every method as a tool in the boxd namespace", async () => {
     const host = await startHost()
     try {
@@ -45,7 +45,7 @@ describe("the plugin on OpenCode 2.4.1", () => {
       expect(Object.keys(status).sort()).toEqual(["accounts", "host", "name", "nextStep", "state", "unguardedAgents", "version"])
       expect(status["name"]).toBe("boxd")
       expect(status["version"]).toBe(PACKAGE_VERSION)
-      expect(status["host"]).toEqual({ version: HOST_VERSION, range: ">=2.4.1 <2.5.0", tested: ["2.4.1"] })
+      expect(status["host"]).toEqual({ version: HOST_VERSION, range: ">=2.4.1 <2.5.0", tested: ["2.4.5"] })
       expect(status["accounts"]).toEqual([])
       const probe = await attempt(host, sessionID, "build", "boxd_probe", "reject", {})
       expect(probe.ok).toBe(true)

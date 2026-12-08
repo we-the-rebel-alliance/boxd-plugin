@@ -26,14 +26,14 @@ let server: ReturnType<typeof Bun.serve>
 beforeAll(() => {
   mkdirSync(bin, { recursive: true })
   mkdirSync(home, { recursive: true })
-  writeFileSync(join(bin, "opencode"), `#!/bin/sh\ncase "$1" in\n  --version) echo 2.4.1 ;;\n  serve) env > "${serverEnv}"; env > "${root}/serve-env-$5" ;;\nesac\n`)
+  writeFileSync(join(bin, "opencode"), `#!/bin/sh\ncase "$1" in\n  --version) echo 2.4.5 ;;\n  serve) env > "${serverEnv}"; env > "${root}/serve-env-$5" ;;\nesac\n`)
   chmodSync(join(bin, "opencode"), 0o755)
   server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
     fetch: (request) => {
       const path = new URL(request.url).pathname
-      if (path === "/api/info") return Response.json({ data: { version: "2.4.1" } })
+      if (path === "/api/info") return Response.json({ data: { version: "2.4.5" } })
       if (path === "/api/session/active") return Response.json({ data: active })
       return new Response("not found", { status: 404 })
     },
@@ -161,8 +161,8 @@ describe("a work's OpenCode environment", () => {
       writeFileSync(join(secrets, name), value)
       chmodSync(join(secrets, name), 0o600)
     }
-    const alpha = await run({ action: "setup", directory: "/home/boxd/work/alpha", slot: "alpha", env: ["DECLARED_KEY"], secrets: ["ALPHA_KEY"], opencode: "2.4.1" })
-    const beta = await run({ action: "setup", directory: "/home/boxd/work/beta", slot: "beta", env: ["OPERATOR_FIRST"], secrets: ["BETA_KEY"], opencode: "2.4.1" })
+    const alpha = await run({ action: "setup", directory: "/home/boxd/work/alpha", slot: "alpha", env: ["DECLARED_KEY"], secrets: ["ALPHA_KEY"], opencode: "2.4.5" })
+    const beta = await run({ action: "setup", directory: "/home/boxd/work/beta", slot: "beta", env: ["OPERATOR_FIRST"], secrets: ["BETA_KEY"], opencode: "2.4.5" })
     expect(alpha).toMatchObject({ ok: true, server: "starting" })
     expect(beta).toMatchObject({ ok: true, server: "starting" })
     const alphaPort = Number(readFileSync(join(home, ".boxd-plugin/slots/alpha/port"), "utf8"))

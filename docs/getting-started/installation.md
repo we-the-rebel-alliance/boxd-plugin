@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- OpenCode `>=2.4.1 <2.5.0`, tested on 2.4.1.
+- OpenCode `>=2.4.1 <2.5.0`, tested on 2.4.5.
 - The boxd CLI, signed in, on the `PATH` of the machine that runs OpenCode.
 - A model key the works can reach: a sealed, host-bound `boxd env` secret, or `opencode auth login` on one machine.
 - Linux or macOS where OpenCode runs.
@@ -12,7 +12,7 @@
 Install from a release tag:
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.1.3
+opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.1.4
 opencode reload
 ```
 

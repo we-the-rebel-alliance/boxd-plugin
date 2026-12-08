@@ -40,7 +40,7 @@ const fixture = JSON.parse(readFileSync(fileURLToPath(new URL("../fixtures/boxd-
 const HELP = fixture.verbs
 
 const target = { region: "fra", machineId: "vm_0042" } as unknown as ChangeTarget
-const work: CreateWork = { kind: "work", region: "fra", name: "oc-review-api", workId: "review-api", image: "oc-golden-2.4.1-2x8", ledger: "0a1b2c3d4e", autoSuspendSeconds: 0, autoHibernateSeconds: 7200 }
+const work: CreateWork = { kind: "work", region: "fra", name: "oc-review-api", workId: "review-api", image: "oc-golden-2.4.5-2x8", ledger: "0a1b2c3d4e", autoSuspendSeconds: 0, autoHibernateSeconds: 7200 }
 const builder: CreateBuilder = { kind: "builder", region: "fra", name: "oc-gb-fra-4x16-ab12", size: "4x16", base: "stock", deleteAfter: "2h" }
 
 /** Every builder's argv, and the recorded verb it must belong to. */
@@ -70,8 +70,8 @@ const CASES: ReadonlyArray<readonly [string, string, readonly string[]]> = [
   ["usage", "manage usage", usageArgs("24h")],
   ["billing activity", "manage billing activity", billingActivityArgs("2026-12-01T00:00:00Z", "2026-12-02T00:00:00Z")],
   ["snapshots", "snapshots list", snapshotsArgs()],
-  ["snapshot save", "snapshots save", saveSnapshotArgs(target, "oc-golden-2.4.1-2x8")],
-  ["snapshot remove", "snapshots rm", removeSnapshotArgs("fra", "oc-golden-2.4.1-2x8")],
+  ["snapshot save", "snapshots save", saveSnapshotArgs(target, "oc-golden-2.4.5-2x8")],
+  ["snapshot remove", "snapshots rm", removeSnapshotArgs("fra", "oc-golden-2.4.5-2x8")],
   ["env list", "env list", envListArgs()],
 ]
 

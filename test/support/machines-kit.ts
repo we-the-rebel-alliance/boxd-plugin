@@ -20,7 +20,7 @@ import type { CallContext } from "../../src/call.js"
 import { startFakeGuest, type FakeGuest } from "../host/fake-guest.js"
 import { startSpawnCounter, type CountingFake } from "../host/spawn-counter.js"
 
-export const VERSION = "2.4.1"
+export const VERSION = "2.4.5"
 
 export interface Kit {
   readonly guest: FakeGuest

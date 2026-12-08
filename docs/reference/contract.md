@@ -28,7 +28,7 @@ Each release is a Git tag `vX.Y.Z` and a GitHub release. A host installs it from
 | Artefact | What it is | Schema or API version |
 |---|---|---|
 | `we-the-rebel-alliance-boxd-plugin-X.Y.Z.tgz` | the packed package `@we-the-rebel-alliance/boxd-plugin`, built by `npm pack` from the tagged commit | capability manifest version 1; host range OpenCode `>=2.4.1 <2.5.0` |
-| `conformance.json` | the plugin-contract conformance report, from `npx plugin-kit check --json` | plugin-contract 0.4.1 (v0) |
+| `conformance.json` | the plugin-contract conformance report, from `npx plugin-kit check --json` | plugin-contract 0.4.3 (v0) |
 | `SHA256SUMS` | the SHA-256 digests of the tarball and the conformance report | not versioned |
 
 The docs site at <https://we-the-rebel-alliance.github.io/boxd-plugin/> is published from `master` on every push. The
@@ -38,8 +38,8 @@ package is not published to npm.
 
 | What | From | Pin |
 |---|---|---|
-| The plugin standard and its runtime | [`plugin-contract`](https://github.com/we-the-rebel-alliance/plugin-contract) | 0.4.1, tag `v0.4.1` (commit `ae5b758c92cc6652d8738ce130b766026cfbbabd`) in `package-lock.json` |
-| OpenCode's public plugin API | OpenCode | `@opencode/client`, `@opencode/plugin` and `@opencode/sdk` 2.4.1 in `devDependencies`; the host range is `>=2.4.1 <2.5.0` |
+| The plugin standard and its runtime | [`plugin-contract`](https://github.com/we-the-rebel-alliance/plugin-contract) | 0.4.3, tag `v0.4.3` (commit `a1c2ddc6f4337d061285081cb70a884ce8891f90`) in `package-lock.json` |
+| OpenCode's public plugin API | OpenCode | `@opencode/client`, `@opencode/plugin` and `@opencode/sdk` 2.4.5 in `devDependencies`; the host range is `>=2.4.1 <2.5.0` |
 | The boxd CLI | the signed-in laptop `boxd` on the host's `PATH` | the operator installs it; the port is written to 0.3.10, and this repository does not pin the binary |
 
 The plugin has no runtime dependency. `npm ci --ignore-scripts` installs development tooling only.

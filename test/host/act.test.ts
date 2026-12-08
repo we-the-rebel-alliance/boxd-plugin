@@ -1,4 +1,4 @@
-// The contract's own `act` against this plugin on a real 2.4.1 host: an app with no agent previews a write and commits
+// The contract's own `act` against this plugin on a real 2.4.5 host: an app with no agent previews a write and commits
 // it under a host-signed grant, which `register` verifies and spends once.
 //
 // This is the proof the review asked for and the fixture's shape cannot give: `act` runs the real preview method, mints

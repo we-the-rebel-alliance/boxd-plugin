@@ -88,7 +88,7 @@ export async function startWorld(
   } = {},
 ): Promise<World> {
   const root = tempRoot("boxd-fleet-")
-  const guest = startFakeGuest({ version: "2.4.1" })
+  const guest = startFakeGuest({ version: "2.4.5" })
   const counter = await startSpawnCounter({ guestPort: guest.port, ...(options.latencyMs ? { latencyMs: options.latencyMs } : {}) })
   const runtime = createProvider({ boxdBin: counter.boxdBin, opencodeBin: counter.opencodeBin })
   const sessions = new FakeSessions()
@@ -96,7 +96,7 @@ export async function startWorld(
   const reports: Array<{ area: string; problem: string }> = []
   const host = {
     options: parseOptions(options.options ?? {}),
-    hostVersion: "2.4.1",
+    hostVersion: "2.4.5",
     projectDirectory: root,
     ledgerRoot: root,
     clock: { now: () => clock.now },
@@ -140,7 +140,7 @@ export async function startWorld(
       machine: `oc-${workId}` as MachineName,
       machineId: machineId as MachineId,
       size: "2x8",
-      image: { name: "oc-golden-2.4.1-2x8", opencode: "2.4.1" },
+      image: { name: "oc-golden-2.4.5-2x8", opencode: "2.4.5" },
       laptopDirectory: root,
       guestDirectory: `/home/boxd/work/${workId}`,
       createdAt: at,
@@ -161,7 +161,7 @@ export async function startWorld(
           labels: { owner: "boxd", role: "session", work: item.workId },
           sharing: "private",
           isolated: false,
-          source: "oc-golden-2.4.1-2x8",
+          source: "oc-golden-2.4.5-2x8",
           autoSuspend: 0,
           autoHibernate: 7200,
           ignoreOutbound: "off",
@@ -189,7 +189,7 @@ export async function startWorld(
     const op = context(`seed-${workId}`, "boxd_ensure")
     const change = async <T>(fn: (target: ChangeTarget) => Promise<T>) =>
       runtime.runner.withMachineLock({ id: machine.id as MachineId }, op, async () => fn((await runtime.boxd.checkOwned("fra", name, machine.id as MachineId, op)).target))
-    await change((target) => runtime.guest.setup(target, { directory, opencode: "2.4.1" }, op))
+    await change((target) => runtime.guest.setup(target, { directory, opencode: "2.4.5" }, op))
     guest.next(session)
     await change((target) => runtime.guest.prompt(target, { directory, sessionId: null, title: workId, text: "start", delivery: "steer" }, op))
     if (!busy) guest.complete(session)

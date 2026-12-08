@@ -11,11 +11,11 @@ import { join, resolve } from "node:path"
 /** A folder whose node_modules holds another tested @opencode/sdk, such as 2.4.2, to host the suite instead. */
 export const HOST_SDK_DIR = process.env.HOST_SDK_DIR ? resolve(process.env.HOST_SDK_DIR) : undefined
 /**
- * The stock OpenCode 2.4.1 binary a host test may drive, captured before the environment is replaced below: the one
- * `OPENCODE_BIN_2_4_1` names, or the machine's own. A path is not a credential and OpenCode does not read it, so it is
+ * The stock OpenCode 2.4.5 binary a host test may drive, captured before the environment is replaced below: the one
+ * `OPENCODE_BIN_2_4_5` names, or the machine's own. A path is not a credential and OpenCode does not read it, so it is
  * the one value the suite keeps. A test gates on it with `stockGate`.
  */
-export const STOCK_BIN_2_4_1 = process.env.OPENCODE_BIN_2_4_1 ?? "/usr/local/bin/opencode"
+export const STOCK_BIN_2_4_5 = process.env.OPENCODE_BIN_2_4_5 ?? "/usr/local/bin/opencode"
 /** Whether this run is CI, captured before the environment is replaced below: a test reads it, not the whole environment. */
 export const ORIGINAL_CI = process.env.CI
 export const ROOT = realpathSync(mkdtempSync(join(realpathSync("/tmp"), "boxd-host-")))

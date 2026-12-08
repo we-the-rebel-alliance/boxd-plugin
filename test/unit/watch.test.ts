@@ -46,14 +46,14 @@ describe("the notice text", () => {
 async function slotPair(w: World): Promise<{ readonly machineId: MachineId; readonly other: FakeGuest }> {
   const made = w.counter.fake.machine({ name: "oc-shared-team", region: "fra", labels: { owner: "boxd", role: "session", shared: "team" } })
   const machineId = made.id as MachineId
-  const other = startFakeGuest({ version: "2.4.1" })
+  const other = startFakeGuest({ version: "2.4.5" })
   w.counter.fake.update((state) => { state.guestPorts = { a: w.guest.port, b: other.port } })
   const change = <T,>(fn: (target: ChangeTarget) => Promise<T>): Promise<T> => {
     const context = w.context("slot-setup", "boxd_ensure")
     return w.runtime.runner.withMachineLock({ id: machineId }, context, async () => fn((await w.runtime.boxd.checkOwned("fra", "oc-shared-team" as MachineName, machineId, context)).target))
   }
   for (const [workId, server] of [["a", w.guest], ["b", other]] as const) {
-    await change((target) => w.runtime.guest.setup(target, { directory: `/home/boxd/work/${workId}`, slot: workId, opencode: "2.4.1" }, w.context("slot-setup", "boxd_ensure")))
+    await change((target) => w.runtime.guest.setup(target, { directory: `/home/boxd/work/${workId}`, slot: workId, opencode: "2.4.5" }, w.context("slot-setup", "boxd_ensure")))
     server.next(`ses_${workId}`)
     await change((target) => w.runtime.guest.prompt(target, { directory: `/home/boxd/work/${workId}`, slot: workId, sessionId: null, title: workId, text: "start", delivery: "steer" }, w.context("slot-setup", "boxd_ensure")))
   }
@@ -72,7 +72,7 @@ async function slotRecord(w: World, machineId: MachineId, workId: string, phase:
     machineId,
     slot: true,
     size: "2x8",
-    image: { name: "oc-golden-2.4.1-2x8", opencode: "2.4.1" },
+    image: { name: "oc-golden-2.4.5-2x8", opencode: "2.4.5" },
     laptopDirectory: w.root,
     guestDirectory: `/home/boxd/work/${workId}`,
     createdAt: submitted,

@@ -1,5 +1,5 @@
 // The automation recipes on the docs site: every fenced JavaScript or TypeScript block parses, each scheduled recipe is
-// an OpenCode 2.4.1 CodeAction created with `tools.automation.create`, and its program behaves as its prose says when it
+// an OpenCode 2.4.5 CodeAction created with `tools.automation.create`, and its program behaves as its prose says when it
 // runs with `input` and a stub `tools`. The removed `Automation` type of `@opencode/plugin` never appears.
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"

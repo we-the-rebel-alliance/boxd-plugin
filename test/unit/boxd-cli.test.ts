@@ -167,8 +167,8 @@ describe("reads", () => {
   })
 
   test("snapshots in every region, cached; secrets by name, scope and hosts only", async () => {
-    fake.snapshot({ region: "nyc", name: "oc-golden-2.4.1-2x8" })
-    expect(await boxd.snapshots(context())).toEqual([{ region: "nyc", name: "oc-golden-2.4.1-2x8", storage: "local", status: "ready" }])
+    fake.snapshot({ region: "nyc", name: "oc-golden-2.4.5-2x8" })
+    expect(await boxd.snapshots(context())).toEqual([{ region: "nyc", name: "oc-golden-2.4.5-2x8", storage: "local", status: "ready" }])
     await boxd.snapshots(context())
     expect(fake.calls().filter((call) => call.startsWith("snapshots list"))).toHaveLength(1)
     fake.update((state) => { state.secrets = [{ name: "OPENCODE_API_KEY", scope: "private", domains: ["api.example.com"] }] })
@@ -178,10 +178,10 @@ describe("reads", () => {
 
 describe("changes", () => {
   test("a work's create carries the labels and the cost bounds, records the id, and never a size", async () => {
-    fake.snapshot({ region: "nyc", name: "oc-golden-2.4.1-4x16", vcpu: 4, labels: { role: "golden-builder", tier: "x" } })
+    fake.snapshot({ region: "nyc", name: "oc-golden-2.4.5-4x16", vcpu: 4, labels: { role: "golden-builder", tier: "x" } })
     const key = { create: { region: "nyc" as const, name: "oc-review-api" as const } }
     const info = await runner.withMachineLock(key, context(), () =>
-      boxd.create({ kind: "work", region: "nyc", name: "oc-review-api", workId: "review-api", image: "oc-golden-2.4.1-4x16", ledger: "0a1b2c3d4e", autoSuspendSeconds: 0, autoHibernateSeconds: 7200 }, context()),
+      boxd.create({ kind: "work", region: "nyc", name: "oc-review-api", workId: "review-api", image: "oc-golden-2.4.5-4x16", ledger: "0a1b2c3d4e", autoSuspendSeconds: 0, autoHibernateSeconds: 7200 }, context()),
     )
     const stored = fake.read().machines[0]!
     expect(info).toMatchObject({ id: stored.id, name: "oc-review-api", region: "nyc", sharing: "private", isolated: false })
@@ -233,7 +233,7 @@ describe("changes", () => {
       await boxd.setLabels(target, { work: "b", owner: "boxd" }, context())
       await boxd.renewLease(target, 1, context())
       await boxd.rename(target, "oc-b", context())
-      await boxd.saveSnapshot(target, "oc-golden-2.4.1-4x16", context())
+      await boxd.saveSnapshot(target, "oc-golden-2.4.5-4x16", context())
     })
     const id = machine.id
     expect(fake.calls().filter((call) => !call.startsWith("machine get"))).toEqual([
@@ -244,10 +244,10 @@ describe("changes", () => {
       `machine label set ${id} work b --region nyc`,
       `machine config set ${id} delete-after 1d --region nyc`,
       `machine rename ${id} oc-b -y --region nyc --json`,
-      `snapshots save ${id} oc-golden-2.4.1-4x16 --region nyc --json`,
+      `snapshots save ${id} oc-golden-2.4.5-4x16 --region nyc --json`,
     ])
     expect(fake.read().machines[0]).toMatchObject({ name: "oc-b", vcpu: 4, status: "running", deleteAfter: "1d", labels: { work: "b", owner: "boxd" } })
-    expect(fake.read().snapshots[0]).toMatchObject({ region: "nyc", name: "oc-golden-2.4.1-4x16", vcpu: 4 })
+    expect(fake.read().snapshots[0]).toMatchObject({ region: "nyc", name: "oc-golden-2.4.5-4x16", vcpu: 4 })
   })
 
   test("checkOwned yields the target and the status the same get showed", async () => {

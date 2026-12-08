@@ -35,7 +35,7 @@ const SELECTS: Readonly<Record<string, SelectionSpec>> = {
 export function previewHandler(spec: ActionSpec, services: FleetServices): MethodHandler {
   const changes = CHANGES[spec.commit]
   return {
-    description: `Preview boxd_${spec.commit}: show what it would change, and write nothing. It answers the plan the commit runs, so pass the planId it answers to boxd_${spec.commit}.`,
+    description: `Preview tools.boxd.${spec.commit}: show what it would change, and write nothing. It answers the plan the commit runs, so pass the planId it answers to tools.boxd.${spec.commit}.`,
     input: spec.input,
     output: PLAN_ANSWER,
     run: (input, _call: MethodCall) =>

@@ -3,8 +3,8 @@ import { stockGate } from "../support/stock-gate.js"
 
 describe("stockGate", () => {
   test("runs a release whose stock binary is present, in CI or not", () => {
-    expect(stockGate("2.4.1", "/opt/stock/opencode", true, { CI: "true" })).toBe("run")
-    expect(stockGate("2.4.1", "/opt/stock/opencode", true, {})).toBe("run")
+    expect(stockGate("2.4.5", "/opt/stock/opencode", true, { CI: "true" })).toBe("run")
+    expect(stockGate("2.4.5", "/opt/stock/opencode", true, {})).toBe("run")
   })
 
   test("skips a missing release on a laptop, and says which variable runs it", () => {

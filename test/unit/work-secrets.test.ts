@@ -148,7 +148,7 @@ describe("a new work's own secrets", () => {
       const at = new Date().toISOString()
       const opened = await k.record("secret-drop")
       if (!opened) throw new Error("the work has no record")
-      await k.write({ ...opened, lastSubmit: { at, delivery: "steer" }, saved: { at, complete: true, guestVersion: "2.4.1", sessions: [] } })
+      await k.write({ ...opened, lastSubmit: { at, delivery: "steer" }, saved: { at, complete: true, guestVersion: "2.4.5", sessions: [] } })
       const { runs } = sessionRuns(k.services)
       expect(await runs.boxd_drop({ workId: "secret-drop" }, k.call())).toMatchObject({ state: "dropped", workId: "secret-drop" })
       expect(lines(secret.log)).toEqual(["mint secret-drop", "revoke secret-drop"])

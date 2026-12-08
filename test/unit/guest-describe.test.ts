@@ -58,7 +58,7 @@ async function describeWith(base: string): Promise<Record<string, unknown>> {
 beforeAll(async () => {
   mkdirSync(bin, { recursive: true })
   mkdirSync(work, { recursive: true })
-  writeFileSync(join(bin, "opencode"), '#!/bin/sh\ncase "$1" in\n  --version) echo 2.4.1 ;;\nesac\n')
+  writeFileSync(join(bin, "opencode"), '#!/bin/sh\ncase "$1" in\n  --version) echo 2.4.5 ;;\nesac\n')
   chmodSync(join(bin, "opencode"), 0o755)
 
   const origin = join(root, "origin.git")
@@ -93,7 +93,7 @@ beforeAll(async () => {
   db.close()
 
   // The server already running knows the same root: it is active and waits on a permission.
-  server = startFakeGuest({ version: "2.4.1" })
+  server = startFakeGuest({ version: "2.4.5" })
   server.sessions.set("ses_busy_root", { id: "ses_busy_root", busy: true, directory: unpushedGuest, messages: [], inbox: [], updated: 2 })
   server.pending.set("ses_busy_root", "permission")
 
@@ -107,7 +107,7 @@ afterAll(async () => {
 
 describe("describe on a machine with no record", () => {
   test("the works, the root session and the installed OpenCode, every field read", () => {
-    expect(answer).toMatchObject({ protocol: 1, opencode: "2.4.1" })
+    expect(answer).toMatchObject({ protocol: 1, opencode: "2.4.5" })
     expect(answer.works).toEqual([
       {
         directory: pushedGuest,
@@ -132,7 +132,7 @@ describe("describe on a machine with no record", () => {
     ])
     expect(answer.sessions).toEqual([{ id: "ses_busy_root", directory: unpushedGuest, busy: true, needsInput: "permission" }])
     // The port reads the same answer: the parser keeps every field and no child session.
-    expect(readDescribe(answer) as unknown).toEqual({ opencode: "2.4.1", works: answer.works, sessions: answer.sessions })
+    expect(readDescribe(answer) as unknown).toEqual({ opencode: "2.4.5", works: answer.works, sessions: answer.sessions })
   })
 
   test("the port refuses an answer whose shape it does not know", () => {

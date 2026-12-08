@@ -19,13 +19,15 @@ required check is the top-level `ci`. A skipped job never passes it.
 
 The reusable `check` runs `npm ci --ignore-scripts`, the lint, the typecheck, a bundle that must leave `dist/`
 unchanged, `npm test`, `npx plugin-kit check` and `npx plugin-kit docs --check`. Its `install` job proves the pushed
-commit installs in OpenCode 2.4.1, and its `docs` job builds the site with `mkdocs build --strict` and the pinned
+commit installs in OpenCode 2.4.5, and its `docs` job builds the site with `mkdocs build --strict` and the pinned
 `docs/requirements.txt`. `npm test` leaves out `test/unit/prover.test.ts`, because that test starts the stock host it
 is given.
 
-The `contract` job installs Node 24, Bun 1.4.4 and the stock OpenCode 2.4.1 the pack test starts, then runs
+The `contract` job installs Node 24 and the stock OpenCode 2.4.5 the pack test starts, and takes the runner's own Bun
+when it is 1.4.5 or newer, or the pinned `bun-v1.4.5` from bun.sh when the runner has none or an older one. It then runs
 `node scripts/check.mjs conformance record prover host pack`. Each of those stages is in the local `npm run check` gate
-too.
+too. The workflow sets `NODE_EXTRA_CA_CERTS` to the system trust store, because the runner intercepts TLS with a
+certificate Node does not trust by itself.
 
 The workflow runs on `pull_request`, on a push to `master` and on `merge_group`, so a merge queue waits for the same
 gate. Its concurrency group cancels a superseded pull request run but never a push to `master`.

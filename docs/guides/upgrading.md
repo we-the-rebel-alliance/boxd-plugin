@@ -37,10 +37,10 @@ its error, and the next call tries again. To give a machine back to the old buil
 A work you would rather finish on the old build: `boxd_harvest` it there and `boxd_drop` it before step 3, or keep
 it out of the orphan list with `"keep": ["owner=opencode-boxd"]`.
 
-### 2. Move OpenCode to 2.4.1
+### 2. Move OpenCode to 2.4.5
 
-The old build runs on OpenCode `>=2.2.3 <2.4.0`; this release runs on `>=2.4.1 <2.5.0` and is tested on 2.4.1. Install
-OpenCode 2.4.1. Do not set `allowUntestedHost` to keep either build running outside its range.
+The old build runs on OpenCode `>=2.2.3 <2.4.0`; this release runs on `>=2.4.1 <2.5.0` and is tested on 2.4.5. Install
+OpenCode 2.4.5. Do not set `allowUntestedHost` to keep either build running outside its range.
 
 ### 3. Change the plugin entry
 
@@ -50,7 +50,7 @@ In `opencode.json`, replace the old entry's package:
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.1.3",
+      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.1.4",
       "options": {}
     }
   ]
@@ -58,7 +58,7 @@ In `opencode.json`, replace the old entry's package:
 ```
 
 That is, `"package": "github:joe-broadhead/opencode-boxd#v0.1.2"` becomes
-`"package": "github:we-the-rebel-alliance/boxd-plugin#v0.1.3"`. A Git install does not update by itself, so remove the
+`"package": "github:we-the-rebel-alliance/boxd-plugin#v0.1.4"`. A Git install does not update by itself, so remove the
 old entry rather than adding a second one beside it. Then run `opencode reload`, or restart OpenCode, and run `/boxd`.
 
 ### 4. Keep the options, with these notes
@@ -102,7 +102,7 @@ commit.
 
 ### 7. Expect a new golden image and a registry machine
 
-Golden images are named for the OpenCode version, so the first `plan_ensure` and its commit build `oc-golden-2.4.1-<size>` from
+Golden images are named for the OpenCode version, so the first `plan_ensure` and its commit build `oc-golden-2.4.5-<size>` from
 stock, running `goldenSetup`, which takes a few minutes; set `buildGolden` to `never` to be told instead. The old
 build's `oc-golden-2.3.*` images are not used; remove them with `boxd snapshots rm <name>` when you are sure.
 
@@ -111,7 +111,7 @@ with daily disk backups, and keeps a copy of the ledger there. Leave it in place
 
 ### 8. Check
 
-Run `/boxd`. It should show the plugin on OpenCode 2.4.1, no option problems, the old works as this ledger's works,
+Run `/boxd`. It should show the plugin on OpenCode 2.4.5, no option problems, the old works as this ledger's works,
 and the orphans you chose to keep or remove. Then start one work with `plan_ensure` and its commit, and confirm it reaches `ready`. A
 work whose machine holds a real GitHub, model or cloud credential, such as the github.com login boxd's git integration
 gives a private machine, is refused with `ACTS_AS_OPERATOR`; see [security.md](../security.md) for how to give it a
