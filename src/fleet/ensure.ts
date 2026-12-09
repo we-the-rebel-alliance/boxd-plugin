@@ -112,7 +112,10 @@ const REF = /^[A-Za-z0-9._/-]{1,120}$/
 const ENV_NAME = /^[A-Z_][A-Z0-9_]{0,63}$/
 const ENV_LIMIT = 64
 const EMAIL = /^[^\s@<>]+@[^\s@<>]+$/
-const ITEM_KEYS = new Set(["workId", "machine", "region", "size", "model", "git", "repo", "ref", "directory", "title", "env", "labels", "wait", "repair", "adopt"])
+const ITEM_KEYS = new Set(["workId", "machine", "region", "size", "model", "git", "repo", "ref", "base", "egress", "memory", "directory", "title", "env", "labels", "wait", "repair", "adopt"])
+const EGRESS_LIMIT = 32
+const EGRESS_ENTRY = /^[A-Za-z0-9*._:/-]{1,253}$/
+const MEMORY_ORIGIN = /^https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?$/
 
 /**
  * One create at a time: a create's reservation, budget check and record claim run before the next create checks. Without
@@ -168,6 +171,12 @@ export interface EnsureItem {
   readonly model?: string
   readonly git?: { readonly name: string; readonly email: string }
   readonly repo?: { readonly url: string; readonly ref?: string }
+  /** The branch the work starts from and its pull request targets. */
+  readonly base?: string
+  /** The hosts the work may reach: its complete egress allowlist. */
+  readonly egress?: readonly string[]
+  /** The work's own Memory deployment, when the product named one. */
+  readonly memory?: { readonly origin: string; readonly tokenVar: string; readonly space: string }
   /** The laptop folder, resolved inside the project or an allowed root; undefined keeps the recorded one. */
   readonly directory?: string
   readonly title?: string
@@ -231,6 +240,27 @@ export async function parseItem(raw: unknown, services: FleetServices, defaultWa
     if (raw.ref !== undefined && (typeof raw.ref !== "string" || !REF.test(raw.ref) || raw.ref.split("/").includes(".."))) throw invalid(field("ref"), `${field("ref")} must be a branch or tag name.`)
     repo = { url, ...(raw.ref !== undefined ? { ref: raw.ref as string } : {}) }
   }
+  let base: string | undefined
+  if (raw.base !== undefined) {
+    if (typeof raw.base !== "string" || !REF.test(raw.base) || raw.base.split("/").includes("..")) throw invalid(field("base"), `${field("base")} must be a branch name.`)
+    base = raw.base
+  }
+  let egress: readonly string[] | undefined
+  if (raw.egress !== undefined) {
+    if (!Array.isArray(raw.egress) || raw.egress.length > EGRESS_LIMIT || !raw.egress.every((host) => typeof host === "string" && EGRESS_ENTRY.test(host))) {
+      throw invalid(field("egress"), `${field("egress")} must be a list of at most ${EGRESS_LIMIT} hostnames, wildcards or addresses.`)
+    }
+    egress = [...new Set(raw.egress as string[])].sort()
+  }
+  let memory: EnsureItem["memory"]
+  if (raw.memory !== undefined) {
+    if (!isObject(raw.memory)) throw invalid(field("memory"), `${field("memory")} must be an object with origin, tokenVar and space.`)
+    const { origin, tokenVar, space } = raw.memory
+    if (typeof origin !== "string" || !MEMORY_ORIGIN.test(origin)) throw invalid(`${field("memory")}.origin`, `${field("memory")}.origin must be an https origin with no path.`)
+    if (typeof tokenVar !== "string" || !ENV_NAME.test(tokenVar)) throw invalid(`${field("memory")}.tokenVar`, `${field("memory")}.tokenVar must be a variable name.`)
+    if (typeof space !== "string" || space === "" || space.length > 200) throw invalid(`${field("memory")}.space`, `${field("memory")}.space must be 1 to 200 characters.`)
+    memory = { origin, tokenVar, space }
+  }
   let directory: string | undefined
   if (raw.directory !== undefined) {
     if (typeof raw.directory !== "string" || raw.directory === "") throw invalid(field("directory"), `${field("directory")} must be a laptop folder.`)
@@ -257,6 +287,9 @@ export async function parseItem(raw: unknown, services: FleetServices, defaultWa
     ...(model ? { model } : {}),
     ...(git ? { git } : {}),
     ...(repo ? { repo } : {}),
+    ...(base ? { base } : {}),
+    ...(egress ? { egress } : {}),
+    ...(memory ? { memory } : {}),
     ...(directory ? { directory } : {}),
     ...(raw.title !== undefined ? { title: raw.title as string } : {}),
     ...(env ? { env } : {}),
@@ -1179,12 +1212,27 @@ function withInput(machines: Machines, record: WorkRecord, item: EnsureItem, not
     ...(item.git ? { git: item.git } : record.git === undefined && machines.services.options.git ? { git: machines.services.options.git } : {}),
     ...(item.env ? { env: item.env } : {}),
     ...(item.labels !== undefined ? { labels: item.labels } : {}),
-    ...(item.repo ? { repo: item.repo } : {}),
+    ...(item.repo
+      ? { repo: { ...item.repo, ...(item.base ? { ref: item.base } : {}) } }
+      : item.base && record.repo
+        ? { repo: { ...record.repo, ref: item.base } }
+        : {}),
+    ...(item.base ? { base: item.base } : {}),
+    ...(item.egress ? { egress: item.egress } : {}),
+    ...(item.memory ? { memory: item.memory } : {}),
     ...(item.directory ? { laptopDirectory: item.directory } : {}),
     ...(item.title ? { title: item.title } : {}),
     ...(notify ? { session: { ...record.session, notify } } : {}),
     touchedAt: new Date(machines.now()).toISOString(),
   }
+}
+
+/** The allowlist a work's record asks for: its own hosts and its Memory origin's host; undefined when it asks for none. */
+function egressOf(record: WorkRecord): readonly string[] | undefined {
+  if (record.egress === undefined && record.memory === undefined) return undefined
+  const hosts = new Set(record.egress ?? [])
+  if (record.memory !== undefined) hosts.add(new URL(record.memory.origin).hostname)
+  return [...hosts].sort()
 }
 
 /** Renews the `leaseDays` timer when it is older than 6 hours (§C.2). */
@@ -1214,6 +1262,9 @@ export async function ensureOne(machines: Machines, item: EnsureItem, context: I
   const op = opOf(call, "boxd_ensure", context.signal)
   const { ledger, hostVersion, guest } = machines.services
   let record = await ledger.get(item.workId, op)
+  if (item.base !== undefined && item.repo === undefined && record?.repo === undefined) {
+    throw invalid("base", "base needs repo on a work the ledger does not hold: there is no repository to move to that branch.")
+  }
   // A reassign that stopped half-way (this id is its `to`, or its `from`) is finished first (§3.10).
   if (record?.state === "open" && finishRename) record = await finishRename(record, op)
   const open = record?.state === "open" ? record : undefined
@@ -1280,6 +1331,10 @@ export async function ensureOne(machines: Machines, item: EnsureItem, context: I
       if (Object.keys(changes).length > 0) {
         await machines.services.runner.withMachineLock({ id: landed.target.machineId }, op, () => machines.services.boxd.setLabels(landed.target, changes, op))
       }
+    }
+    const egress = egressOf(current)
+    if (egress !== undefined && (item.egress !== undefined || item.memory !== undefined)) {
+      await machines.services.runner.withMachineLock({ id: landed.target.machineId }, op, () => machines.services.boxd.setEgress(landed.target, egress, op))
     }
     current = await mintWorkSecrets(machines.services, landed.target, current, op)
     if (!landed.created) current = await renewLease(machines, current, landed.target, op)

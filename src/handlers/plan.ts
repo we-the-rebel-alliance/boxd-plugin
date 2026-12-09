@@ -14,7 +14,7 @@
  * effect. It never carries the guest's text, which is data.
  */
 import type { MethodCall, MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
-import type { FleetServices } from "../services.js"
+import type { FleetServices, Selectors, ToolRuns } from "../services.js"
 import { selectionOf, type SelectionSpec } from "../call.js"
 import { PLAN_ANSWER, type ActionSpec } from "./actions.js"
 import { CHECKS } from "./checks.js"
@@ -32,22 +32,38 @@ const SELECTS: Readonly<Record<string, SelectionSpec>> = {
 }
 
 /** The preview of one action: its description, its schema and the plan it answers. */
-export function previewHandler(spec: ActionSpec, services: FleetServices): MethodHandler {
+export function previewHandler(spec: ActionSpec, services: FleetServices, runs?: ToolRuns, selectors?: Selectors): MethodHandler {
   const changes = CHANGES[spec.commit]
   return {
     description: `Preview tools.boxd.${spec.commit}: show what it would change, and write nothing. It answers the plan the commit runs, so pass the planId it answers to tools.boxd.${spec.commit}.`,
     input: spec.input,
     output: PLAN_ANSWER,
-    run: (input, _call: MethodCall) =>
+    run: (input, call: MethodCall) =>
       guarded(async () => {
         const value = { ...input }
+        // A selector is resolved for the dry run alone: the plan's stored input keeps the select the person passed,
+        // so the commit re-resolves it through the register's own assertion and its answer names the selector.
+        const selector = selectors === undefined ? undefined : spec.commit === "harvest" ? selectors.boxd_harvest : spec.commit === "drop" ? selectors.boxd_drop : undefined
+        const resolved = selector !== undefined && typeof value.select === "string"
+          ? await selector(value.select as never, call as never)
+          : undefined
         // The commit's own `select` and list/single rules, so a plan the commit would refuse is refused here.
         const select = SELECTS[spec.commit]
         if (select !== undefined) selectionOf(select, value)
         await CHECKS[spec.commit]?.(value, { services })
+        const dryRun = value.dryRun !== true
+          ? undefined
+          : resolved !== undefined && resolved.length === 0
+            ? { state: "done", counts: {}, results: [], ...(typeof value.select === "string" ? { select: value.select } : {}), dryRun: true }
+            : runs === undefined
+              ? undefined
+              : await runs[`boxd_${spec.commit}` as keyof ToolRuns](
+                  (resolved === undefined || resolved.length === 0 ? value : { ...value, select: undefined, works: [...resolved] }) as never,
+                  call as never,
+                )
         return {
           method: spec.commit,
-          output: { input: value },
+          output: { input: value, ...(dryRun === undefined ? {} : { dryRun }) },
           changes: changes === undefined ? [] : changes(value),
           ...(spec.effect === "spend" ? { cost: "A machine bills by the hour until it is dropped or hibernated." } : {}),
           trust: "untrusted" as const,

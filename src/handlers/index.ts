@@ -43,6 +43,6 @@ export function createHandlers(deps: HandlerDeps): HandlerTable {
     golden: goldenHandler(deps.runs),
     exec: execHandler(deps.runs),
     drop: dropHandler(deps.runs, deps.selectors),
-    ...Object.fromEntries(ACTIONS.map((action) => [action.preview, previewHandler(action, deps.services)])),
+    ...Object.fromEntries(ACTIONS.map((action) => [action.preview, previewHandler(action, deps.services, deps.runs, deps.selectors)])),
   }
 }

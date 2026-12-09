@@ -23,6 +23,8 @@ export interface FakeMachine {
   autoHibernate: number
   ignoreOutbound: string
   deleteAfter?: string
+  /** The machine's complete egress allowlist, when a call set one. */
+  egress?: string[]
   backupsPeriod?: string
   backupsRetention?: string
   /** boxd's VM agent does not answer: every exec fails with "cannot connect to VM agent" until a reboot. */

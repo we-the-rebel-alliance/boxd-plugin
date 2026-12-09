@@ -87,6 +87,7 @@ export function sessionRuns(services: FleetServices): { readonly runs: SessionRu
       }
       if (input.works !== undefined) {
         const items = listItems(input.works, shorthand, check)
+        if (input.dryRun === true) return matches(items.map((item) => item.workId), undefined, seen.take(call.id) ?? (await factsOf(services, context.op)))
         return listOf(tool, items, call.signal, (item) => act(item, context))
       }
       const item = check(input)

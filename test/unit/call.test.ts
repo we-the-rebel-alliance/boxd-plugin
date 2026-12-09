@@ -15,10 +15,12 @@ describe("selectionOf", () => {
     }
   })
 
-  test("refuses a select on a method without selectors, and dryRun without select", () => {
+  test("refuses a select on a method without selectors, and dryRun without select or works", () => {
     expect(() => selectionOf({ id: "boxd_ensure", list: true }, { select: "idle" })).toThrow(/takes no select/)
-    expect(() => selectionOf(spec, { workId: "a", dryRun: true })).toThrow(/taken only with select/)
+    expect(() => selectionOf(spec, { workId: "a", dryRun: true })).toThrow(/taken only with select or works/)
     expect(selectionOf(spec, { select: "finished", dryRun: true })).toBe("finished")
+    // A plan resolves its selector into the works the person saw; the dry run is taken on those ids.
+    expect(selectionOf(spec, { works: ["a"], dryRun: true })).toBeUndefined()
   })
 })
 

@@ -169,6 +169,7 @@ export function createGuestPort(options: GuestPortOptions): GuestPort {
           ...slot(input.slot),
           ...(input.repo ? { repo: input.repo } : {}),
           ...(input.git ? { git: input.git } : {}),
+          ...(input.memory ? { memory: input.memory } : {}),
           env: input.env ?? [],
           secrets: input.secrets ?? [],
           opencode: input.opencode,

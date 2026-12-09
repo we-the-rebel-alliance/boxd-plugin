@@ -449,6 +449,7 @@
           "boxd.machine.get",
           "boxd.machine.list",
           "boxd.machine.label.set",
+          "boxd.machine.egress",
           "boxd.machine.resize",
           "boxd.machine.reboot",
           "boxd.machine.wake",
@@ -770,6 +771,12 @@
               "description": "A branch or tag for the clone.",
               "title": "A branch or tag for the clone"
             },
+            "base": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._/-]{1,200}$",
+              "description": "The branch the work starts from and its pull request targets. On a new work it is the checkout's branch (the same as ref for a clone); on an existing work it moves the recorded checkout to that branch. The repository row's base in the factory's settings.",
+              "title": "The branch the work starts from and its pull request targets"
+            },
             "directory": {
               "type": "string",
               "description": "The folder here for the work, inside the project or an allowed root; the project by default. The guest always works in /home/boxd/work/<work id>.",
@@ -802,6 +809,48 @@
               "type": "boolean",
               "description": "Adopt an existing oc-<id> that lacks the plugin's labels.",
               "title": "Adopt an existing oc-<id> that lacks the plugin's labels"
+            },
+            "egress": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9*._:/-]{1,253}$"
+              },
+              "maxItems": 32,
+              "description": "The hosts the work may reach, as a complete allowlist: hostnames, wildcards such as *.example.com, or public IPv4 addresses and CIDRs. The work's Memory origin is always admitted beside these. Omit to leave the machine's allowlist as boxd has it; an empty list sets `none`.",
+              "title": "The hosts the work may reach, as a complete allowlist: ho..."
+            },
+            "memory": {
+              "type": "object",
+              "description": "The work's own Memory deployment: the gateway it reaches, the variable that carries its token, and the session space. The origin's host joins the work's egress, and the guest's OpenCode receives MEMORY_CONTROL_URL and MEMORY_SESSION_SPACE; the token variable is declared in env and its value reaches the work as a secret. Omit for the factory's own Memory.",
+              "properties": {
+                "origin": {
+                  "type": "string",
+                  "pattern": "^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$",
+                  "description": "The Memory gateway's https origin, with no path.",
+                  "title": "The Memory gateway's https origin, with no path"
+                },
+                "tokenVar": {
+                  "type": "string",
+                  "pattern": "^[A-Z_][A-Z0-9_]{0,63}$",
+                  "description": "The variable that carries the token, such as \"MEMORY2_TOKEN\".",
+                  "title": "The variable that carries the token, such as \"MEMORY2_TOKEN\""
+                },
+                "space": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "description": "The session space, such as \"Memory 2\".",
+                  "title": "The session space, such as \"Memory 2\""
+                }
+              },
+              "required": [
+                "origin",
+                "tokenVar",
+                "space"
+              ],
+              "additionalProperties": false,
+              "title": "The work's own Memory deployment: the gateway it reaches,..."
             },
             "select": {
               "type": "string",
@@ -955,6 +1004,12 @@
                     "description": "A branch or tag for the clone.",
                     "title": "A branch or tag for the clone"
                   },
+                  "base": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._/-]{1,200}$",
+                    "description": "The branch the work starts from and its pull request targets. On a new work it is the checkout's branch (the same as ref for a clone); on an existing work it moves the recorded checkout to that branch. The repository row's base in the factory's settings.",
+                    "title": "The branch the work starts from and its pull request targets"
+                  },
                   "directory": {
                     "type": "string",
                     "description": "The folder here for the work, inside the project or an allowed root; the project by default. The guest always works in /home/boxd/work/<work id>.",
@@ -987,6 +1042,48 @@
                     "type": "boolean",
                     "description": "Adopt an existing oc-<id> that lacks the plugin's labels.",
                     "title": "Adopt an existing oc-<id> that lacks the plugin's labels"
+                  },
+                  "egress": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9*._:/-]{1,253}$"
+                    },
+                    "maxItems": 32,
+                    "description": "The hosts the work may reach, as a complete allowlist: hostnames, wildcards such as *.example.com, or public IPv4 addresses and CIDRs. The work's Memory origin is always admitted beside these. Omit to leave the machine's allowlist as boxd has it; an empty list sets `none`.",
+                    "title": "The hosts the work may reach, as a complete allowlist: ho..."
+                  },
+                  "memory": {
+                    "type": "object",
+                    "description": "The work's own Memory deployment: the gateway it reaches, the variable that carries its token, and the session space. The origin's host joins the work's egress, and the guest's OpenCode receives MEMORY_CONTROL_URL and MEMORY_SESSION_SPACE; the token variable is declared in env and its value reaches the work as a secret. Omit for the factory's own Memory.",
+                    "properties": {
+                      "origin": {
+                        "type": "string",
+                        "pattern": "^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$",
+                        "description": "The Memory gateway's https origin, with no path.",
+                        "title": "The Memory gateway's https origin, with no path"
+                      },
+                      "tokenVar": {
+                        "type": "string",
+                        "pattern": "^[A-Z_][A-Z0-9_]{0,63}$",
+                        "description": "The variable that carries the token, such as \"MEMORY2_TOKEN\".",
+                        "title": "The variable that carries the token, such as \"MEMORY2_TOKEN\""
+                      },
+                      "space": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "description": "The session space, such as \"Memory 2\".",
+                        "title": "The session space, such as \"Memory 2\""
+                      }
+                    },
+                    "required": [
+                      "origin",
+                      "tokenVar",
+                      "space"
+                    ],
+                    "additionalProperties": false,
+                    "title": "The work's own Memory deployment: the gateway it reaches,..."
                   }
                 },
                 "required": [
@@ -1861,5 +1958,152 @@
   },
   "engines": {
     "node": ">=24"
+  },
+  "metal": {
+    "title": "boxd",
+    "summary": "Parallel OpenCode sessions on private boxd machines, one work per machine.",
+    "tools": [
+      {
+        "name": "boxd.status",
+        "permission": "boxd_status",
+        "effect": "allow",
+        "readOnly": true
+      },
+      {
+        "name": "boxd.events_list",
+        "permission": "boxd_events_list",
+        "effect": "allow",
+        "readOnly": true
+      },
+      {
+        "name": "boxd.job",
+        "permission": "boxd_job",
+        "effect": "allow",
+        "readOnly": true
+      },
+      {
+        "name": "boxd.read",
+        "permission": "boxd_read",
+        "effect": "allow",
+        "readOnly": true
+      },
+      {
+        "name": "boxd.probe",
+        "permission": "boxd_probe",
+        "effect": "allow",
+        "readOnly": true
+      },
+      {
+        "name": "boxd.ensure",
+        "permission": "boxd_ensure",
+        "effect": "allow",
+        "readOnly": false
+      },
+      {
+        "name": "boxd.submit",
+        "permission": "boxd_submit",
+        "effect": "allow",
+        "readOnly": false
+      },
+      {
+        "name": "boxd.harvest",
+        "permission": "boxd_harvest",
+        "effect": "allow",
+        "readOnly": false
+      },
+      {
+        "name": "boxd.sleep",
+        "permission": "boxd_sleep",
+        "effect": "allow",
+        "readOnly": false
+      },
+      {
+        "name": "boxd.resume",
+        "permission": "boxd_resume",
+        "effect": "allow",
+        "readOnly": false
+      },
+      {
+        "name": "boxd.reassign",
+        "permission": "boxd_reassign",
+        "effect": "allow",
+        "readOnly": false
+      },
+      {
+        "name": "boxd.golden",
+        "permission": "boxd_golden",
+        "effect": "allow",
+        "readOnly": false
+      },
+      {
+        "name": "boxd.exec",
+        "permission": "boxd_exec",
+        "effect": "ask",
+        "readOnly": false
+      },
+      {
+        "name": "boxd.drop",
+        "permission": "boxd_drop",
+        "effect": "allow",
+        "readOnly": false
+      },
+      {
+        "name": "boxd.plan_ensure",
+        "permission": "boxd_plan_ensure",
+        "effect": "allow",
+        "readOnly": true
+      },
+      {
+        "name": "boxd.plan_submit",
+        "permission": "boxd_plan_submit",
+        "effect": "allow",
+        "readOnly": true
+      },
+      {
+        "name": "boxd.plan_harvest",
+        "permission": "boxd_plan_harvest",
+        "effect": "allow",
+        "readOnly": true
+      },
+      {
+        "name": "boxd.plan_sleep",
+        "permission": "boxd_plan_sleep",
+        "effect": "allow",
+        "readOnly": true
+      },
+      {
+        "name": "boxd.plan_resume",
+        "permission": "boxd_plan_resume",
+        "effect": "allow",
+        "readOnly": true
+      },
+      {
+        "name": "boxd.plan_reassign",
+        "permission": "boxd_plan_reassign",
+        "effect": "allow",
+        "readOnly": true
+      },
+      {
+        "name": "boxd.plan_golden",
+        "permission": "boxd_plan_golden",
+        "effect": "allow",
+        "readOnly": true
+      },
+      {
+        "name": "boxd.plan_exec",
+        "permission": "boxd_plan_exec",
+        "effect": "allow",
+        "readOnly": true
+      },
+      {
+        "name": "boxd.plan_drop",
+        "permission": "boxd_plan_drop",
+        "effect": "allow",
+        "readOnly": true
+      }
+    ],
+    "skills": [
+      "boxd-sessions"
+    ]
   }
 }

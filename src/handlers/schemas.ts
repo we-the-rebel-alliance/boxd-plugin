@@ -210,11 +210,36 @@ const ENSURE_ITEM = {
   env: ENV,
   repo: REPO,
   ref: REF,
+  base: {
+    type: "string",
+    pattern: "^[A-Za-z0-9._/-]{1,200}$",
+    description:
+      "The branch the work starts from and its pull request targets. On a new work it is the checkout's branch (the same as ref for a clone); on an existing work it moves the recorded checkout to that branch. The repository row's base in the factory's settings.",
+  },
   directory: DIRECTORY,
   title: TITLE,
   wait: choice(["ready", "created", "none"], 'How long to wait: "ready" (default) waits up to 90 s for the guest\'s OpenCode; a list of more than 50 defaults to "created".'),
   repair: choice(["reboot"], "Reboot a machine whose boxd VM agent does not answer; a reboot ends a running run."),
   adopt: boolean("Adopt an existing oc-<id> that lacks the plugin's labels."),
+  egress: {
+    type: "array",
+    items: { type: "string", pattern: "^[A-Za-z0-9*._:/-]{1,253}$" },
+    maxItems: 32,
+    description:
+      "The hosts the work may reach, as a complete allowlist: hostnames, wildcards such as *.example.com, or public IPv4 addresses and CIDRs. The work's Memory origin is always admitted beside these. Omit to leave the machine's allowlist as boxd has it; an empty list sets `none`.",
+  },
+  memory: {
+    type: "object",
+    description:
+      "The work's own Memory deployment: the gateway it reaches, the variable that carries its token, and the session space. The origin's host joins the work's egress, and the guest's OpenCode receives MEMORY_CONTROL_URL and MEMORY_SESSION_SPACE; the token variable is declared in env and its value reaches the work as a secret. Omit for the factory's own Memory.",
+    properties: {
+      origin: { type: "string", pattern: "^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$", description: "The Memory gateway's https origin, with no path." },
+      tokenVar: { type: "string", pattern: "^[A-Z_][A-Z0-9_]{0,63}$", description: 'The variable that carries the token, such as "MEMORY2_TOKEN".' },
+      space: { type: "string", minLength: 1, maxLength: 200, description: 'The session space, such as "Memory 2".' },
+    },
+    required: ["origin", "tokenVar", "space"],
+    additionalProperties: false,
+  },
 }
 
 export const ENSURE_INPUT = listable(ENSURE_ITEM, ["workId"], "an object like the single form", {

@@ -50,7 +50,8 @@ const SELECTS: Readonly<Record<string, readonly string[]>> = {
 }
 
 /**
- * Exactly one of `workId`, `works` and (where the method has selectors) `select`, with `dryRun` only with `select`, as
+ * Exactly one of `workId`, `works` and (where the method has selectors) `select`, with `dryRun` with `select` or the
+ * `works` a plan resolved, as
  * `selectionOf` reads it. `exec` is a single form: it names one work and takes neither `works` nor `select`.
  */
 function selection(commit: string, input: Readonly<Record<string, unknown>>, list: boolean): void {
@@ -61,7 +62,7 @@ function selection(commit: string, input: Readonly<Record<string, unknown>>, lis
     oneOf(select, selects, "select")
   }
   if (input.dryRun !== undefined) {
-    if (select === undefined) throw boxdError("NAME_INVALID", "dryRun is taken only with select.", { field: "dryRun" })
+    if (select === undefined && input.works === undefined) throw boxdError("NAME_INVALID", "dryRun is taken only with select or works.", { field: "dryRun" })
     optionalBoolean(input.dryRun, "dryRun")
   }
   if (!list) return

@@ -48,14 +48,21 @@ Commands:
   machine    Create, inspect, and control machines
   local      Interact with your local machine (laptop) from inside the VM
 `
-const LAPTOP_HELP = `boxd CLI
+// The real laptop CLI's help, which carries both in-VM phrases in its own wording: the `local` line and the region
+// note. Neither may refuse it (boxd-plugin#: the golden build failed on the full 0.3.12 CLI for this reason).
+const LAPTOP_HELP = `boxd — create and control your machines from the terminal
 
 Usage: boxd [OPTIONS] [COMMAND]
 
 Commands:
   auth       Sign in to boxd
   machine    Create, inspect, and control machines [aliases: m]
+  local      Interact with your local machine (laptop) from inside the VM
   snapshots  Save machine state and spin up fast copies from it
+
+Options:
+      --region <REGION>
+          Default: BOXD_REGION. boxd inside a machine acts in its machine's region only: another region is refused.
 `
 
 /** A fake CLI that logs its arguments to `<name>.log` and answers `--help` as `help` says. */
