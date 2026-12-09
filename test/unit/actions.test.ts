@@ -47,6 +47,31 @@ describe("the declared actions", () => {
     expect(answer).not.toHaveProperty("planId")
   })
 
+  test("a plan resolves its selector into the works a dry run lists, and keeps the select for the commit", async () => {
+    const harvest = ACTIONS.find((entry) => entry.commit === "harvest")!
+    const seen: Record<string, unknown>[] = []
+    const runs = {
+      boxd_harvest: async (input: Record<string, unknown>) => {
+        seen.push(input)
+        const works = input.works as readonly string[]
+        return { state: "done", counts: {}, results: works.map((workId) => ({ state: "saved", workId })), select: input.select, dryRun: true }
+      },
+    }
+    const selectors = { boxd_harvest: async () => ["ln-a", "ln-b"] }
+    const answer = (await previewHandler(harvest, checkServices() as never, runs as never, selectors as never).run(
+      { select: "adopted-idle", dryRun: true },
+      {} as never,
+    )) as Record<string, unknown>
+    // The stored plan names the selector the person chose, so the commit re-resolves it and its answer still says select.
+    expect(answer.output).toMatchObject({ input: { select: "adopted-idle", dryRun: true } })
+    // The dry run runs on the exact works the selector matched, never on the selector again.
+    expect(seen).toEqual([{ select: undefined, works: ["ln-a", "ln-b"], dryRun: true }])
+    expect((answer.output as { dryRun: { results: unknown[] } }).dryRun.results).toEqual([
+      { state: "saved", workId: "ln-a" },
+      { state: "saved", workId: "ln-b" },
+    ])
+  })
+
   test("a preview refuses the input its commit would refuse, before anyone is asked to confirm it", async () => {
     const exec = ACTIONS.find((entry) => entry.commit === "exec")!
     // `exec` takes a workId and a command; a command that is not an argv is refused by the commit's own check.

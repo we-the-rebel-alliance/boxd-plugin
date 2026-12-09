@@ -123,6 +123,7 @@ const SPEC = {
   "machine rename": { flags: { "-y": 0, "--confirm": 0 }, positionals: 2 },
   "machine label": { flags: {}, positionals: 4 },
   "machine config": { flags: {}, positionals: 4 },
+  "machine egress": { flags: { "--region": 1, "--json": 0, "--clear": 0 }, positionals: "rest" },
   "machine exec": { flags: { "--timeout": 1, "--tty": 0, "-e": "many" }, positionals: "rest" },
   "machine cp": { flags: { "-r": 0, "--mode": 1 }, positionals: 2 },
   "manage machine-limit": { flags: {}, positionals: 1 },
@@ -345,6 +346,20 @@ switch (verb) {
       must(state, region, nameOrId).labels[key] = value ?? ""
     })
     process.stdout.write(`label ${key}=${value ?? ""} set\n`)
+    break
+  }
+  case "machine egress": {
+    const [nameOrId, ...entries] = positionals
+    const machine = must(read(), region, nameOrId)
+    if (entries.length === 0 && !flags["--clear"]) {
+      process.stdout.write(`${JSON.stringify({ egress: machine.egress ?? [] })}\n`)
+      break
+    }
+    const list = flags["--clear"] ? [] : entries.join(",").split(",").filter((entry) => entry !== "" && entry !== "none")
+    update((state) => {
+      must(state, region, nameOrId).egress = list
+    })
+    process.stdout.write(`egress ${list.join(",") || "none"} set\n`)
     break
   }
   case "machine config": {

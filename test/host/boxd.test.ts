@@ -529,6 +529,36 @@ describe("the plugin on OpenCode 2.4.5", () => {
     }
   })
 
+  test("ensure takes the base branch, the work's egress and its own Memory, and sets the machine's allowlist", async () => {
+    const host = await startHost()
+    try {
+      const sessionID = await session(host, "build")
+      const ready = await change(host, sessionID, "build", "boxd_ensure", "reject", {
+        workId: "memory-two",
+        repo: "https://github.com/we-the-rebel-alliance/memory",
+        base: "memory2",
+        env: ["MEMORY2_TOKEN"],
+        egress: ["github.com", "models.example.com"],
+        memory: { origin: "https://memory.example.com", tokenVar: "MEMORY2_TOKEN", space: "Memory 2" },
+        wait: "none",
+      })
+      expect(ready.ok, String(ready.error)).toBe(true)
+      const machine = host.boxd.machines().find((entry) => entry.name === "oc-memory-two")!
+      // The work's own hosts and its Memory origin's host, sorted; the allowlist is complete, not merged with boxd's.
+      expect(machine.egress).toEqual(["github.com", "memory.example.com", "models.example.com"])
+      // The input is checked: a branch name that leaves the repository, and a Memory origin that is not https, are refused.
+      for (const bad of [
+        { workId: "bad-base", repo: "https://github.com/we-the-rebel-alliance/memory", base: "../main" },
+        { workId: "bad-memory", memory: { origin: "http://memory.example.com", tokenVar: "MEMORY2_TOKEN", space: "Memory 2" } },
+      ]) {
+        const refused = await change(host, sessionID, "build", "boxd_ensure", "reject", bad)
+        expect(refused.ok).toBe(false)
+      }
+    } finally {
+      await host.close()
+    }
+  })
+
   test("boxd_status answers the machine classes and the orphans when include names machines", async () => {
     const host = await startHost({ options: { keep: ["team=lead"] } })
     try {

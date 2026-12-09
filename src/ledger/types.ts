@@ -195,6 +195,12 @@ export interface WorkRecord {
   readonly laptopDirectory: string
   readonly guestDirectory: string
   readonly repo?: { readonly url: string; readonly ref?: string }
+  /** The branch the work starts from and its pull request targets, when ensure named one. */
+  readonly base?: string
+  /** The hosts the work may reach: its complete egress allowlist. */
+  readonly egress?: readonly string[]
+  /** The work's own Memory deployment, when the product named one. */
+  readonly memory?: { readonly origin: string; readonly tokenVar: string; readonly space: string }
   /** The guest's git identity, never a token. */
   readonly git?: { readonly name: string; readonly email: string }
   /** The variable names the work declares, never their values: the guest's OpenCode gets these and nothing else. */

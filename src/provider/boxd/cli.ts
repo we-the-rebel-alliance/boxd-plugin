@@ -51,6 +51,7 @@ import {
   execArgs,
   getArgs,
   hibernateArgs,
+  egressArgs,
   labelSetArgs,
   leaseArgs,
   listArgs,
@@ -363,6 +364,11 @@ export function createBoxdCli(options: BoxdCliOptions): BoxdPort {
         await cli(labelSetArgs(target, key, value), context, CHANGE_MS, { machine: target.machineId, region: target.region })
       }
       listing = undefined
+    },
+
+    async setEgress(target, hosts, context) {
+      change(target)
+      await cli(egressArgs(target, hosts), context, CHANGE_MS, { machine: target.machineId, region: target.region })
     },
 
     async renewLease(target, days, context) {

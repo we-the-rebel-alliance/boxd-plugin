@@ -11,11 +11,11 @@ import type { OpContext } from "../../ports.js"
 const HELP_MS = 10_000
 
 /**
- * How the in-VM boxd CLI describes itself: its help says both that "boxd inside a machine" acts in its own machine's
- * region only and that `local` works "from inside the VM". Both phrases are required, so one phrase in the laptop
- * CLI's own wording never blocks every tool. A CLI that does not say both is taken to be the laptop's.
+ * How the in-VM boxd CLI describes itself: its help opens with `boxd VM management CLI`. Its region note and `local`
+ * line also appear in the laptop CLI's help, so those phrases cannot be the test: the full 0.3.12 CLI says both and
+ * was refused as the in-VM one (the golden build could not run). The opening line is the VM build's alone.
  */
-const IN_VM = (text: string) => /boxd inside a machine/i.test(text) && /from inside the VM/i.test(text)
+const IN_VM = (text: string) => /^boxd VM management CLI\b/m.test(text)
 
 /** The binaries whose help has been read and found to be the laptop's, per runner. */
 const checked = new WeakMap<PluginRunner, Set<string>>()

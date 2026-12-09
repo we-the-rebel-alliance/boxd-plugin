@@ -130,6 +130,12 @@ export function labelSetArgs(target: ChangeTarget, key: string, value: string): 
   return ["machine", "label", "set", idArg(target.machineId), key, value, "--region", target.region]
 }
 
+/** The complete allowlist: `none` alone is an empty one. */
+export function egressArgs(target: ChangeTarget, hosts: readonly string[]): string[] {
+  const list = hosts.length === 0 ? "none" : hosts.join(",")
+  return ["machine", "egress", idArg(target.machineId), list, "--region", target.region]
+}
+
 export function leaseArgs(target: ChangeTarget, days: number): string[] {
   if (!Number.isInteger(days) || days < 1) throw invalid("A lease is a whole number of days, at least 1.")
   return ["machine", "config", "set", idArg(target.machineId), "delete-after", `${days}d`, "--region", target.region]

@@ -62,8 +62,8 @@ export function selectionOf(spec: SelectionSpec, input: Record<string, unknown>)
     }
   }
   if (dryRun !== undefined) {
-    if (select === undefined) throw invalid("dryRun", "dryRun is taken only with select.")
     if (typeof dryRun !== "boolean") throw invalid("dryRun", "dryRun must be true or false.")
+    if (select === undefined && input.works === undefined) throw invalid("dryRun", "dryRun is taken only with select or works.")
   }
   if (spec.list) {
     const named = (["workId", "works", "select"] as const).filter((key) => input[key] !== undefined)

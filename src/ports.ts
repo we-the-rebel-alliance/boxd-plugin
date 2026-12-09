@@ -465,6 +465,8 @@ export interface BoxdPort {
   reboot(target: ChangeTarget, context: OpContext): Promise<void>
   rename(target: ChangeTarget, to: MachineName, context: OpContext): Promise<void>
   setLabels(target: ChangeTarget, labels: Readonly<Record<string, string>>, context: OpContext): Promise<void>
+  /** `machine egress <id> <hosts>`: the machine's complete allowlist, replacing what it had. */
+  setEgress(target: ChangeTarget, hosts: readonly string[], context: OpContext): Promise<void>
   /** `machine config set <id> delete-after <N>d`: a `leaseDays` renewal, at most once per 6 hours per work (§C.2). */
   renewLease(target: ChangeTarget, days: number, context: OpContext): Promise<void>
   /** `machine config set <id> backups.period <period>`: the registry's scheduled disk backups. */
@@ -598,6 +600,8 @@ export interface SetupInput {
   readonly secrets?: readonly string[]
   /** The laptop's OpenCode: the helper reports the guest's, and `upgrade` is a separate action. */
   readonly opencode: string
+  /** The work's own Memory deployment, when the product named one. */
+  readonly memory?: { readonly origin: string; readonly tokenVar: string; readonly space: string }
 }
 
 export interface SetupAnswer {

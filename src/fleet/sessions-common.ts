@@ -68,6 +68,7 @@ export function setupInputOf(record: WorkRecord, hostVersion: string | null): Se
     ...slotOf(record),
     ...(record.repo ? { repo: record.repo } : {}),
     ...(record.git ? { git: record.git } : {}),
+    ...(record.memory ? { memory: record.memory } : {}),
     env: record.env ?? [],
     secrets: record.secrets ?? [],
     opencode: hostVersion ?? "",

@@ -1365,7 +1365,17 @@ def action_setup(request):
     names = env_names(request.get("env"))
     secret_list = secret_names(request.get("secrets"))
     values = {name: read_secret(place, name) for name in secret_list}
-    applied = sorted(set(names + secret_list))
+    # A work's own Memory deployment: the gateway and session space are fixed by the factory, so the guest
+    # sets them from the request; the token's variable is one of the declared names, and its value is a secret.
+    memory = request.get("memory")
+    if isinstance(memory, dict):
+        origin = memory.get("origin")
+        space = memory.get("space")
+        if isinstance(origin, str) and origin:
+            values["MEMORY_CONTROL_URL"] = origin
+        if isinstance(space, str) and space:
+            values["MEMORY_SESSION_SPACE"] = space
+    applied = sorted(set(names + secret_list + list(values)))
     version = opencode_version()
     state = place.server_state(request)
     if state == "down":
