@@ -33,27 +33,19 @@ Every option is optional. Set them under the plugin entry in `opencode.json`.
 
 ## Telemetry
 
-The ledger writes each work's daily cost to `events.jsonl`. With an OTLP/HTTP collector set in the environment, each
-daily cost event is also sent as one `cost.line` log record, so the factory's machine cost sits beside its model spend.
-With no endpoint, nothing is sent. The whole-life event a work gets at close stays in the ledger: its days are already
-in the daily lines.
+The ledger writes each work's daily cost to `events.jsonl`. Each daily cost event is also spooled locally as one
+18-field `cost.line@2` CloudEvent in the plugin's own telemetry spool (`$XDG_DATA_HOME/opencode/plugin-data/boxd/events.jsonl`),
+so the host can ship machine cost beside model spend. The plugin never opens OTLP itself. The whole-life event a work
+gets at close stays in the ledger: its days are already in the daily lines.
 
-| Variable | Does |
-|---|---|
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | The collector's base URL; `/v1/logs` is added. |
-| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | The collector's logs URL, used as given. It takes precedence. |
-| `OTEL_EXPORTER_OTLP_HEADERS` | Headers every request carries, as comma-separated `key=value` pairs with percent-encoded values. |
+Each `cost.line@2` record carries the work's `product` label as `app` and its `role` label as `service` (defaulting to
+`boxd` and `works`), `meter` as `machine.hours`, `quantity` as the hours the machine existed in that local day, `cost`
+as the ledger's estimate in lowercase ISO currency (`eur` or `usd`), `price_version` as `ratesSource` (`usage` or
+`public`), and `request_id` as a 12-hex digest of the work and day. It carries no payer, machine name or session id:
+the host's shipper stamps the payer from its own credential.
 
-Each line carries the work's `product` label as its app and its `role` label as its service, or `boxd` and `works`
-when a work carries neither. The meter is `machine.hours`, the quantity is the hours the machine existed in that local
-day, and the amount is the ledger's estimate in its currency. boxd's rates travel beside the line, and `ratesSource`
-(`usage` or `public`) is the price version. The line also names the day and the work's `feature` and `task` labels, and
-its request id is a 12-hex digest of the work and day. It carries no payer, machine name or session id: the collector
-stamps the payer from its own token.
-
-A collector that refuses or cannot be reached leaves the cost event in the ledger and shows the failure in status under
-`telemetry`; the watcher sends the same line again on its next tick until the collector accepts it. Set the variables
-in the environment that starts OpenCode, such as `boxd env set`, not in `opencode.json`.
+If writing to the telemetry spool fails, the cost event stays in the ledger and the failure is shown in status under
+`telemetry`; the watcher retries the same line on its next tick until the spool accepts it.
 
 ## Work secrets
 
