@@ -36,7 +36,7 @@ import { TIMEOUTS } from "./ports.js"
 import { reasonOf } from "./redact.js"
 import { createRegistry, type Registry } from "./registry/index.js"
 import type { CoreServices, Dispose } from "./services.js"
-import type { CostTelemetry } from "./telemetry/otlp.js"
+import type { CostTelemetry } from "./telemetry/cost.js"
 
 /** The sweep's interval, and the local tick's. */
 export const WATCH_INTERVAL_MS = 60_000
@@ -75,7 +75,7 @@ export interface WatchOptions {
   readonly intervalMs?: number
   /** The rates a cost event prices its figures at; boxd's public EUR rates when absent. */
   readonly rates?: () => Rates
-  /** The collector each cost event's `cost.line` goes to; absent, cost events stay only in the ledger. */
+  /** The sink each cost event's `cost.line@2` goes to; absent, cost events stay only in the ledger. */
   readonly telemetry?: CostTelemetry
   /** Called once after a tick that appended or tailed at least one event: the plugin nudges the works source with the contract's `changed`. */
   readonly changed?: () => void | Promise<void>

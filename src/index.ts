@@ -27,17 +27,17 @@ import { createGrantStore, grantWiring, readActionKeys } from "./grant.js"
 import { manifest, PACKAGE, VERSION } from "./manifest.js"
 import { parseOptions } from "./options.js"
 import { createProvider, type ProviderOptions } from "./provider/index.js"
-import { reasonOf } from "./redact.js"
 import { stopAll, type CoreServices, type CostServices, type Dispose, type FleetServices, type HostServices } from "./services.js"
 import { readSkills, registerSkills } from "./skills.js"
 import { readReport, registerStatusCommand } from "./status.js"
-import { telemetryFromEnv } from "./telemetry/otlp.js"
+import { SpoolCostTelemetry } from "./telemetry/cost.js"
 import { createWatch } from "./watch.js"
 
 /** Internal seam: the host tests point the plugin at a fake boxd CLI, their own ledger root and their own skills. */
 export interface BoxdSeam extends ProviderOptions {
   readonly ledger?: string
   readonly skillsDir?: string
+  readonly telemetryPath?: string
 }
 
 /** Where the ledger lives, unless the seam says otherwise. */
@@ -78,17 +78,11 @@ export function createBoxdPlugin(seam: BoxdSeam = {}) {
       // Every phase change prices its interval at the rates current then: the cost service answers once it is built.
       let currentRates = () => PUBLIC_RATES.EUR
       const core: CoreServices = { ...hostServices, ...provider, ledger: createLedger({ ...hostServices, ...provider, rates: () => currentRates() }) }
-      // The collector is the environment's, in OpenTelemetry's own names; no endpoint means cost events stay local.
-      let telemetry: ReturnType<typeof telemetryFromEnv>
-      try {
-        telemetry = telemetryFromEnv(process.env)
-      } catch (error) {
-        telemetry = undefined
-        report("telemetry", `The OTLP cost line is off: ${reasonOf(error)}`)
-      }
+      // Each daily cost event is spooled locally as `cost.line@2` into the plugin's event log; the host ships it.
+      const telemetry = new SpoolCostTelemetry({ ...(seam.telemetryPath === undefined ? {} : { path: seam.telemetryPath }) })
       // The watcher starts before the one registration exists, so its nudge is wired to the bus just after it.
       let nudge: (() => Promise<void>) | undefined
-      const watcher = createWatch(core, { changed: () => nudge?.(), rates: () => currentRates(), ...(telemetry === undefined ? {} : { telemetry }) })
+      const watcher = createWatch(core, { changed: () => nudge?.(), rates: () => currentRates(), telemetry })
       const costService = createCost({ ...core, watch: watcher.watch })
       currentRates = internalsOf(costService).rates
       const fleet: FleetServices = { ...core, watch: watcher.watch, cost: costService }
@@ -135,7 +129,12 @@ export function createBoxdPlugin(seam: BoxdSeam = {}) {
         if (read.ok) grant = grantWiring(read.keys, grantStore, PACKAGE, () => Math.floor(Date.now() / 1000))
         else report("grant", `The action grant verifier is off: ${read.problem}. Next step: write the host's public keys to the actionKeys file.`)
       }
-      const registration = await register(ctx, manifest, createHandlers({ runs, selectors, source, status, services: fleet }), grant === undefined ? {} : { grant })
+      const registration = await register(
+        ctx,
+        manifest,
+        createHandlers({ runs, selectors, source, status, services: fleet }),
+        { ...(grant === undefined ? {} : { grant }), telemetry: { version: VERSION } },
+      )
       // A tick or sweep that appends or tails a work event tells every subscriber that the works source changed.
       nudge = async () => {
         await registration.bus.emit("changed", { capability: CHANGED_CAPABILITY, account: "default", reason: "phase" })

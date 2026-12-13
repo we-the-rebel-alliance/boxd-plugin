@@ -8,10 +8,11 @@
   ledger and this machine's OpenCode.
 - The automation copies the ledger's records, exports, patches, untracked files and `ledger-id` to its registry
   machine in the organisation, by digest.
-- With an OTLP collector set in `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`, each daily cost
-  event goes to it as one `cost.line` log record: the work's labels, priced machine time, currency and boxd's rates.
-  It carries no payer, machine name or session id: the request id is a 12-hex digest of the work and day, and the
-  collector stamps the payer. No prompt, reply, file, address or secret is in it. With no endpoint, nothing is sent.
+- Each daily cost event is spooled locally as a `cost.line@2` CloudEvent in the plugin's telemetry spool
+  (`$XDG_DATA_HOME/opencode/plugin-data/boxd/events.jsonl`) for the host to ship; the plugin never opens OTLP itself.
+  Each line carries the work's `product` and `role` labels, priced machine time, lowercase currency and `ratesSource`,
+  with a 12-hex digest of the work and day as `request_id` and no payer, machine name, session id, prompt, reply, file,
+  address or secret.
 - `exec` runs exactly the argv you pass on the guest and returns the last 32 KiB of stdout and 8 KiB of stderr.
 
 Nothing else is sent: no transcript is uploaded on a read, no file is copied in unless you name it, and status never

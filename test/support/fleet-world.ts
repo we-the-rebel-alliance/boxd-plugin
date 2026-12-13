@@ -12,7 +12,7 @@ import type { ChangeTarget, CallTag, LedgerPort, MachineId, MachineName, OpConte
 import { notBuilt } from "./not-built.js"
 import type { CoreServices, CostPort, FleetServices, SessionAccess } from "../../src/services.js"
 import { createWatch, type Watcher } from "../../src/watch.js"
-import type { CostTelemetry } from "../../src/telemetry/otlp.js"
+import type { CostTelemetry } from "../../src/telemetry/cost.js"
 import { startFakeGuest, type FakeGuest } from "../host/fake-guest.js"
 import { startSpawnCounter, type CountingFake } from "../host/spawn-counter.js"
 import { removeRoot, tempRoot } from "./temp.js"
