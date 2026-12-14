@@ -196,36 +196,36 @@ describe("plugin options", () => {
 })
 
 describe("the host", () => {
-  test("supports 2.4.1 up to, not including, 2.5.0", () => {
-    expect(SUPPORTED_HOST).toBe(">=2.4.1 <2.5.0")
-    expect(isSupportedHost("2.4.1")).toBe(true)
+  test("supports 2.4.5 up to, not including, 2.6.0", () => {
+    expect(SUPPORTED_HOST).toBe(">=2.4.5 <2.6.0")
     expect(isSupportedHost("2.4.5")).toBe(true)
-    expect(isSupportedHost("2.4.9")).toBe(true)
-    expect(isSupportedHost("2.5.0")).toBe(false)
-    expect(isSupportedHost("2.4.0")).toBe(false)
-    expect(isSupportedHost("2.4.5-dev.1")).toBe(false)
+    expect(isSupportedHost("2.5.1")).toBe(true)
+    expect(isSupportedHost("2.5.9")).toBe(true)
+    expect(isSupportedHost("2.6.0")).toBe(false)
+    expect(isSupportedHost("2.4.4")).toBe(false)
+    expect(isSupportedHost("2.5.1-dev.1")).toBe(false)
   })
 
-  test("the tested list is 2.4.5 only: the release the checks run on", () => {
-    expect(TESTED_HOSTS).toEqual(["2.4.5"])
-    expect(isTestedHost("2.4.5")).toBe(true)
-    expect(isTestedHost("2.4.1")).toBe(false)
-    expect(isTestedHost("2.4.2")).toBe(false)
+  test("the tested list is 2.5.1 only: the release the checks run on", () => {
+    expect(TESTED_HOSTS).toEqual(["2.5.1"])
+    expect(isTestedHost("2.5.1")).toBe(true)
+    expect(isTestedHost("2.4.5")).toBe(false)
+    expect(isTestedHost("2.5.0")).toBe(false)
   })
 
   test("starts inside the range, and outside it only with the opt-in", () => {
-    expect(checkHost("2.4.5", false)).toEqual({ version: "2.4.5", range: SUPPORTED_HOST, tested: true })
-    expect(checkHost("2.4.1", false)).toEqual({ version: "2.4.1", range: SUPPORTED_HOST, tested: false })
-    expect(checkHost("2.4.2", false)).toEqual({ version: "2.4.2", range: SUPPORTED_HOST, tested: false })
-    expect(() => checkHost("2.5.0", false)).toThrow(/^HOST_UNTESTED: .*Next step: /)
-    expect(checkHost("2.5.0", true)).toMatchObject({ version: "2.5.0", tested: false })
+    expect(checkHost("2.5.1", false)).toEqual({ version: "2.5.1", range: SUPPORTED_HOST, tested: true })
+    expect(checkHost("2.4.5", false)).toEqual({ version: "2.4.5", range: SUPPORTED_HOST, tested: false })
+    expect(checkHost("2.5.0", false)).toEqual({ version: "2.5.0", range: SUPPORTED_HOST, tested: false })
+    expect(() => checkHost("2.6.0", false)).toThrow(/^HOST_UNTESTED: .*Next step: /)
+    expect(checkHost("2.6.0", true)).toMatchObject({ version: "2.6.0", tested: false })
     expect(checkHost("", true)).toMatchObject({ version: null, tested: false })
   })
 })
 
 describe("versions", () => {
   test("parses the CLI's own version line", () => {
-    expect(parseVersion("opencode v2.4.5")).toEqual([2, 4, 5])
-    expect(parseVersion("2.4.5-dev.1")).toBeUndefined()
+    expect(parseVersion("opencode v2.5.1")).toEqual([2, 5, 1])
+    expect(parseVersion("2.5.1-dev.1")).toBeUndefined()
   })
 })

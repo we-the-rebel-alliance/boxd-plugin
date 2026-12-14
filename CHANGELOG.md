@@ -1,8 +1,28 @@
 # Changelog
 
-## Unreleased
+## 0.1.5 (2026-12-14)
 
-Polish and dead-code sweep on OpenCode 2.4.5 and plugin-contract v0.4.3. No rule and no manifest method changes.
+Moves the plugin to OpenCode 2.5.1 and plugin-contract v0.6.0, adopts the organisation's repository standards check, and
+sweeps polish and dead code. No rule is loosened and no manifest method changes.
+
+- **OpenCode 2.5.1.** `@opencode/client`, `@opencode/plugin` and `@opencode/sdk` move from `2.4.5` to `2.5.1`, the stock
+  host every check runs on is 2.5.1, the golden images it builds are `oc-golden-2.5.1-<size>`, and `TESTED_HOSTS` is
+  `["2.5.1"]`. The host range becomes `>=2.4.5 <2.6.0`, so the previous release still starts and status calls it
+  untested. The `contract` job installs `@opencode/cli@2.5.1` and publishes its binary to `OPENCODE_BIN_2_5_1`, which
+  is the variable the two stock host tests read.
+- **`plugin-contract` 0.6.0.** The pin moves from the tag `v0.5.0` to the tag `v0.6.0`, which names the commit
+  `b3af392c48abf670a85706b13230af0db119d63e`. Its runtime the bundle carries is unchanged in shape, and `NOTICE` names
+  the new version.
+- **The organisation's reusable workflows are called at `master`.** `ci.yml` calls `reusable-plugin-ci.yml` at `master`
+  with `opencode-version: "2.5.1"`, so the install smoke test proves the release this plugin targets. It also adds the
+  `repo-check` job, which calls `reusable-repository-check.yml` at `master` with `kind: plugin`, and the required `ci`
+  check now needs it too. `release.yml` keeps a pinned commit, now
+  `df619fa03ec7fcd69cf0c415170edc204c6418b9`.
+- **Decision 0058's house style.** `LICENSE` names `we-the-rebel-alliance` as the copyright holder, and `AGENTS.md`
+  stays inside its line budget with no stale release literal. The docs name the new release everywhere a consumer reads
+  it: the install pins are `#v0.1.5`, and the recorded status answer is `0.1.5` on host 2.5.1.
+
+Polish and dead-code sweep, carried with this release:
 
 - **The next step names the command the plugin registers.** Three error table entries sent a person to `/boxd-status`, a
   command this plugin does not register: `STATUS_UNAVAILABLE`, `REGION_NOT_ALLOWED` and `RULES_NOT_ADDED` now say

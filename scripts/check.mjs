@@ -20,7 +20,7 @@ const stages = {
   unit: () => run("bun", ["test", "./test/unit", "--path-ignore-patterns=**/prover.test.ts", "--path-ignore-patterns=**/guest-tree.test.ts"]),
   // The two unit tests that start the stock host, and fail when the host they were given is missing or is another release.
   prover: () => run("bun", ["test", "./test/unit/prover.test.ts", "./test/unit/guest-tree.test.ts"]),
-  // The contract's whole gate: T0, the declaration, the recordings, T1 on the real 2.4.5 host, docs drift, forbidden
+  // The contract's whole gate: T0, the declaration, the recordings, T1 on the real 2.5.1 host, docs drift, forbidden
   // patterns and the bundled-kit check.
   conformance: () => run("bun", ["test", "./test/conformance"]),
   // The committed conformance fixture must be redacted: the release tag is permanent.

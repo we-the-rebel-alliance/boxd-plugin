@@ -41,7 +41,8 @@ const LEGACY: [RegExp, string][] = [
   [/\bParley\b/, "Parley"],
   [/\bMneme\b/, "Mneme"],
   [/\b(?:split from|formerly|moved from|renamed from)\b/i, "history"],
-  [/#\d+\b/, "an issue or pull-request number"],
+  // A page's own anchor, such as `](#30-second-start)`, is a link target and not an issue or pull-request number.
+  [/(?<!\()#\d+\b/, "an issue or pull-request number"],
   [/\bD\d{3,4}\b/, "a decision number"],
   [/\bADR\b/, "an architecture decision record"],
 ]
@@ -114,21 +115,27 @@ describe("repository style", () => {
     for (const target of targets) expect({ target, exists: exists(join("docs", target)) }).toEqual({ target, exists: true })
   })
 
-  test("CI calls the org's reusable plugin check, keeps the extra gate and ci fails closed", () => {
+  test("CI calls the org's reusable plugin check and standards check, keeps the extra gate and ci fails closed", () => {
     const workflow = parse(read(".github/workflows/ci.yml"))
     const plugin = workflow.jobs.plugin
-    expect(plugin.uses).toBe(
-      "we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@9845d9676dc7424f09171cec82ebefa97e77b88a",
+    expect(plugin.uses).toBe("we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@master")
+    expect(plugin.with).toEqual({ runner: "boxd-public", install: true, "opencode-version": "2.5.1" })
+
+    const standards = workflow.jobs["repo-check"]
+    expect(standards.uses).toBe(
+      "we-the-rebel-alliance/.github/.github/workflows/reusable-repository-check.yml@master",
     )
-    expect(plugin.with).toEqual({ runner: "boxd-public", install: true })
+    expect(standards.with).toEqual({ runner: "boxd-public", kind: "plugin" })
 
     const contract = workflow.jobs.contract
     expect(contract["runs-on"]).toBe("boxd-public")
     expect(JSON.stringify(contract.steps)).toContain("node scripts/check.mjs conformance record prover host pack")
+    expect(JSON.stringify(contract.steps)).toContain("stock-2.5.1")
+    expect(JSON.stringify(contract.steps)).toContain("OPENCODE_BIN_2_5_1")
 
     const aggregate = workflow.jobs.ci
     const needs = Array.isArray(aggregate.needs) ? aggregate.needs : [aggregate.needs]
-    expect([...needs].sort()).toEqual(["brand", "contract", "docs", "plugin"])
+    expect([...needs].sort()).toEqual(["brand", "contract", "docs", "plugin", "repo-check"])
     // Without this condition a failed needed job skips ci, and a skipped required check passes.
     expect(aggregate.if).toBe("always()")
     const steps = JSON.stringify(aggregate.steps)
@@ -136,6 +143,7 @@ describe("repository style", () => {
     expect(steps).toContain("needs.contract.result")
     expect(steps).toContain("needs.docs.result")
     expect(steps).toContain("needs.brand.result")
+    expect(steps).toContain("needs.repo-check.result")
     expect(steps).toContain("exit 1")
 
     const triggers = workflow.on as
@@ -178,7 +186,7 @@ describe("repository style", () => {
     const workflow = parse(read(".github/workflows/release.yml"))
     const release = workflow.jobs.release
     expect(release.uses).toBe(
-      "we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-release.yml@9845d9676dc7424f09171cec82ebefa97e77b88a",
+      "we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-release.yml@df619fa03ec7fcd69cf0c415170edc204c6418b9",
     )
     expect(release.with).toEqual({ runner: "boxd-public" })
     expect(release.permissions).toEqual({ contents: "write" })

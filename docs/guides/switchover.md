@@ -18,7 +18,7 @@ The rule throughout: no running work loses its session, and the host never stops
 - **Two OpenCode services run side by side during the move.** Service A is the one you run today, with the earlier
   plugin. Service B runs this plugin, with its own XDG folders and its own port. Each service loads only its own plugin
   entry and runs only its own automations, so an automation reaches the plugin of the service that holds it. Both are
-  the same OpenCode 2.4.5 binary.
+  the same OpenCode 2.5.1 binary.
 - **Both services share this plugin's ledger at the end.** This plugin keeps its ledger at
   `~/.local/share/boxd-plugin/v1` under the user's home, whatever the XDG folders say. Its cross-process locks and its
   automation owner lock let two services on one host share it. So once A's plugin entry is switched to this plugin in
@@ -31,11 +31,11 @@ The rule throughout: no running work loses its session, and the host never stops
 
 | Check | Command | Expect |
 |---|---|---|
-| OpenCode on the host | `opencode --version` | `2.4.5` |
+| OpenCode on the host | `opencode --version` | `2.5.1` |
 | The external boxd CLI | `boxd --help` | the laptop CLI, signed in (`boxd auth` shows the org) |
 | No git integration | `boxd manage integrations` | Git is listed under "Available to connect" |
 | Placeholders only | `boxd env list` | `GH_TOKEN` and each model key are secrets bound to their hosts |
-| The release | `git ls-remote https://github.com/we-the-rebel-alliance/boxd-plugin refs/tags/v0.1.4` | one line |
+| The release | `git ls-remote https://github.com/we-the-rebel-alliance/boxd-plugin refs/tags/v0.1.5` | one line |
 
 The release named in the check above carries the in-place takeover. If it is not cut yet, stop here and use it when it
 is.
@@ -71,7 +71,7 @@ skills, MCP servers), and this plugin entry:
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.1.4",
+      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.1.5",
       "options": {
         "keep": ["owner=opencode-boxd"],
         "automation": "off"
@@ -89,7 +89,7 @@ folder starts empty.
 
 Start B from a folder outside A's project tree, so that no project `opencode.json` of A's is merged into B's.
 
-- **Check:** in a session on B, `/boxd` shows the plugin on OpenCode 2.4.5, no option problems, zero works, and the
+- **Check:** in a session on B, `/boxd` shows the plugin on OpenCode 2.5.1, no option problems, zero works, and the
   old machines counted as kept.
 - **Rollback:** stop B. Nothing outside `~/.oc-b` and `~/.local/share/boxd-plugin` changed.
 
@@ -190,7 +190,7 @@ Then set B's `automation` back to A's value (or remove it for the default).
 ### 7. Switch A's plugin entry
 
 Do this when A's `/boxd` lists no work it can still drive: every work is adopted, finished or dropped. In A's
-`opencode.json`, replace the old entry's `package` with `github:we-the-rebel-alliance/boxd-plugin#v0.1.4`, with the
+`opencode.json`, replace the old entry's `package` with `github:we-the-rebel-alliance/boxd-plugin#v0.1.5`, with the
 same options as B's entry. OpenCode reloads plugins when the file is saved.
 
 - **Check:** in the session that runs the host, `/boxd` shows the same works as B's, because both read
@@ -232,7 +232,7 @@ any lane today. A work makes signed commits through GitHub's API instead (for ex
 
 ## What was proved
 
-On throwaway machines, with the OpenCode release this build replaced (`2.4.1`) and the current guest helper:
+On throwaway machines, with the OpenCode release this build replaced (`2.4.5`) and the current guest helper:
 
 - A machine set up and prompted by the old build's own helper (`d7e0a96`) was taken over with `legacy` `adopt`,
   `describe` and `legacy` `fence`. The old helper's next call answered `WORK_MOVED`, and a prompt through the new helper
