@@ -1,9 +1,39 @@
 # boxd for OpenCode
 
-[![CI](https://github.com/we-the-rebel-alliance/boxd-plugin/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/we-the-rebel-alliance/boxd-plugin/actions/workflows/ci.yml)
-[![Docs](https://img.shields.io/badge/docs-mkdocs%20material-blue.svg?logo=materialformkdocs&logoColor=white)](https://we-the-rebel-alliance.github.io/boxd-plugin/)
-[![Release](https://img.shields.io/github/v/release/we-the-rebel-alliance/boxd-plugin?include_prereleases&logo=github)](https://github.com/we-the-rebel-alliance/boxd-plugin/releases)
-[![Licence: MIT](https://img.shields.io/badge/Licence-MIT-yellow.svg)](LICENSE)
+<!-- header:start -->
+<!-- header:meta {"title":"boxd","tagline_1":"Private boxd machines for OpenCode.","tagline_2":"One work per machine, harvested back.","strip":"plugin-contract \u00b7 Bun/Node \u00b7 OpenMono docs","licence":"MIT","lang":"TypeScript","has_release":true} -->
+
+<div align="center">
+
+[![ci](https://github.com/we-the-rebel-alliance/boxd-plugin/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/we-the-rebel-alliance/boxd-plugin/actions/workflows/ci.yml)
+[![docs](https://img.shields.io/badge/docs-mkdocs%20material-blue.svg)](https://we-the-rebel-alliance.github.io/boxd-plugin/)
+[![release](https://img.shields.io/github/v/release/we-the-rebel-alliance/boxd-plugin?include_prereleases&label=release&logo=github)](https://github.com/we-the-rebel-alliance/boxd-plugin/releases)
+[![licence](https://img.shields.io/badge/licence-MIT-yellow.svg)](LICENSE)
+[![runtime](https://img.shields.io/badge/runtime-TypeScript-orange.svg)](#development)
+
+</div>
+
+```text
+ _                  _
+| |__   _____  ____| |
+| '_ \ / _ \ \/ / _` |
+| |_) | (_) >  < (_| |
+|_.__/ \___/_/\_\__,_|
+
+   Private boxd machines for OpenCode.
+   One work per machine, harvested back.
+```
+
+<div align="center">
+
+**Private boxd machines for OpenCode. One work per machine, harvested back.**
+plugin-contract · Bun/Node · OpenMono docs
+
+[Docs](https://we-the-rebel-alliance.github.io/boxd-plugin/) · [Quickstart](#30-second-start) · [Contract](docs/reference/contract.md) · [Development](#development) · [Security](https://github.com/we-the-rebel-alliance/boxd-plugin/security/policy)
+
+</div>
+
+<!-- header:end -->
 
 Runs OpenCode sessions on private [boxd](https://boxd.sh) machines, one work per machine, and brings each transcript, its
 files and its git back here. A work is one task with one id, one machine (`oc-<workId>`) and one root session plus the
@@ -28,10 +58,10 @@ child sessions its subagents start. This machine is the source of truth; the wor
 - **Publishes:** the GitHub release `vX.Y.Z`, installed from the tag as
   `github:we-the-rebel-alliance/boxd-plugin#vX.Y.Z`, with the packed tarball
   `we-the-rebel-alliance-boxd-plugin-X.Y.Z.tgz` (the package `@we-the-rebel-alliance/boxd-plugin`, capability
-  manifest version 1, host range OpenCode `>=2.4.1 <2.5.0`), `conformance.json` (the plugin-contract conformance
+  manifest version 1, host range OpenCode `>=2.4.5 <2.6.0`), `conformance.json` (the plugin-contract conformance
   report) and `SHA256SUMS`; and the docs site. It is not published to npm.
-- **Consumes:** `plugin-contract` 0.5.0, pinned in `package-lock.json` at tag `v0.5.0` (commit
-  `998140ecede77730e394dbde4dbdbc5fdb253557`); OpenCode's public plugin API 2.4.5 (`>=2.4.1 <2.5.0`); and the signed-in
+- **Consumes:** `plugin-contract` 0.6.0, pinned in `package-lock.json` at tag `v0.6.0` (commit
+  `b3af392c48abf670a85706b13230af0db119d63e`); OpenCode's public plugin API 2.5.1 (`>=2.4.5 <2.6.0`); and the signed-in
   `boxd` CLI (0.3.10) on the host's `PATH`, which the operator installs. The plugin has no runtime dependency.
 - **Run by:** the OpenCode hosts that install it: the managed host built from `app` and a person's own OpenCode.
   `deploy` does not run it.
@@ -51,11 +81,11 @@ child sessions its subagents start. This machine is the source of truth; the wor
 
 ## 30-second start
 
-OpenCode `>=2.4.1 <2.5.0`, the boxd CLI signed in on the `PATH`, and a model key the works can reach.
+OpenCode `>=2.4.5 <2.6.0`, the boxd CLI signed in on the `PATH`, and a model key the works can reach.
 
 ```sh
 boxd auth login
-opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.1.4
+opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.1.5
 opencode reload
 ```
 
@@ -181,7 +211,7 @@ The contract's codes, generated from the contract.
 | `SCHEMA_VIOLATION` | an answer does not keep the contract's shape |
 | `PERMISSION_DENIED` | the person's grant does not cover the call, or the person declined the change |
 | `PLAN_INVALID` | the plan is missing, or belongs to another method |
-| `PLAN_USED` | the plan was already used by an earlier commit |
+| `PLAN_USED` | the plan is already in flight or failed after starting |
 | `GRANT_INVALID` | the action grant did not verify, or was already spent |
 | `HOST_UNTESTED` | OpenCode is outside the plugin's tested range |
 | `OPTIONS_INVALID` | the plugin's options do not match their schema |

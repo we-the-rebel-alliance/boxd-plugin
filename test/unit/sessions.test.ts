@@ -32,7 +32,7 @@ import { removeRoot, tempRoot } from "../support/ledger-fakes.js"
 // calls running into the next test's fakes.
 setDefaultTimeout(60_000)
 
-const VERSION = "2.4.5"
+const VERSION = "2.5.1"
 let guest: FakeGuest
 let counter: CountingFake
 let runtime: PluginProvider

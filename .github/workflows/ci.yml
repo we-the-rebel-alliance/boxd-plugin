@@ -1,16 +1,16 @@
 name: CI
 
-# The organisation's reusable plugin CI runs the code gate, the docs build and actionlint, pinned to the commit this
-# repository reviewed. It reports its checks as `plugin / check`, `plugin / docs`, `plugin / actionlint` and
-# `plugin / ci`, so the calling job is named `plugin`; the required check is the top-level `ci`, which needs every job
-# and fails closed.
+# The organisation's reusable plugin CI runs the code gate, the docs build, actionlint and the OpenCode 2.5.1 install
+# smoke test. It reports its checks as `plugin / check`, `plugin / docs`, `plugin / actionlint` and `plugin / ci`, so
+# the calling job is named `plugin`; the required check is the top-level `ci`, which needs every job and fails closed.
 #
 # The reusable `check` runs lint, typecheck, the committed bundle, `npm test`, `plugin-kit check` and the generated docs
 # check. Four local stages are not in it: the bun conformance test, the recorded-fixture check, the host suite and the
 # pack test. They run in `contract`, which `ci` needs as well.
 #
 # `docs` builds the site here, with the pinned tools, so a page the nav does not name or a link that resolves nowhere
-# fails the required check; `brand` runs the guard that keeps the plugin host-neutral. `ci` needs both.
+# fails the required check; `brand` runs the guard that keeps the plugin host-neutral; `repo-check` runs the
+# organisation's repository standards check. `ci` needs all three.
 #
 # It runs locally too: npm ci --ignore-scripts && npm run check
 #
@@ -39,10 +39,11 @@ concurrency:
 jobs:
   plugin:
     name: plugin
-    uses: we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@9845d9676dc7424f09171cec82ebefa97e77b88a
+    uses: we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@master
     with:
       runner: boxd-public
       install: true
+      opencode-version: "2.5.1"
 
   contract:
     name: contract
@@ -89,10 +90,10 @@ jobs:
       - name: The stock OpenCode the pack test installs from
         run: |
           platform="$(node -p 'process.platform')-$(node -p 'process.arch')"
-          dir="$RUNNER_TEMP/stock-2.4.5"
+          dir="$RUNNER_TEMP/stock-2.5.1"
           mkdir -p "$dir"
-          (cd "$dir" && npm init -y >/dev/null && npm install "@opencode/cli@2.4.5" "@opencode/cli-$platform@2.4.5" --omit=optional --ignore-scripts --no-audit --no-fund)
-          echo "OPENCODE_BIN_2_4_5=$dir/node_modules/@opencode/cli-$platform/bin/opencode" >> "$GITHUB_ENV"
+          (cd "$dir" && npm init -y >/dev/null && npm install "@opencode/cli@2.5.1" "@opencode/cli-$platform@2.5.1" --omit=optional --ignore-scripts --no-audit --no-fund)
+          echo "OPENCODE_BIN_2_5_1=$dir/node_modules/@opencode/cli-$platform/bin/opencode" >> "$GITHUB_ENV"
       - name: The stages the reusable check does not run
         run: node scripts/check.mjs conformance record prover host pack
 
@@ -139,11 +140,21 @@ jobs:
       - name: No product of ours is named
         run: node scripts/check-brand.mjs
 
+  # The organisation's repository standards check (decision 0058): the README's sections and managed header, the
+  # AGENTS.md baseline and its budget, CODEOWNERS, the docs' OpenMono pins, the workflows' pins and runner labels, and
+  # the house style. It runs the same check the owner runs locally with `repo-check --local`.
+  repo-check:
+    name: repo-check
+    uses: we-the-rebel-alliance/.github/.github/workflows/reusable-repository-check.yml@master
+    with:
+      runner: boxd-public
+      kind: plugin
+
   # The one check the branch rule requires (`ci`): it passes only when every job above passed.
   ci:
     name: ci
     if: always()
-    needs: [plugin, contract, docs, brand]
+    needs: [plugin, contract, docs, brand, repo-check]
     runs-on: boxd-public
     timeout-minutes: 5
     steps:
@@ -153,9 +164,10 @@ jobs:
           CONTRACT: ${{ needs.contract.result }}
           DOCS: ${{ needs.docs.result }}
           BRAND: ${{ needs.brand.result }}
+          REPO_CHECK: ${{ needs.repo-check.result }}
         run: |
           set -euo pipefail
-          echo "plugin=$PLUGIN contract=$CONTRACT docs=$DOCS brand=$BRAND"
+          echo "plugin=$PLUGIN contract=$CONTRACT docs=$DOCS brand=$BRAND repo-check=$REPO_CHECK"
           if [ "$PLUGIN" != "success" ]; then
             echo "plugin did not pass: $PLUGIN"
             exit 1
@@ -170,5 +182,9 @@ jobs:
           fi
           if [ "$BRAND" != "success" ]; then
             echo "brand did not pass: $BRAND"
+            exit 1
+          fi
+          if [ "$REPO_CHECK" != "success" ]; then
+            echo "repo-check did not pass: $REPO_CHECK"
             exit 1
           fi

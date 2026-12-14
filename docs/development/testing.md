@@ -13,14 +13,14 @@ runs every stage CI runs, in order, and stops at the first failure. `node script
 | `prover` | The two stock host tests, `prover.test.ts` and `guest-tree.test.ts`, which need the OpenCode binary they are given. |
 | `conformance` | The contract's conformance fixtures. |
 | `record` | The committed conformance fixture is redacted, because the release tag is permanent. |
-| `host` | The plugin on a real OpenCode 2.4.5 host, through the fake boxd CLI and the fake guest, and the real guest helper's `phase` and `export` against a stock 2.4.5 server whose model called `boxd_done`. |
+| `host` | The plugin on a real OpenCode 2.5.1 host, through the fake boxd CLI and the fake guest, and the real guest helper's `phase` and `export` against a stock 2.5.1 server whose model called `boxd_done`. |
 | `pack` | The packed tarball installs and loads. |
 | `actionlint` | The workflows. |
 | `kit` | `plugin-kit check`: T0 and T1, the generated docs, the forbidden patterns and the bundled-kit check. |
 
 The unit tests run with `bun test ./test/unit`, or one file with `bun test ./test/unit/<file>.test.ts`. `npm test` and the
 `unit` stage leave out `prover.test.ts` and `guest-tree.test.ts`, which start the stock host; `npm run prover` runs those
-two alone. The host, pack and prover tests need a stock OpenCode 2.4.5 binary; CI fetches it into `OPENCODE_BIN_2_4_5`,
+two alone. The host, pack and prover tests need a stock OpenCode 2.5.1 binary; CI fetches it into `OPENCODE_BIN_2_5_1`,
 and a test that finds another release there fails instead of running on it.
 
 The repository's own style is a test too: `test/unit/repository-style.test.ts` reads the README's sections and its
