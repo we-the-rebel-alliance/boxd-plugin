@@ -119,7 +119,7 @@ describe("repository style", () => {
     const workflow = parse(read(".github/workflows/ci.yml"))
     const plugin = workflow.jobs.plugin
     expect(plugin.uses).toBe("we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@master")
-    expect(plugin.with).toEqual({ runner: "boxd-public", install: true, "opencode-version": "2.5.1" })
+    expect(plugin.with).toEqual({ runner: "boxd-public", install: true, "opencode-version": "2.6.4" })
 
     const standards = workflow.jobs["repo-check"]
     expect(standards.uses).toBe(
@@ -130,8 +130,8 @@ describe("repository style", () => {
     const contract = workflow.jobs.contract
     expect(contract["runs-on"]).toBe("boxd-public")
     expect(JSON.stringify(contract.steps)).toContain("node scripts/check.mjs conformance record prover host pack")
-    expect(JSON.stringify(contract.steps)).toContain("stock-2.5.1")
-    expect(JSON.stringify(contract.steps)).toContain("OPENCODE_BIN_2_5_1")
+    expect(JSON.stringify(contract.steps)).toContain("stock-2.6.4")
+    expect(JSON.stringify(contract.steps)).toContain("OPENCODE_BIN_2_6_4")
 
     const aggregate = workflow.jobs.ci
     const needs = Array.isArray(aggregate.needs) ? aggregate.needs : [aggregate.needs]

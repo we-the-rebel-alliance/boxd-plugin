@@ -168,7 +168,7 @@ export function startFakeCli(options: { readonly dir?: string; readonly version?
     machines: [],
     snapshots: [],
     log: [],
-    version: options.version ?? "2.5.1",
+    version: options.version ?? "2.6.4",
     port: options.guestPort ?? 0,
     root,
     nextId: 0,

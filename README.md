@@ -58,10 +58,10 @@ child sessions its subagents start. This machine is the source of truth; the wor
 - **Publishes:** the GitHub release `vX.Y.Z`, installed from the tag as
   `github:we-the-rebel-alliance/boxd-plugin#vX.Y.Z`, with the packed tarball
   `we-the-rebel-alliance-boxd-plugin-X.Y.Z.tgz` (the package `@we-the-rebel-alliance/boxd-plugin`, capability
-  manifest version 1, host range OpenCode `>=2.4.5 <2.6.0`), `conformance.json` (the plugin-contract conformance
+  manifest version 1, host range OpenCode `>=2.5.1 <2.7.0`), `conformance.json` (the plugin-contract conformance
   report) and `SHA256SUMS`; and the docs site. It is not published to npm.
-- **Consumes:** `plugin-contract` 0.6.0, pinned in `package-lock.json` at tag `v0.6.0` (commit
-  `b3af392c48abf670a85706b13230af0db119d63e`); OpenCode's public plugin API 2.5.1 (`>=2.4.5 <2.6.0`); and the signed-in
+- **Consumes:** `plugin-contract` 0.9.0, pinned in `package-lock.json` at tag `v0.9.0` (commit
+  `d4a0d0db5b48e06d883555ab9fb39ba94e6c692a`); OpenCode's public plugin API 2.6.4 (`>=2.5.1 <2.7.0`); and the signed-in
   `boxd` CLI (0.3.10) on the host's `PATH`, which the operator installs. The plugin has no runtime dependency.
 - **Run by:** the OpenCode hosts that install it: the managed host built from `app` and a person's own OpenCode.
   `deploy` does not run it.
@@ -81,11 +81,11 @@ child sessions its subagents start. This machine is the source of truth; the wor
 
 ## 30-second start
 
-OpenCode `>=2.4.5 <2.6.0`, the boxd CLI signed in on the `PATH`, and a model key the works can reach.
+OpenCode `>=2.5.1 <2.7.0`, the boxd CLI signed in on the `PATH`, and a model key the works can reach.
 
 ```sh
 boxd auth login
-opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.1.5
+opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.1.6
 opencode reload
 ```
 

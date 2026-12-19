@@ -1,4 +1,4 @@
-// The phase read on a real stock OpenCode 2.5.1 server: a root session starts a child, the child runs while the root
+// The phase read on a real stock OpenCode 2.6.4 server: a root session starts a child, the child runs while the root
 // stays idle, and the helper must read the work as busy from its whole session tree. The server is the real binary on
 // an isolated temp root; only the model is a local fake that holds the run open, so the child is genuinely running. A
 // loopback proxy adds the server's Basic auth, because the helper speaks to a custom `base` without reading a password.
@@ -16,14 +16,14 @@ const guest = join(import.meta.dir, "../../guest/guest.py")
 // The provider package the stock host resolves by name; spelled in parts because the repository forbids importing it.
 const OPENAI_COMPATIBLE = ["@opencode", "ai", "providers", "openai-compatible"].join("/")
 
-/** The stock 2.5.1 binary: the one CI names, or the machine's own, and never a skip. */
+/** The stock 2.6.4 binary: the one CI names, or the machine's own, and never a skip. */
 function stockBinary(): string {
-  const binary = process.env.OPENCODE_BIN_2_5_1 ?? "/usr/local/bin/opencode"
+  const binary = process.env.OPENCODE_BIN_2_6_4 ?? "/usr/local/bin/opencode"
   if (!existsSync(binary)) {
-    throw new Error(`stock OpenCode 2.5.1 is missing at ${binary}: this test drives the real host, so set OPENCODE_BIN_2_5_1 or install it.`)
+    throw new Error(`stock OpenCode 2.6.4 is missing at ${binary}: this test drives the real host, so set OPENCODE_BIN_2_6_4 or install it.`)
   }
   const version = Bun.spawnSync([binary, "--version"]).stdout.toString().trim()
-  if (version !== "opencode v2.5.1") throw new Error(`${binary} is ${version || "not runnable"}, not opencode v2.5.1: set OPENCODE_BIN_2_5_1 to the tested release.`)
+  if (version !== "opencode v2.6.4") throw new Error(`${binary} is ${version || "not runnable"}, not opencode v2.6.4: set OPENCODE_BIN_2_6_4 to the tested release.`)
   return binary
 }
 

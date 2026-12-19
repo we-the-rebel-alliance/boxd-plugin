@@ -93,7 +93,7 @@ beforeAll(async () => {
   db.close()
 
   // The server already running knows the same root: it is active and waits on a permission.
-  server = startFakeGuest({ version: "2.5.1" })
+  server = startFakeGuest({ version: "2.6.4" })
   server.sessions.set("ses_busy_root", { id: "ses_busy_root", busy: true, directory: unpushedGuest, messages: [], inbox: [], updated: 2 })
   server.pending.set("ses_busy_root", "permission")
 

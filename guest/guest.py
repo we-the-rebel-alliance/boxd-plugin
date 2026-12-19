@@ -90,7 +90,7 @@ DONE_MESSAGES = 200
 
 # The completion tool, written into the guest OpenCode's global plugins folder by setup. Its arguments are the work's
 # claim of completion and the pull requests it opened; they stay in the transcript, which is where the laptop reads
-# them. It uses only the public @opencode/plugin 2.5.1 API.
+# them. It uses only the public @opencode/plugin 2.6.4 API.
 DONE_PLUGIN = r'''// boxd_done: the work's completion tool, written by the guest helper.
 import { Plugin } from "@opencode/plugin"
 
@@ -1522,7 +1522,7 @@ def action_upgrade(request):
     place = place_of(request)
     target = request.get("version")
     if not isinstance(target, str) or not VERSION.fullmatch(target):
-        fail("NAME_INVALID", "version must be a release such as 2.5.1")
+        fail("NAME_INVALID", "version must be a release such as 2.6.4")
     current = opencode_version()
     if current != target:
         if major(current) < major(target):

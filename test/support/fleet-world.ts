@@ -88,7 +88,7 @@ export async function startWorld(
   } = {},
 ): Promise<World> {
   const root = tempRoot("boxd-fleet-")
-  const guest = startFakeGuest({ version: "2.5.1" })
+  const guest = startFakeGuest({ version: "2.6.4" })
   const counter = await startSpawnCounter({ guestPort: guest.port, ...(options.latencyMs ? { latencyMs: options.latencyMs } : {}) })
   const runtime = createProvider({ boxdBin: counter.boxdBin, opencodeBin: counter.opencodeBin })
   const sessions = new FakeSessions()
@@ -96,7 +96,7 @@ export async function startWorld(
   const reports: Array<{ area: string; problem: string }> = []
   const host = {
     options: parseOptions(options.options ?? {}),
-    hostVersion: "2.5.1",
+    hostVersion: "2.6.4",
     projectDirectory: root,
     ledgerRoot: root,
     clock: { now: () => clock.now },

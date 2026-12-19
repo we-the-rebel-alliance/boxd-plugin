@@ -33,7 +33,7 @@ beforeAll(() => {
     hostname: "127.0.0.1",
     fetch: (request) => {
       const path = new URL(request.url).pathname
-      if (path === "/api/info") return Response.json({ data: { version: "2.5.1" } })
+      if (path === "/api/info") return Response.json({ data: { version: "2.6.4" } })
       if (path === "/api/session/active") return Response.json({ data: active })
       return new Response("not found", { status: 404 })
     },

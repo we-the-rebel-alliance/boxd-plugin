@@ -27,7 +27,7 @@ function pagesIn(directory: string): string[] {
   })
 }
 
-/** Every release the page names, outside fenced blocks and inline code: `2.5.1` in prose, not `>=2.4.5 <2.6.0`. */
+/** Every release the page names, outside fenced blocks and inline code: `2.5.1` in prose, not `>=2.5.1 <2.7.0`. */
 function releasesIn(text: string): string[] {
   const prose = text.replace(/(```|~~~).*?\1/gs, "").replace(/<!--.*?-->/gs, "").replace(/`[^`\n]*`/g, "")
   return [...prose.matchAll(/\b(\d+\.\d+\.\d+)\b/g)].map((match) => match[1]!)

@@ -16,7 +16,7 @@ let runtime: PluginProvider
 const DIRECTORY = "/home/boxd/work/review-api"
 
 beforeAll(() => {
-  guestServer = startFakeGuest({ version: "2.5.1" })
+  guestServer = startFakeGuest({ version: "2.6.4" })
 })
 afterAll(async () => {
   await runtime?.dispose()
