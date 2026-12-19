@@ -1,6 +1,6 @@
 name: CI
 
-# The organisation's reusable plugin CI runs the code gate, the docs build, actionlint and the OpenCode 2.5.1 install
+# The organisation's reusable plugin CI runs the code gate, the docs build, actionlint and the OpenCode 2.6.4 install
 # smoke test. It reports its checks as `plugin / check`, `plugin / docs`, `plugin / actionlint` and `plugin / ci`, so
 # the calling job is named `plugin`; the required check is the top-level `ci`, which needs every job and fails closed.
 #
@@ -43,7 +43,7 @@ jobs:
     with:
       runner: boxd-public
       install: true
-      opencode-version: "2.5.1"
+      opencode-version: "2.6.4"
 
   contract:
     name: contract
@@ -90,10 +90,10 @@ jobs:
       - name: The stock OpenCode the pack test installs from
         run: |
           platform="$(node -p 'process.platform')-$(node -p 'process.arch')"
-          dir="$RUNNER_TEMP/stock-2.5.1"
+          dir="$RUNNER_TEMP/stock-2.6.4"
           mkdir -p "$dir"
-          (cd "$dir" && npm init -y >/dev/null && npm install "@opencode/cli@2.5.1" "@opencode/cli-$platform@2.5.1" --omit=optional --ignore-scripts --no-audit --no-fund)
-          echo "OPENCODE_BIN_2_5_1=$dir/node_modules/@opencode/cli-$platform/bin/opencode" >> "$GITHUB_ENV"
+          (cd "$dir" && npm init -y >/dev/null && npm install "@opencode/cli@2.6.4" "@opencode/cli-$platform@2.6.4" --omit=optional --ignore-scripts --no-audit --no-fund)
+          echo "OPENCODE_BIN_2_6_4=$dir/node_modules/@opencode/cli-$platform/bin/opencode" >> "$GITHUB_ENV"
       - name: The stages the reusable check does not run
         run: node scripts/check.mjs conformance record prover host pack
 

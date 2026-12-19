@@ -23,7 +23,7 @@ const call = { unguardedAgents: async () => ({ ok: true, agents: [] }) } as unkn
 
 /** The handler as `setup` wires it: one fleet read per call, no guest reads, and the works list snapshot. */
 const handler = (w: World): StatusDeps => ({
-  hostVersion: "2.5.1",
+  hostVersion: "2.6.4",
   problems: () => [],
   fleet: (input = {}) => fleetStatus(w.services, statusInput(input, w.clock.now), { tag: { callId: "status-door", source: "boxd_status" }, guestReads: false }),
   works: () => fleetStatus(w.services, { view: "all", limit: LIST_MAX_ITEMS, include: [], order: "activity" }, { tag: { callId: "works-door", source: "status-command" }, guestReads: false }),

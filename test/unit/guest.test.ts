@@ -32,7 +32,7 @@ const context = (callId = "call_guest"): OpContext => ({ call: { callId, source:
 const fail = <T>(promise: Promise<T>) => promise.then(() => undefined, (error: unknown) => error as BoxdError)
 
 beforeAll(() => {
-  guestServer = startFakeGuest({ version: "2.5.1" })
+  guestServer = startFakeGuest({ version: "2.6.4" })
 })
 afterAll(async () => {
   await guestServer.close()
@@ -185,7 +185,7 @@ describe("the helper on the machine", () => {
 
   test("serve reports the server and the release, and starts nothing", async () => {
     await setup()
-    expect(await runtime.guest.serve(await readTarget(), {}, context())).toEqual({ server: "up", opencode: "2.5.1" })
+    expect(await runtime.guest.serve(await readTarget(), {}, context())).toEqual({ server: "up", opencode: "2.6.4" })
   })
 
   test("two identical reads in flight share one exec", async () => {
@@ -221,7 +221,7 @@ describe("sessions", () => {
     const queued = await change((target) => runtime.guest.prompt(target, { directory: DIRECTORY, sessionId: "ses_root", title: "x", text: "Then docs.", delivery: "queue" }, context()))
     expect(queued).toMatchObject({ delivery: "queue", waitingBefore: 1 })
     const phase = await runtime.guest.phase(await readTarget(), { sessionId: "ses_root" }, context())
-    expect(phase).toMatchObject({ phase: "busy", waiting: { steer: 1, queue: 1 }, guestVersion: "2.5.1" })
+    expect(phase).toMatchObject({ phase: "busy", waiting: { steer: 1, queue: 1 }, guestVersion: "2.6.4" })
     const interrupted = await change((target) => runtime.guest.prompt(target, { directory: DIRECTORY, sessionId: "ses_root", title: "x", text: "Stop and do this.", delivery: "interrupt" }, context()))
     expect(interrupted).toMatchObject({ interrupted: true, delivery: "started" })
     expect(guestServer.interrupts).toEqual(["ses_root"])
@@ -463,7 +463,7 @@ describe("sessions", () => {
     const local = join(fake.dir, "parent.json")
     await change((target) => runtime.boxd.copyFrom(target, exported.sessions[0]!.file, local, context()))
     expect(createHash("sha256").update(readFileSync(local)).digest("hex")).toBe(exported.sessions[0]!.sha256)
-    expect(exported.guestVersion).toBe("2.5.1")
+    expect(exported.guestVersion).toBe("2.6.4")
     expect((await fail(change((target) => runtime.guest.export(target, { rootId: "ses_missing" }, context()))))?.code).toBe("SESSION_MISSING")
   })
 
@@ -473,7 +473,7 @@ describe("sessions", () => {
     await change((target) => runtime.guest.prompt(target, { directory: DIRECTORY, sessionId: null, title: "t", text: "go", delivery: "steer" }, context()))
     fake.update((state) => { state.log = [] })
     const busy = await change((target) => runtime.guest.export(target, { rootId: "ses_parent" }, context()))
-    expect(busy).toMatchObject({ outcome: "busy", guestVersion: "2.5.1" })
+    expect(busy).toMatchObject({ outcome: "busy", guestVersion: "2.6.4" })
     expect(existsSync(onDisk("/home/boxd/.boxd-plugin/exports/ses_parent.json"))).toBe(false)
     expect(verbs()).toEqual(["machine get", "machine exec"])
     const partial = await change((target) => runtime.guest.export(target, { rootId: "ses_parent", partial: true }, context()))
@@ -745,8 +745,8 @@ describe("the work tree", () => {
 
 describe("slots", () => {
   test("two works keep their own port, password, sessions, exports and folder; release touches only its own", async () => {
-    const one = startFakeGuest({ version: "2.5.1" })
-    const two = startFakeGuest({ version: "2.5.1" })
+    const one = startFakeGuest({ version: "2.6.4" })
+    const two = startFakeGuest({ version: "2.6.4" })
     try {
       fake.update((state) => {
         state.guestPorts = { one: one.port, two: two.port }
@@ -826,8 +826,8 @@ describe("slots", () => {
   // The report is read through its own slot's Place: if phase's or export's done_report is given Place(None), the
   // slot's server is not reached and this test fails at the done it expects for slot one.
   test("a done report stays in its own slot: one slot declares done, the other answers none", async () => {
-    const one = startFakeGuest({ version: "2.5.1" })
-    const two = startFakeGuest({ version: "2.5.1" })
+    const one = startFakeGuest({ version: "2.6.4" })
+    const two = startFakeGuest({ version: "2.6.4" })
     try {
       fake.update((state) => {
         state.guestPorts = { one: one.port, two: two.port }

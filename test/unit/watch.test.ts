@@ -46,7 +46,7 @@ describe("the notice text", () => {
 async function slotPair(w: World): Promise<{ readonly machineId: MachineId; readonly other: FakeGuest }> {
   const made = w.counter.fake.machine({ name: "oc-shared-team", region: "fra", labels: { owner: "boxd", role: "session", shared: "team" } })
   const machineId = made.id as MachineId
-  const other = startFakeGuest({ version: "2.5.1" })
+  const other = startFakeGuest({ version: "2.6.4" })
   w.counter.fake.update((state) => { state.guestPorts = { a: w.guest.port, b: other.port } })
   const change = <T,>(fn: (target: ChangeTarget) => Promise<T>): Promise<T> => {
     const context = w.context("slot-setup", "boxd_ensure")
