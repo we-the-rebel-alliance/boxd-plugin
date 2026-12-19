@@ -86,7 +86,7 @@ async function readTarget(): Promise<ReadTarget> {
 /** The port's serve read of one folder, which also reports that folder's detached clone. */
 const serveOf = async (directory: string) => runtime.guest.serve(await readTarget(), { directory }, context())
 
-const setup = (input: Partial<Parameters<Runtime["guest"]["setup"]>[1]> = {}) => change((target) => runtime.guest.setup(target, { directory: DIRECTORY, opencode: "2.5.1", ...input }, context()))
+const setup = (input: Partial<Parameters<Runtime["guest"]["setup"]>[1]> = {}) => change((target) => runtime.guest.setup(target, { directory: DIRECTORY, opencode: "2.6.4", ...input }, context()))
 
 /** git in a test repository, failing the test when git itself fails. */
 function gitAt(directory: string, ...args: string[]): string {
@@ -113,7 +113,7 @@ function slowFetch(): void {
 describe("the helper on the machine", () => {
   test("the first change uploads it and it installs itself at the stable path; the next change is one exec", async () => {
     const first = await setup()
-    expect(first).toEqual({ server: "up", opencode: "2.5.1", workspace: "ready", helperUploaded: true })
+    expect(first).toEqual({ server: "up", opencode: "2.6.4", workspace: "ready", helperUploaded: true })
     const helper = await helperFile()
     expect(createHash("sha256").update(readFileSync(onDisk(GUEST_HELPER_PATH))).digest("hex")).toBe(helper.sha256)
     expect(existsSync(onDisk("/home/boxd/.boxd-plugin-upload.py"))).toBe(false)
@@ -754,7 +754,7 @@ describe("slots", () => {
       const oneDirectory = "/home/boxd/work/one"
       const twoDirectory = "/home/boxd/work/two"
       const setupSlot = (slot: string, directory: string) =>
-        change((target) => runtime.guest.setup(target, { directory, slot, opencode: "2.5.1" }, context()))
+        change((target) => runtime.guest.setup(target, { directory, slot, opencode: "2.6.4" }, context()))
       expect(await setupSlot("one", oneDirectory)).toMatchObject({ server: "up", workspace: "ready" })
       expect(await setupSlot("two", twoDirectory)).toMatchObject({ server: "up", workspace: "ready" })
       expect(await runtime.guest.slots(await readTarget(), context())).toEqual([
@@ -833,7 +833,7 @@ describe("slots", () => {
         state.guestPorts = { one: one.port, two: two.port }
       })
       const setupSlot = (slot: string) =>
-        change((target) => runtime.guest.setup(target, { directory: `/home/boxd/work/${slot}`, slot, opencode: "2.5.1" }, context()))
+        change((target) => runtime.guest.setup(target, { directory: `/home/boxd/work/${slot}`, slot, opencode: "2.6.4" }, context()))
       await setupSlot("one")
       await setupSlot("two")
       one.next("ses_one_done")
