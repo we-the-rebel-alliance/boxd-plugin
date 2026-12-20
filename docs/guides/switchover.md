@@ -71,7 +71,7 @@ skills, MCP servers), and this plugin entry:
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.1.6",
+      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.1.7",
       "options": {
         "keep": ["owner=opencode-boxd"],
         "automation": "off"
@@ -190,7 +190,7 @@ Then set B's `automation` back to A's value (or remove it for the default).
 ### 7. Switch A's plugin entry
 
 Do this when A's `/boxd` lists no work it can still drive: every work is adopted, finished or dropped. In A's
-`opencode.json`, replace the old entry's `package` with `github:we-the-rebel-alliance/boxd-plugin#v0.1.6`, with the
+`opencode.json`, replace the old entry's `package` with `github:we-the-rebel-alliance/boxd-plugin#v0.1.7`, with the
 same options as B's entry. OpenCode reloads plugins when the file is saved.
 
 - **Check:** in the session that runs the host, `/boxd` shows the same works as B's, because both read
