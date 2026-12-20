@@ -60,11 +60,18 @@ child sessions its subagents start. This machine is the source of truth; the wor
   `we-the-rebel-alliance-boxd-plugin-X.Y.Z.tgz` (the package `@we-the-rebel-alliance/boxd-plugin`, capability
   manifest version 1, host range OpenCode `>=2.5.1 <2.7.0`), `conformance.json` (the plugin-contract conformance
   report) and `SHA256SUMS`; and the docs site. It is not published to npm.
-- **Consumes:** `plugin-contract` 0.9.0, pinned in `package-lock.json` at tag `v0.9.0` (commit
-  `d4a0d0db5b48e06d883555ab9fb39ba94e6c692a`); OpenCode's public plugin API 2.6.4 (`>=2.5.1 <2.7.0`); and the signed-in
+- **Consumes:** `plugin-contract` 0.10.0, pinned in `package-lock.json` at tag `v0.10.0` (commit
+  `2b82d278d07186852382fba26b51f974f3529466`); OpenCode's public plugin API 2.6.4 (`>=2.5.1 <2.7.0`); and the signed-in
   `boxd` CLI (0.3.10) on the host's `PATH`, which the operator installs. The plugin has no runtime dependency.
 - **Run by:** the OpenCode hosts that install it: the managed host built from `app` and a person's own OpenCode.
   `deploy` does not run it.
+
+### Connection display
+
+Hosts can load `./package.json` and `./presentation.v1.json` from the installed package without starting the plugin.
+Use `./icon.svg`, `./icon-128.png` or `./icon-256.png` for the plugin. Supply your own product name, logo and theme through
+[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.10.0/docs/reference/presentation.md).
+This plugin declares no separate account flow. Check service and local prerequisites before showing it as ready.
 
 ## Highlights
 

@@ -25,6 +25,9 @@ commit installs in OpenCode 2.6.4, and its `docs` job builds the site with `mkdo
 those tests start the stock host they are given, and the reusable job has only the runner's own OpenCode, which is not
 the tested release.
 
+`npm test` also checks that a host can load the packaged icons and metadata and render both neutral and branded
+views offline. To repeat that check alone, run `node scripts/check.mjs presentation`.
+
 The `contract` job installs Node 24 and the stock OpenCode 2.6.4 the pack test starts, and takes the runner's own Bun
 when it is 1.4.5 or newer, or the pinned `bun-v1.4.5` from bun.sh when the runner has none or an older one. It then runs
 `node scripts/check.mjs conformance record prover host pack`. Each of those stages is in the local `npm run check` gate
