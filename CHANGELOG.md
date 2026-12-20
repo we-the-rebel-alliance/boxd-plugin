@@ -1,7 +1,8 @@
 # Changelog
 
-**Pending changes**
+## 0.1.7 (2026-12-20)
 
+- Export `presentation.v1.json` and the SVG and PNG icons for neutral and branded hosts.
 - Pin `plugin-contract` `v0.10.0`, commit `2b82d278d07186852382fba26b51f974f3529466`.
 - Check the connection metadata and exported artwork in the packed plugin.
 

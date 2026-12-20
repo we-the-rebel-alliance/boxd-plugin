@@ -50,7 +50,7 @@ In `opencode.json`, replace the old entry's package:
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.1.6",
+      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.1.7",
       "options": {}
     }
   ]
@@ -58,7 +58,7 @@ In `opencode.json`, replace the old entry's package:
 ```
 
 That is, `"package": "github:joe-broadhead/opencode-boxd#v0.1.2"` becomes
-`"package": "github:we-the-rebel-alliance/boxd-plugin#v0.1.6"`. A Git install does not update by itself, so remove the
+`"package": "github:we-the-rebel-alliance/boxd-plugin#v0.1.7"`. A Git install does not update by itself, so remove the
 old entry rather than adding a second one beside it. Then run `opencode reload`, or restart OpenCode, and run `/boxd`.
 
 ### 4. Keep the options, with these notes
