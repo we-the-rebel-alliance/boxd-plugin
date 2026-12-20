@@ -20,13 +20,19 @@
     "url": "https://github.com/we-the-rebel-alliance/boxd-plugin/issues"
   },
   "exports": {
-    "./server": "./dist/index.js"
+    "./server": "./dist/index.js",
+    "./package.json": "./package.json",
+    "./presentation.v1.json": "./presentation.v1.json",
+    "./icon.svg": "./assets/icon.svg",
+    "./icon-128.png": "./assets/icon-128.png",
+    "./icon-256.png": "./assets/icon-256.png"
   },
   "files": [
     "dist",
     "guest",
     "skills",
     "assets",
+    "presentation.v1.json",
     "README.md",
     "NOTICE",
     "LICENSE"
@@ -1938,7 +1944,7 @@
     "conformance": "plugin-kit conformance",
     "record:check": "plugin-kit record --check",
     "check": "node scripts/check.mjs",
-    "test": "bun test ./test/unit --path-ignore-patterns='**/prover.test.ts' --path-ignore-patterns='**/guest-tree.test.ts'",
+    "test": "node scripts/check-presentation.mjs && bun test ./test/unit --path-ignore-patterns='**/prover.test.ts' --path-ignore-patterns='**/guest-tree.test.ts'",
     "brand": "node scripts/check-brand.mjs"
   },
   "devDependencies": {
@@ -1948,7 +1954,7 @@
     "@opencode/sdk": "2.6.4",
     "@types/bun": "1.4.4",
     "@types/node": "24.19.2",
-    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.9.0",
+    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.10.0",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "yaml": "2.9.1"

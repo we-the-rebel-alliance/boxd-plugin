@@ -16,6 +16,7 @@ const stages = {
   },
   typecheck: () => run("tsc", ["--noEmit", "-p", "tsconfig.json"]),
   bundle: () => run("npm", ["run", "bundle"]),
+  presentation: () => run("node", ["scripts/check-presentation.mjs"]),
   // Every unit test that needs no stock host. The two that start one run in `prover`, on the binary they are given.
   unit: () => run("bun", ["test", "./test/unit", "--path-ignore-patterns=**/prover.test.ts", "--path-ignore-patterns=**/guest-tree.test.ts"]),
   // The two unit tests that start the stock host, and fail when the host they were given is missing or is another release.
