@@ -8,7 +8,9 @@ import { join } from "node:path"
 import { warmImageName, isWarmImage, parseWarmImageName } from "../../src/fleet/warm.js"
 import { repositoryHash } from "../../src/names.js"
 import type { EnsureResult } from "../../src/results.js"
-import { startKit, VERSION, workRecord, type Kit } from "../support/machines-kit.js"
+import { startKit as baseStartKit, VERSION, workRecord, type Kit } from "../support/machines-kit.js"
+const startKit = (input: Parameters<typeof baseStartKit>[0] = {}) =>
+  baseStartKit({ ...input, options: { spendCeiling: { machineHours: 1000 }, ...(input.options ?? {}) } })
 
 setDefaultTimeout(120_000)
 

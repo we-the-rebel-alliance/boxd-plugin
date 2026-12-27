@@ -24,14 +24,44 @@ describe("the declared actions", () => {
     for (const action of ACTIONS) {
       const declared = manifest.actions.find((entry) => entry.id === action.id)
       expect(declared).toBeDefined()
+      expect(declared?.title).toBe(action.title)
+      expect(declared?.description).toBe(action.description)
+      expect(declared?.reversible).toBe(action.reversible)
+      expect(declared?.effects).toEqual([...action.effects])
       expect(declared?.preview).toBe(action.preview)
       expect(declared?.commit).toBe(action.commit)
-      expect(declared?.effect).toBe(action.effect)
+      expect(declared?.undo).toBeUndefined()
       expect(manifest.methods[action.preview]?.plans).toBe(true)
       expect(manifest.methods[action.preview]?.class).toBe("read")
       expect(manifest.methods[action.commit]?.commits).toBe(action.preview)
       expect(manifest.methods[action.commit]?.class).not.toBe("read")
     }
+  })
+
+  test("give every action a title, description, explicit reversibility and truthful unique effects", () => {
+    for (const action of manifest.actions) {
+      expect({ action: action.id, title: action.title.length > 0 && action.title.length <= 80 }).toEqual({ action: action.id, title: true })
+      expect({ action: action.id, description: action.description.length > 0 && action.description.length <= 300 }).toEqual({ action: action.id, description: true })
+      expect(typeof action.reversible).toBe("boolean")
+      expect(action.effects.length).toBeGreaterThan(0)
+      expect(new Set(action.effects).size).toBe(action.effects.length)
+      if (action.reversible) expect(action.undo).toBeDefined()
+      else expect(action.undo).toBeUndefined()
+      if (action.effects.includes("local")) expect(action.effects).toEqual(["local"])
+      if (action.effects.includes("irreversible")) expect(action.reversible).toBe(false)
+    }
+    const effects = Object.fromEntries(manifest.actions.map((action) => [action.id, action.effects]))
+    expect(effects).toEqual({
+      "boxd.ensure": ["spend"],
+      "boxd.submit": ["spend"],
+      "boxd.harvest": ["spend"],
+      "boxd.sleep": ["local"],
+      "boxd.resume": ["spend"],
+      "boxd.reassign": ["spend"],
+      "boxd.golden": ["spend", "irreversible"],
+      "boxd.exec": ["spend"],
+      "boxd.drop": ["irreversible"],
+    })
   })
 
   test("a preview writes nothing and names the change, the effect and the work", async () => {
@@ -70,6 +100,31 @@ describe("the declared actions", () => {
       { state: "saved", workId: "ln-a" },
       { state: "saved", workId: "ln-b" },
     ])
+  })
+
+  test("a sleep plan resolves its selector into the works a dry run matches, and never sleeps them", async () => {
+    const sleep = ACTIONS.find((entry) => entry.commit === "sleep")!
+    const selected: string[] = []
+    const seen: Record<string, unknown>[] = []
+    const runs = {
+      boxd_sleep: async (input: Record<string, unknown>) => {
+        seen.push(input)
+        if (input.select !== undefined) throw new Error("plan_sleep passed the unresolved selector to the run")
+        return { state: "done", counts: { matched: 2 }, results: [], select: input.select, dryRun: true }
+      },
+    }
+    const selectors = {
+      boxd_sleep: async (select: string) => {
+        selected.push(select)
+        return ["idle-a", "idle-b"]
+      },
+    }
+    const answer = (await previewHandler(sleep, checkServices() as never, runs as never, selectors as never).run({ select: "idle", dryRun: true }, {} as never)) as Record<string, unknown>
+    // The stored plan names the selector the person chose, so the commit re-resolves it and its answer still says select.
+    expect(answer.output).toMatchObject({ input: { select: "idle", dryRun: true } })
+    expect(selected).toEqual(["idle"])
+    // The dry run runs on the exact works the selector matched, never on the selector again.
+    expect(seen).toEqual([{ select: undefined, works: ["idle-a", "idle-b"], dryRun: true }])
   })
 
   test("a preview refuses the input its commit would refuse, before anyone is asked to confirm it", async () => {
@@ -142,10 +197,54 @@ describe("the declared actions", () => {
   })
 
   test("a spend action's preview says what it costs; a local one says nothing about money", async () => {
-    const ensure = (await previewHandler(ACTIONS.find((entry) => entry.commit === "ensure")!, checkServices() as never).run({ workId: "review-api" }, {} as never)) as Record<string, unknown>
-    expect(typeof ensure.cost).toBe("string")
-    const sleep = (await previewHandler(ACTIONS.find((entry) => entry.commit === "sleep")!, checkServices() as never).run({ workId: "review-api" }, {} as never)) as Record<string, unknown>
-    expect(sleep).not.toHaveProperty("cost")
+    for (const commit of ["ensure", "submit", "harvest", "resume", "reassign", "golden", "exec"]) {
+      const action = ACTIONS.find((entry) => entry.commit === commit)!
+      const input =
+        commit === "golden"
+          ? { region: "fra", size: "2x8" }
+          : commit === "exec"
+            ? { workId: "review-api", command: ["true"] }
+            : commit === "submit"
+              ? { workId: "review-api", text: "Review." }
+              : commit === "reassign"
+                ? { from: "review-api", to: "review-docs" }
+                : { workId: "review-api" }
+      const answer = (await previewHandler(action, checkServices() as never).run(input, {} as never)) as Record<string, unknown>
+      const cost = (answer.output as { cost: Record<string, unknown> }).cost
+      expect({ commit, cost: typeof cost }).toEqual({ commit, cost: "object" })
+      expect(cost.billable).toBe(true)
+      expect(Array.isArray(cost.operations) ? cost.operations.length : 0).toBeGreaterThan(0)
+      expect((cost.estimate as { perHour?: unknown }).perHour).toEqual(expect.any(Number))
+      expect((cost.maximum as { perHour?: unknown }).perHour).toEqual(expect.any(Number))
+      expect((cost.rateProvenance as { source?: unknown; date?: unknown }).source).toEqual(expect.any(String))
+      expect((cost.rateProvenance as { source?: unknown; date?: unknown }).date).toEqual(expect.any(String))
+    }
+    {
+      const action = ACTIONS.find((entry) => entry.commit === "sleep")!
+      const answer = (await previewHandler(action, checkServices() as never).run({ workId: "review-api" }, {} as never)) as Record<string, unknown>
+      expect({ commit: "sleep", cost: (answer.output as { cost?: unknown }).cost }).toEqual({ commit: "sleep", cost: undefined })
+    }
+  })
+
+  test("previews write nothing and call no run, even for actions that may spend", async () => {
+    const called: string[] = []
+    const runs = new Proxy({}, { get: (_target, name) => async () => { called.push(String(name)); throw new Error(`preview called ${String(name)}`) } }) as never
+    for (const action of ACTIONS) {
+      const input =
+        action.commit === "golden"
+          ? { region: "fra", size: "2x8" }
+          : action.commit === "exec"
+            ? { workId: "review-api", command: ["true"] }
+            : action.commit === "submit"
+              ? { workId: "review-api", text: "Review." }
+              : action.commit === "reassign"
+                ? { from: "review-api", to: "review-docs" }
+                : { workId: "review-api" }
+      const answer = (await previewHandler(action, checkServices() as never, runs).run(input, {} as never)) as Record<string, unknown>
+      expect(answer.trust).toBe("untrusted")
+      expect(answer).not.toHaveProperty("planId")
+    }
+    expect(called).toEqual([])
   })
 })
 
@@ -211,7 +310,7 @@ describe("the declared schemas", () => {
     for (const action of manifest.actions) {
       const output = action.output as { readonly properties?: Record<string, unknown>; readonly required?: readonly string[] }
       expect({ action: action.id, required: output.required }).toEqual({ action: action.id, required: ["input"] })
-      expect(Object.keys(output.properties ?? {}).sort()).toEqual(["input", "receipt"])
+      expect(Object.keys(output.properties ?? {}).sort()).toEqual(["input", "receipt", "usage"])
     }
   })
 })

@@ -4,7 +4,9 @@ import { describe, expect, test } from "bun:test"
 import { generateKeyPairSync } from "node:crypto"
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { signGrant, verifyGrant } from "@we-the-rebel-alliance/plugin-contract/grant"
 import { createGrantStore, grantWiring, readActionKeys } from "../../src/grant.js"
+import { PACKAGE } from "../../src/manifest.js"
 
 const publicPem = () => generateKeyPairSync("ed25519").publicKey.export({ type: "spki", format: "pem" }).toString()
 const root = () => mkdtempSync(join(realpathSync("/tmp"), "boxd-grant-unit-"))
@@ -49,5 +51,51 @@ describe("readActionKeys", () => {
     expect(wiring.keys.revoked).toEqual([])
     expect(wiring.store).toBe(store)
     expect(wiring.now?.()).toBe(1_765_000_000)
+  })
+
+  test("refuses a destructive action grant without a person's confirmation, and spends a confirmed grant once", async () => {
+    const dir = root()
+    const { publicKey, privateKey } = generateKeyPairSync("ed25519")
+    const publicPem = publicKey.export({ type: "spki", format: "pem" }).toString()
+    const privatePem = privateKey.export({ type: "pkcs8", format: "pem" }).toString()
+    const store = createGrantStore(dir)
+    const wiring = grantWiring({ keys: { host_1: publicPem }, revoked: [] }, store, PACKAGE, () => 1_765_000_000)
+    const manifest = `sha256:${"0".repeat(64)}`
+    const input = { planId: "plan-cfm-1" }
+    const token = (cfm: boolean) =>
+      signGrant({
+        kid: "host_1",
+        key: privatePem,
+        audience: PACKAGE,
+        consumer: "example-app",
+        capability: "boxd.drop",
+        account: "default",
+        act: "boxd.drop",
+        manifest,
+        input,
+        iat: 1_764_999_990,
+        exp: 1_765_000_050,
+        jti: "jti-cfm-1",
+        ...(cfm ? { cfm: true as const } : {}),
+      })
+    const request = (grant: string) => ({
+      grant,
+      input,
+      act: "boxd.drop",
+      actions: { "boxd.drop": "required" as const },
+      keys: wiring.keys,
+      audience: wiring.audience,
+      consumer: "example-app",
+      capability: "boxd.drop",
+      account: "default",
+      manifest,
+      now: 1_765_000_000,
+      store,
+    })
+    const unconfirmed = await verifyGrant(request(token(false)))
+    expect(unconfirmed).toMatchObject({ ok: false, code: "GRANT_CONFIRMATION_REQUIRED" })
+    const confirmed = token(true)
+    expect(await verifyGrant(request(confirmed))).toMatchObject({ ok: true, claims: { act: "boxd.drop", cfm: true } })
+    expect(await verifyGrant(request(confirmed))).toMatchObject({ ok: false, code: "GRANT_REPLAYED" })
   })
 })

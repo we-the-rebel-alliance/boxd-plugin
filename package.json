@@ -1,7 +1,11 @@
 {
   "name": "@we-the-rebel-alliance/boxd-plugin",
-  "version": "0.1.7",
+  "version": "0.0.0-beta",
   "private": true,
+  "release": {
+    "beta": "released by .github/workflows/release.yml from the tag v<version>",
+    "candidate": "v0.0.0-beta"
+  },
   "description": "Run OpenCode sessions on private boxd machines, one work per machine, and bring the transcripts and git back here",
   "keywords": [
     "opencode",
@@ -38,7 +42,7 @@
     "LICENSE"
   ],
   "capabilities": {
-    "version": 1,
+    "version": 2,
     "plugin": {
       "name": "boxd",
       "title": "boxd",
@@ -63,10 +67,8 @@
         }
       ],
       "host": {
-        "opencode": ">=2.5.1 <2.7.0",
-        "tested": [
-          "2.6.4"
-        ]
+        "opencode": "2.6.7",
+        "tested": []
       }
     },
     "options": {
@@ -85,7 +87,7 @@
         "allowUntestedHost": {
           "type": "boolean",
           "default": false,
-          "description": "Start outside the tested OpenCode range."
+          "description": "Accepted and has no effect. The plugin starts on other OpenCode versions, and status reports them as untested."
         },
         "allowedRoots": {
           "type": "array",
@@ -338,7 +340,7 @@
                 "properties": {
                   "match": {
                     "type": "string",
-                    "pattern": "^(product|role|feature|task)=[A-Za-z0-9._/@:-]{1,63}$"
+                    "pattern": "^(product|role|feature|task)=[A-Za-z0-9._/@:][A-Za-z0-9._/@:-]{0,62}$"
                   },
                   "machines": {
                     "type": "integer",
@@ -400,6 +402,33 @@
           ],
           "additionalProperties": false,
           "description": "Machine cost per day, machine-hours and machine caps, warned about or refused at: daily in the organisation's billing currency, machine-hours this ledger's works may run per local day, machines this ledger may hold, the organisation's machine count, and caps by work label."
+        },
+        "spendCeiling": {
+          "type": "object",
+          "properties": {
+            "daily": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "machineHours": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "anyOf": [
+            {
+              "required": [
+                "daily"
+              ]
+            },
+            {
+              "required": [
+                "machineHours"
+              ]
+            }
+          ],
+          "additionalProperties": false,
+          "description": "A hard finite ceiling for paid machine work: at least one positive cap, \"daily\" in the organisation's billing currency or \"machineHours\" in this ledger's running hours per local day. A budget with action \"refuse\" and daily or machineHours also qualifies. Optional: every paid call asks first, with or without one."
         }
       },
       "additionalProperties": false
@@ -450,6 +479,7 @@
       "ensure": {
         "class": "admin",
         "accounts": "none",
+        "effect": "ask",
         "operations": [
           "boxd.machine.new",
           "boxd.machine.get",
@@ -470,6 +500,7 @@
       "submit": {
         "class": "write",
         "accounts": "none",
+        "effect": "ask",
         "operations": [
           "boxd.machine.list",
           "boxd.machine.wake",
@@ -481,6 +512,7 @@
       "harvest": {
         "class": "export",
         "accounts": "none",
+        "effect": "ask",
         "operations": [
           "boxd.machine.wake",
           "boxd.machine.exec",
@@ -501,6 +533,7 @@
       "resume": {
         "class": "admin",
         "accounts": "none",
+        "effect": "ask",
         "operations": [
           "boxd.machine.list",
           "boxd.machine.get",
@@ -515,6 +548,7 @@
       "reassign": {
         "class": "admin",
         "accounts": "none",
+        "effect": "ask",
         "operations": [
           "boxd.machine.get",
           "boxd.machine.list",
@@ -526,6 +560,7 @@
       "golden": {
         "class": "admin",
         "accounts": "none",
+        "effect": "ask",
         "operations": [
           "boxd.snapshots.list",
           "boxd.snapshots.save",
@@ -561,7 +596,8 @@
           "boxd.machine.exec",
           "boxd.machine.remove"
         ],
-        "commits": "plan_drop"
+        "commits": "plan_drop",
+        "effect": "ask"
       },
       "plan_ensure": {
         "class": "read",
@@ -638,7 +674,8 @@
         "cost": {
           "class": "free"
         },
-        "maxBytes": 65536
+        "maxBytes": 65536,
+        "category": "work"
       },
       {
         "id": "boxd.works.list",
@@ -659,13 +696,20 @@
         "cost": {
           "class": "free"
         },
-        "maxBytes": 65536
+        "maxBytes": 65536,
+        "category": "work",
+        "private": true
       }
     ],
     "actions": [
       {
         "id": "boxd.ensure",
-        "effect": "spend",
+        "title": "Ensure a work",
+        "description": "Make a work exist and ready, or converge an existing work to the requested machine, repository and settings; creating, resizing or waking a machine bills by the hour.",
+        "reversible": false,
+        "effects": [
+          "spend"
+        ],
         "preview": "plan_ensure",
         "commit": "ensure",
         "input": {
@@ -774,12 +818,13 @@
             },
             "ref": {
               "type": "string",
+              "pattern": "^[A-Za-z0-9._/][A-Za-z0-9._/-]{0,119}$",
               "description": "A branch or tag for the clone.",
               "title": "A branch or tag for the clone"
             },
             "base": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9._/-]{1,200}$",
+              "pattern": "^[A-Za-z0-9._/][A-Za-z0-9._/-]{0,119}$",
               "description": "The branch the work starts from and its pull request targets. On a new work it is the checkout's branch (the same as ref for a clone); on an existing work it moves the recorded checkout to that branch. The repository row's base in the factory's settings.",
               "title": "The branch the work starts from and its pull request targets"
             },
@@ -820,7 +865,7 @@
               "type": "array",
               "items": {
                 "type": "string",
-                "pattern": "^[A-Za-z0-9*._:/-]{1,253}$"
+                "pattern": "^[A-Za-z0-9*][A-Za-z0-9*._:/-]{0,252}$"
               },
               "maxItems": 32,
               "description": "The hosts the work may reach, as a complete allowlist: hostnames, wildcards such as *.example.com, or public IPv4 addresses and CIDRs. The work's Memory origin is always admitted beside these. Omit to leave the machine's allowlist as boxd has it; an empty list sets `none`.",
@@ -832,7 +877,7 @@
               "properties": {
                 "origin": {
                   "type": "string",
-                  "pattern": "^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$",
+                  "pattern": "^https://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?$",
                   "description": "The Memory gateway's https origin, with no path.",
                   "title": "The Memory gateway's https origin, with no path"
                 },
@@ -1007,12 +1052,13 @@
                   },
                   "ref": {
                     "type": "string",
+                    "pattern": "^[A-Za-z0-9._/][A-Za-z0-9._/-]{0,119}$",
                     "description": "A branch or tag for the clone.",
                     "title": "A branch or tag for the clone"
                   },
                   "base": {
                     "type": "string",
-                    "pattern": "^[A-Za-z0-9._/-]{1,200}$",
+                    "pattern": "^[A-Za-z0-9._/][A-Za-z0-9._/-]{0,119}$",
                     "description": "The branch the work starts from and its pull request targets. On a new work it is the checkout's branch (the same as ref for a clone); on an existing work it moves the recorded checkout to that branch. The repository row's base in the factory's settings.",
                     "title": "The branch the work starts from and its pull request targets"
                   },
@@ -1053,7 +1099,7 @@
                     "type": "array",
                     "items": {
                       "type": "string",
-                      "pattern": "^[A-Za-z0-9*._:/-]{1,253}$"
+                      "pattern": "^[A-Za-z0-9*][A-Za-z0-9*._:/-]{0,252}$"
                     },
                     "maxItems": 32,
                     "description": "The hosts the work may reach, as a complete allowlist: hostnames, wildcards such as *.example.com, or public IPv4 addresses and CIDRs. The work's Memory origin is always admitted beside these. Omit to leave the machine's allowlist as boxd has it; an empty list sets `none`.",
@@ -1065,7 +1111,7 @@
                     "properties": {
                       "origin": {
                         "type": "string",
-                        "pattern": "^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$",
+                        "pattern": "^https://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?$",
                         "description": "The Memory gateway's https origin, with no path.",
                         "title": "The Memory gateway's https origin, with no path"
                       },
@@ -1115,17 +1161,41 @@
               "type": "object",
               "additionalProperties": true,
               "title": "What the write answered"
+            },
+            "usage": {
+              "type": "object",
+              "additionalProperties": true,
+              "title": "The spend usage of this commit",
+              "description": "For a spend action, the structured usage report: uncharged or uncertain with estimates, measured ledger counters, metered and charged status and reconciliation."
             }
           },
           "required": [
             "input"
           ],
           "additionalProperties": true
+        },
+        "appliesTo": {
+          "sources": [
+            "boxd.works"
+          ],
+          "events": [
+            {
+              "kind": "x-boxd/work",
+              "input": {
+                "workId": "ids.workId"
+              }
+            }
+          ]
         }
       },
       {
         "id": "boxd.submit",
-        "effect": "local",
+        "title": "Submit a prompt",
+        "description": "Copy any named files into a work and admit one prompt on its guest OpenCode; a hibernated machine is woken and bills while it runs.",
+        "reversible": false,
+        "effects": [
+          "spend"
+        ],
         "preview": "plan_submit",
         "commit": "submit",
         "input": {
@@ -1306,17 +1376,42 @@
               "type": "object",
               "additionalProperties": true,
               "title": "What the write answered"
+            },
+            "usage": {
+              "type": "object",
+              "additionalProperties": true,
+              "title": "The spend usage of this commit",
+              "description": "For a spend action, the structured usage report: uncharged or uncertain with estimates, measured ledger counters, metered and charged status and reconciliation."
             }
           },
           "required": [
             "input"
           ],
           "additionalProperties": true
+        },
+        "appliesTo": {
+          "sources": [
+            "boxd.works"
+          ],
+          "events": [
+            {
+              "kind": "x-boxd/work",
+              "input": {
+                "workId": "ids.workId"
+              },
+              "promptField": "text"
+            }
+          ]
         }
       },
       {
         "id": "boxd.harvest",
-        "effect": "local",
+        "title": "Harvest a work",
+        "description": "Bring a work's sessions, named files, git patch and untracked files back here, replacing the stored transcript only after each copy is verified; a hibernated machine is woken and bills while it runs.",
+        "reversible": false,
+        "effects": [
+          "spend"
+        ],
         "preview": "plan_harvest",
         "commit": "harvest",
         "input": {
@@ -1436,17 +1531,41 @@
               "type": "object",
               "additionalProperties": true,
               "title": "What the write answered"
+            },
+            "usage": {
+              "type": "object",
+              "additionalProperties": true,
+              "title": "The spend usage of this commit",
+              "description": "For a spend action, the structured usage report: uncharged or uncertain with estimates, measured ledger counters, metered and charged status and reconciliation."
             }
           },
           "required": [
             "input"
           ],
           "additionalProperties": true
+        },
+        "appliesTo": {
+          "sources": [
+            "boxd.works"
+          ],
+          "events": [
+            {
+              "kind": "x-boxd/work",
+              "input": {
+                "workId": "ids.workId"
+              }
+            }
+          ]
         }
       },
       {
         "id": "boxd.sleep",
-        "effect": "local",
+        "title": "Sleep a work",
+        "description": "Hibernate the work's machine: it keeps its disk, memory and session and bills only for disk; a shared machine hibernates when every work on it is asleep.",
+        "reversible": false,
+        "effects": [
+          "local"
+        ],
         "preview": "plan_sleep",
         "commit": "sleep",
         "input": {
@@ -1520,17 +1639,41 @@
               "type": "object",
               "additionalProperties": true,
               "title": "What the write answered"
+            },
+            "usage": {
+              "type": "object",
+              "additionalProperties": true,
+              "title": "The spend usage of this commit",
+              "description": "For a spend action, the structured usage report: uncharged or uncertain with estimates, measured ledger counters, metered and charged status and reconciliation."
             }
           },
           "required": [
             "input"
           ],
           "additionalProperties": true
+        },
+        "appliesTo": {
+          "sources": [
+            "boxd.works"
+          ],
+          "events": [
+            {
+              "kind": "x-boxd/work",
+              "input": {
+                "workId": "ids.workId"
+              }
+            }
+          ]
         }
       },
       {
         "id": "boxd.resume",
-        "effect": "spend",
+        "title": "Resume a work",
+        "description": "Wake the work's machine, or rebuild it from its recorded image and saved transcript when it is gone; a rebuild or wake makes the machine bill by the hour.",
+        "reversible": false,
+        "effects": [
+          "spend"
+        ],
         "preview": "plan_resume",
         "commit": "resume",
         "input": {
@@ -1590,17 +1733,41 @@
               "type": "object",
               "additionalProperties": true,
               "title": "What the write answered"
+            },
+            "usage": {
+              "type": "object",
+              "additionalProperties": true,
+              "title": "The spend usage of this commit",
+              "description": "For a spend action, the structured usage report: uncharged or uncertain with estimates, measured ledger counters, metered and charged status and reconciliation."
             }
           },
           "required": [
             "input"
           ],
           "additionalProperties": true
+        },
+        "appliesTo": {
+          "sources": [
+            "boxd.works"
+          ],
+          "events": [
+            {
+              "kind": "x-boxd/work",
+              "input": {
+                "workId": "ids.workId"
+              }
+            }
+          ]
         }
       },
       {
         "id": "boxd.reassign",
-        "effect": "notify",
+        "title": "Reassign a work",
+        "description": "Move an unstarted work's machine to a new work id by renaming and relabelling it, which wakes or reboots the machine and bills by the hour.",
+        "reversible": false,
+        "effects": [
+          "spend"
+        ],
         "preview": "plan_reassign",
         "commit": "reassign",
         "input": {
@@ -1630,6 +1797,7 @@
             },
             "ref": {
               "type": "string",
+              "pattern": "^[A-Za-z0-9._/][A-Za-z0-9._/-]{0,119}$",
               "description": "A branch or tag for the clone.",
               "title": "A branch or tag for the clone"
             },
@@ -1682,17 +1850,42 @@
               "type": "object",
               "additionalProperties": true,
               "title": "What the write answered"
+            },
+            "usage": {
+              "type": "object",
+              "additionalProperties": true,
+              "title": "The spend usage of this commit",
+              "description": "For a spend action, the structured usage report: uncharged or uncertain with estimates, measured ledger counters, metered and charged status and reconciliation."
             }
           },
           "required": [
             "input"
           ],
           "additionalProperties": true
+        },
+        "appliesTo": {
+          "sources": [
+            "boxd.works"
+          ],
+          "events": [
+            {
+              "kind": "x-boxd/work",
+              "input": {
+                "from": "ids.workId"
+              }
+            }
+          ]
         }
       },
       {
         "id": "boxd.golden",
-        "effect": "spend",
+        "title": "Build golden images",
+        "description": "Build, save, prune or list golden and warm images; a builder machine bills by the hour and a prune removes unused images for good.",
+        "reversible": false,
+        "effects": [
+          "spend",
+          "irreversible"
+        ],
         "preview": "plan_golden",
         "commit": "golden",
         "input": {
@@ -1763,6 +1956,12 @@
               "type": "object",
               "additionalProperties": true,
               "title": "What the write answered"
+            },
+            "usage": {
+              "type": "object",
+              "additionalProperties": true,
+              "title": "The spend usage of this commit",
+              "description": "For a spend action, the structured usage report: uncharged or uncertain with estimates, measured ledger counters, metered and charged status and reconciliation."
             }
           },
           "required": [
@@ -1773,7 +1972,12 @@
       },
       {
         "id": "boxd.exec",
-        "effect": "notify",
+        "title": "Run a command on a work",
+        "description": "Run one command with a timeout on a work's machine and return its exit code and redacted output; it asks even at access all, and waking a hibernated machine bills by the hour.",
+        "reversible": false,
+        "effects": [
+          "spend"
+        ],
         "preview": "plan_exec",
         "commit": "exec",
         "input": {
@@ -1825,17 +2029,41 @@
               "type": "object",
               "additionalProperties": true,
               "title": "What the write answered"
+            },
+            "usage": {
+              "type": "object",
+              "additionalProperties": true,
+              "title": "The spend usage of this commit",
+              "description": "For a spend action, the structured usage report: uncharged or uncertain with estimates, measured ledger counters, metered and charged status and reconciliation."
             }
           },
           "required": [
             "input"
           ],
           "additionalProperties": true
+        },
+        "appliesTo": {
+          "sources": [
+            "boxd.works"
+          ],
+          "events": [
+            {
+              "kind": "x-boxd/work",
+              "input": {
+                "workId": "ids.workId"
+              }
+            }
+          ]
         }
       },
       {
         "id": "boxd.drop",
-        "effect": "irreversible",
+        "title": "Drop a work",
+        "description": "Destroy a work's machine and close the work once the harvest and git guard prove every commit, path and session is saved.",
+        "reversible": false,
+        "effects": [
+          "irreversible"
+        ],
         "preview": "plan_drop",
         "commit": "drop",
         "input": {
@@ -1919,12 +2147,31 @@
               "type": "object",
               "additionalProperties": true,
               "title": "What the write answered"
+            },
+            "usage": {
+              "type": "object",
+              "additionalProperties": true,
+              "title": "The spend usage of this commit",
+              "description": "For a spend action, the structured usage report: uncharged or uncertain with estimates, measured ledger counters, metered and charged status and reconciliation."
             }
           },
           "required": [
             "input"
           ],
           "additionalProperties": true
+        },
+        "appliesTo": {
+          "sources": [
+            "boxd.works"
+          ],
+          "events": [
+            {
+              "kind": "x-boxd/work",
+              "input": {
+                "workId": "ids.workId"
+              }
+            }
+          ]
         }
       }
     ],
@@ -1949,12 +2196,12 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
-    "@opencode/client": "2.6.4",
-    "@opencode/plugin": "2.6.4",
-    "@opencode/sdk": "2.6.4",
+    "@opencode/client": "2.6.7",
+    "@opencode/plugin": "2.6.7",
+    "@opencode/sdk": "2.6.7",
     "@types/bun": "1.4.4",
     "@types/node": "24.19.2",
-    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.0.0-beta",
+    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.0.0-beta.1",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "yaml": "2.9.1"
@@ -2002,19 +2249,19 @@
       {
         "name": "boxd.ensure",
         "permission": "boxd_ensure",
-        "effect": "allow",
+        "effect": "ask",
         "readOnly": false
       },
       {
         "name": "boxd.submit",
         "permission": "boxd_submit",
-        "effect": "allow",
+        "effect": "ask",
         "readOnly": false
       },
       {
         "name": "boxd.harvest",
         "permission": "boxd_harvest",
-        "effect": "allow",
+        "effect": "ask",
         "readOnly": false
       },
       {
@@ -2026,19 +2273,19 @@
       {
         "name": "boxd.resume",
         "permission": "boxd_resume",
-        "effect": "allow",
+        "effect": "ask",
         "readOnly": false
       },
       {
         "name": "boxd.reassign",
         "permission": "boxd_reassign",
-        "effect": "allow",
+        "effect": "ask",
         "readOnly": false
       },
       {
         "name": "boxd.golden",
         "permission": "boxd_golden",
-        "effect": "allow",
+        "effect": "ask",
         "readOnly": false
       },
       {
@@ -2050,7 +2297,7 @@
       {
         "name": "boxd.drop",
         "permission": "boxd_drop",
-        "effect": "allow",
+        "effect": "ask",
         "readOnly": false
       },
       {

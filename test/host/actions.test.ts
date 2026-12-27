@@ -1,11 +1,13 @@
-// Every write is a declared action on a real OpenCode 2.6.4 host: the preview is a read tool that writes nothing, and
+// Every write is a declared action on a real OpenCode 2.6.7 host: the preview is a read tool that writes nothing, and
 // the commit takes only the planId the register mints. The host proof here is the pair the contract's §8 describes, run
 // through the real doors, so a manifest, a handler and the register cannot drift apart.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { ACTIONS } from "../../src/handlers/actions.js"
-import { attempt, cleanup, session, startHost } from "./harness.js"
+import { attempt, cleanup, session, startHost as baseStartHost } from "./harness.js"
+const startHost = (input: Parameters<typeof baseStartHost>[0] = {}) =>
+  baseStartHost({ ...input, options: { spendCeiling: { machineHours: 100 }, ...(input.options ?? {}) } })
 
 setDefaultTimeout(120_000)
 afterAll(cleanup)
@@ -16,7 +18,7 @@ const CAPABILITIES = (
   }
 ).capabilities
 
-describe("a declared action on OpenCode 2.6.4", () => {
+describe("a declared action on OpenCode 2.6.7", () => {
   test("registers a tool for every preview and every commit", async () => {
     const host = await startHost()
     try {
@@ -59,11 +61,10 @@ describe("a declared action on OpenCode 2.6.4", () => {
       const refused = await attempt(host, sessionID, "build", "boxd_sleep", "reject", { workId: "another-work" })
       expect(refused.ok).toBe(false)
       expect(refused.error ?? "").toMatch(/planId/)
-      // The plan's work does not exist, so the commit refuses with the work's own code, which proves it ran the plan.
+      // The plan's work does not exist, so the commit refuses before changing anything with its definite code.
       const committed = await attempt(host, sessionID, "build", "boxd_sleep", "always", { planId })
       expect(committed.ok).toBe(false)
-      // The refusal is the contract's error form; a success would answer `{ output: { input, receipt }, trust }`.
-      expect(JSON.stringify(committed)).toContain("never-made")
+      expect(committed.error ?? "").toContain("INPUT_INVALID")
     } finally {
       await host.close()
     }

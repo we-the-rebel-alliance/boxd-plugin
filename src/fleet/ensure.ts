@@ -46,13 +46,16 @@ import { createHash } from "node:crypto"
 import { copyFile, lstat, mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import { guardPaid, notePaid } from "../cost/spend.js"
 import { BoxdError, boxdError, inField, isBoxdError } from "../errors.js"
 import type { RegionChoice } from "../options.js"
 import { assertModel, assertRepo, assertSharedMachine, assertWorkLabels, machineWorkLabels, readWorkLabels, sharedAliasOf, sharedMachineName, workDirectory } from "../names.js"
 import { resolveLaptopPath, rootsOf } from "../paths.js"
 import {
+  EGRESS_ENTRY,
   LIST_MAX_ITEMS,
   LIST_WAIT_CREATED_ABOVE,
+  REF_PATTERN,
   REGIONS,
   REGISTRY_LABELS,
   SIZES,
@@ -108,14 +111,12 @@ export const LEASE_RENEW_MS = 6 * 60 * 60_000
 const ROOT_WALK_STEPS = 16
 
 const WORK_ID = /^[a-z][a-z0-9-]{0,24}$/
-const REF = /^[A-Za-z0-9._/-]{1,120}$/
 const ENV_NAME = /^[A-Z_][A-Z0-9_]{0,63}$/
 const ENV_LIMIT = 64
 const EMAIL = /^[^\s@<>]+@[^\s@<>]+$/
 const ITEM_KEYS = new Set(["workId", "machine", "region", "size", "model", "git", "repo", "ref", "base", "egress", "memory", "directory", "title", "env", "labels", "wait", "repair", "adopt"])
 const EGRESS_LIMIT = 32
-const EGRESS_ENTRY = /^[A-Za-z0-9*._:/-]{1,253}$/
-const MEMORY_ORIGIN = /^https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?$/
+const MEMORY_ORIGIN = /^https:\/\/[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?$/
 
 /**
  * One create at a time: a create's reservation, budget check and record claim run before the next create checks. Without
@@ -237,12 +238,12 @@ export async function parseItem(raw: unknown, services: FleetServices, defaultWa
   let repo: EnsureItem["repo"]
   if (raw.repo !== undefined) {
     const url = await inField(field("repo"), () => (typeof raw.repo === "string" ? assertRepo(raw.repo) : assertRepo("")))
-    if (raw.ref !== undefined && (typeof raw.ref !== "string" || !REF.test(raw.ref) || raw.ref.split("/").includes(".."))) throw invalid(field("ref"), `${field("ref")} must be a branch or tag name.`)
+    if (raw.ref !== undefined && (typeof raw.ref !== "string" || !REF_PATTERN.test(raw.ref) || raw.ref.split("/").includes(".."))) throw invalid(field("ref"), `${field("ref")} must be a branch or tag name not starting with "-".`)
     repo = { url, ...(raw.ref !== undefined ? { ref: raw.ref as string } : {}) }
   }
   let base: string | undefined
   if (raw.base !== undefined) {
-    if (typeof raw.base !== "string" || !REF.test(raw.base) || raw.base.split("/").includes("..")) throw invalid(field("base"), `${field("base")} must be a branch name.`)
+    if (typeof raw.base !== "string" || !REF_PATTERN.test(raw.base) || raw.base.split("/").includes("..")) throw invalid(field("base"), `${field("base")} must be a branch name not starting with "-".`)
     base = raw.base
   }
   let egress: readonly string[] | undefined
@@ -428,7 +429,10 @@ export async function withAgent<T>(machines: Machines, target: ChangeTarget, inp
     if (!input.repair && !ours) {
       throw boxdError("AGENT_UNREACHABLE", `boxd's VM agent on ${target.name} in ${target.region} does not answer, and the plugin has not changed this machine in the last 10 minutes, so it does not reboot it by itself.`)
     }
+    const reboot = { kind: "machine.reboot" as const, workId: input.workId, machine: target.name, region: target.region, ...(record?.size ? { size: record.size } : {}), ...(record?.labels ? { labels: record.labels } : {}), hoursMax: null }
+    await guardPaid(machines.services, op, reboot)
     await machines.services.boxd.reboot(target, op)
+    notePaid(op.call.callId, reboot)
     // A reboot this rule made is the one it allows: the next silence answers AGENT_UNREACHABLE.
     machines.changed.delete(target.machineId)
     return { value: await step(), rebooted: input.repair ? "repair" : "agent-silent" }
@@ -555,11 +559,6 @@ export async function recordPhase(machines: Machines, workId: string, from: Phas
   } catch (error) {
     machines.services.report("events", `The phase change of ${workId} to ${to} was not recorded (${error instanceof Error ? error.message : String(error)}).`)
   }
-}
-
-/** The budget check before a call makes a machine run (§C.5): only with the `budget` option. */
-export async function checkBudget(machines: Machines, op: OpContext): Promise<void> {
-  if (machines.services.options.budget) await machines.services.cost.assertBudget(op.call)
 }
 
 /** This process's creates a listing asked for at `since` cannot show: in flight, or landed after it was asked for. */
@@ -754,6 +753,17 @@ export async function createAt(
     try {
       const lease = options.leaseDays > 0 ? options.leaseDays : undefined
       const ledgerId = await machines.services.ledger.id(op)
+      const create = {
+        kind: "machine.create" as const,
+        workId: input.workId,
+        machine: name,
+        region: input.region,
+        size: input.size ?? options.size,
+        ...(input.labels !== undefined && input.shared === undefined ? { labels: input.labels } : {}),
+        createsMachine: true,
+        hoursMax: null,
+      }
+      await guardPaid(machines.services, op, create)
       const made = await boxd.create(
         {
           kind: "work",
@@ -771,6 +781,7 @@ export async function createAt(
         op,
       )
       landed = true
+      notePaid(op.call.callId, create)
       machines.changed.set(made.id, machines.now())
       return { info: made, owned: made.owned, created: true }
     } catch (error) {
@@ -863,7 +874,10 @@ async function resizeIfIdle(machines: Machines, record: WorkRecord, target: Chan
   if (session === "busy") throw boxdError("SESSION_BUSY", `${record.workId}'s session is running, and a resize to ${size} reboots the machine.`)
   if (session === "unknown") throw boxdError("MACHINE_STARTING", `${record.workId}'s session could not be read yet, so it is not resized to ${size} now.`)
   roomFor(context, TIMEOUTS.resize, "starting", `there is not enough time left in this call for a resize (${TIMEOUTS.resize / 1000} s)`)
+  const resize = { kind: "machine.resize" as const, workId: record.workId, machine: target.name, region: target.region, size, ...(record.labels ? { labels: record.labels } : {}), hoursMax: null }
+  await guardPaid(machines.services, op, resize)
   await machines.services.boxd.resize(target, size, op)
+  notePaid(op.call.callId, resize)
   machines.changed.set(target.machineId, machines.now())
 }
 
@@ -874,7 +888,6 @@ async function settleAdopted(machines: Machines, landed: Landed, record: WorkRec
   const ledgerId = await ledger.id(op)
   const shared = record.slot === true ? sharedAliasOf(record.machine) : undefined
   const asleep = sleeping(landed.owned.status)
-  if (asleep) await checkBudget(machines, op)
   const resizeTo = shared === undefined && item.size && landed.info.size && item.size !== landed.info.size ? item.size : undefined
   let labels: Readonly<Record<string, string>> = landed.info.labels
   await runner.withMachineLock({ id: target.machineId }, op, async () => {
@@ -885,7 +898,10 @@ async function settleAdopted(machines: Machines, landed: Landed, record: WorkRec
     }
     if (asleep) {
       roomFor(context, TIMEOUTS.helperChange, "starting", "there is not enough time left in this call to wake the machine")
+      const wake = { kind: "machine.wake" as const, workId: record.workId, machine: target.name, region: target.region, size: record.size, ...(record.labels ? { labels: record.labels } : {}), hoursMax: null }
+      await guardPaid(machines.services, op, wake)
       await boxd.wake(target, op)
+      notePaid(op.call.callId, wake)
     }
     if (resizeTo) await resizeIfIdle(machines, record, target, resizeTo, context, op)
   })
@@ -1016,7 +1032,17 @@ async function createOrAdopt(machines: Machines, item: EnsureItem, context: Item
   // A new machine: the budget, the region (claimed in the record), the image, then the create there. A create boxd
   // refuses as a region the organisation has not enabled made no machine: the region is ruled out and the work is
   // placed again among the regions that are left, in this same call.
-  await checkBudget(machines, op)
+  const initialRegion = item.region !== undefined && item.region !== "auto" ? item.region : (previous?.region ?? undefined)
+  await guardPaid(machines.services, op, {
+    kind: "machine.create",
+    workId: item.workId,
+    machine: name,
+    ...(initialRegion ? { region: initialRegion } : {}),
+    size,
+    ...(labels ? { labels } : {}),
+    createsMachine: true,
+    hoursMax: null,
+  })
   const used = inUseOf(listing.machines, asked)
   const snapshots = await machines.golden.images(op)
   const allowed = options.regions
@@ -1071,7 +1097,7 @@ async function createOrAdopt(machines: Machines, item: EnsureItem, context: Item
         }
         if (!snapshots.some((row) => row.region === region && row.name === image)) {
           if (options.buildGolden === "never") throw boxdError("GOLDEN_MISSING", `No golden image ${image} in ${region}, and buildGolden is "never".`, { region, size })
-          const built = await context.waiting(() => machines.golden.build({ region, size, base: options.goldenBase, name: image }, { signal: context.signal, until: context.deadline }))
+          const built = await context.waiting(() => machines.golden.build({ region, size, base: options.goldenBase, name: image }, { signal: context.signal, until: context.deadline, callId: op.call.callId }))
           if (built === STILL_BUILDING) return { building: { region, size, image } }
         }
       }
@@ -1130,9 +1156,11 @@ async function known(machines: Machines, record: WorkRecord & { readonly region:
     const target = owned.target
     let woke = false
     if (sleeping(owned.status)) {
-      await checkBudget(machines, op)
       roomFor(context, TIMEOUTS.helperChange, "starting", "there is not enough time left in this call to wake the machine")
+      const wake = { kind: "machine.wake" as const, workId: record.workId, machine: target.name, region: record.region, size: record.size, ...(record.labels ? { labels: record.labels } : {}), hoursMax: null }
+      await guardPaid(machines.services, op, wake)
       await boxd.wake(target, op)
+      notePaid(op.call.callId, wake)
       woke = true
     }
     // Another size: only for an idle session, because a resize reboots.
@@ -1572,12 +1600,14 @@ async function adoptOrphan(machines: Machines, item: Classified, context: ItemCo
   if (holder) return skippedOrphan(item, `machine ${id} is what the open work ${holder.workId} records`, `boxd_ensure({ workId: ${JSON.stringify(holder.workId)} }) converges it`)
 
   if (sleeping(row.status)) {
-    await checkBudget(machines, op)
     if (!context.room(TIMEOUTS.helperChange)) return skippedOrphan(item, "there is not enough time left in this call to wake the machine", 'boxd_ensure({ select: "orphans" }) tries again', "MACHINE_STARTING")
+    const wake = { kind: "machine.wake" as const, workId, machine: row.name, region: row.region, ...(row.size ? { size: row.size } : {}), labels: readWorkLabels(row.labels), hoursMax: null }
+    await guardPaid(machines.services, op, wake)
     await runner.withMachineLock({ id }, op, async () => {
       const owned = await boxd.checkOwned(row.region, row.name as MachineName, id, op)
       await boxd.wake(owned.target, op)
     })
+    notePaid(op.call.callId, wake)
   } else if (row.status !== "running") {
     return skippedOrphan(item, `the machine is ${row.status}`, `boxd machine wake ${row.name} --region ${row.region}, then boxd_ensure({ select: "orphans" })`)
   }
@@ -2115,9 +2145,24 @@ async function restoreRegistry(machines: Machines, input: Record<string, unknown
     const dryRun = input.dryRun === true
     const { manifest, records } = await machines.services.runner.withMachineLock({ id: info.id }, op, async () => {
       const owned = await boxd.checkOwned(info.region, info.name as MachineName, info.id, op)
-      // `machine cp` neither wakes a cold machine nor copies to one still booting: wake it, and wait until it runs.
-      if (sleeping(owned.status)) await boxd.wake(owned.target, op)
-      if (sleeping(owned.status) || owned.status === "starting") await untilRunning(machines.services, owned.target, op)
+      if (dryRun) {
+        // A preview never wakes or waits on a machine: only a registry already running in this call can be read.
+        if (owned.status !== "running") {
+          throw boxdError(owned.status === "starting" ? "MACHINE_STARTING" : "MACHINE_ASLEEP", `${info.name} is ${owned.status}, and a dry run never wakes or waits on a machine; nothing was read or changed.`, {
+            machine: info.name,
+            status: owned.status,
+          })
+        }
+      } else {
+        // `machine cp` neither wakes a cold machine nor copies to one still booting: wake it, and wait until it runs.
+        if (sleeping(owned.status)) {
+          const wake = { kind: "registry.wake" as const, machine: owned.target.name, region: owned.target.region, hoursMax: null }
+          await guardPaid(machines.services, op, wake)
+          await boxd.wake(owned.target, op)
+          notePaid(op.call.callId, wake)
+        }
+        if (sleeping(owned.status) || owned.status === "starting") await untilRunning(machines.services, owned.target, op)
+      }
       return downloadRegistry(boxd, owned.target, chosen.ledgerId, dir, op, dryRun)
     })
     const restored = [...records].sort((left, right) => left.workId.localeCompare(right.workId))

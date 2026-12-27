@@ -9,8 +9,12 @@ import type { WorkRecord } from "../../src/ledger/types.js"
 import type { EnsureResult } from "../../src/results.js"
 import { statusInput, fleetStatus } from "../../src/fleet/status.js"
 import { fakes, T0, work, type Fakes } from "../support/cost-fakes.js"
-import { startWorld } from "../support/fleet-world.js"
-import { startKit, workRecord, type Kit } from "../support/machines-kit.js"
+import { startWorld as baseStartWorld } from "../support/fleet-world.js"
+const startWorld = (input: Parameters<typeof baseStartWorld>[0] = {}) =>
+  baseStartWorld({ ...input, options: { spendCeiling: { machineHours: 1000 }, ...(input.options ?? {}) } })
+import { startKit as baseStartKit, workRecord, type Kit } from "../support/machines-kit.js"
+const startKit = (input: Parameters<typeof baseStartKit>[0] = {}) =>
+  baseStartKit({ ...input, options: { spendCeiling: { machineHours: 1000 }, ...(input.options ?? {}) } })
 
 const tag = { callId: "t", source: "boxd_status" } as const
 const opened: Fakes[] = []

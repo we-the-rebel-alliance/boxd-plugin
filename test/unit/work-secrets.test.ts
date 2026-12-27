@@ -5,7 +5,9 @@ import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } f
 import { dirname, join } from "node:path"
 import { sessionRuns } from "../../src/fleet/sessions.js"
 import type { EnsureResult, ResumeResult } from "../../src/results.js"
-import { startKit, type Kit } from "../support/machines-kit.js"
+import { startKit as baseStartKit, type Kit } from "../support/machines-kit.js"
+const startKit = (input: Parameters<typeof baseStartKit>[0] = {}) =>
+  baseStartKit({ ...input, options: { spendCeiling: { machineHours: 1000 }, ...(input.options ?? {}) } })
 import { tempRoot } from "../support/temp.js"
 
 setDefaultTimeout(60_000)

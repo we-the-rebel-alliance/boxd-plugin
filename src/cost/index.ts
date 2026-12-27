@@ -22,6 +22,7 @@ import { labelMachineCount, machineCounts, matchesLabel, type MachineCounts } fr
 import { basis, money, PUBLIC_RATES } from "./rates.js"
 import { dayBounds, reconcileDay } from "./reconcile.js"
 import { automationState, sharedOf } from "./shared.js"
+import { ceilingOf, ceilingOptionNames, rateQuote, type SpendCeilingInfo, type SpendCeilingReceipt, type SpendFacts } from "./spend.js"
 
 /** How long one `manage usage` read for today is reused. */
 export const USAGE_CACHE_MS = 10 * 60_000
@@ -45,6 +46,10 @@ const counted = (works: readonly WorkSnapshot[]) => works.filter((work) => work.
 export interface CostInternals extends CostPort {
   /** The rates now: the organisation's when usage was read in the last day, else boxd's public ones. */
   rates(): Rates
+  /** The current rate card with the date it was read, for spend previews and guards. */
+  spendInfo(): { readonly rates: Rates; readonly asOf?: string }
+  /** Revalidate the finite spend ceiling and current price before a paid operation. */
+  assertSpend(call: CallTag, facts: SpendFacts): Promise<SpendCeilingReceipt>
   /**
    * Today's boxd machine cost with the unmetered tail, rounded for display, or null with boxd's reason; `raw` is the
    * unrounded figure the budget compares; `estimated` is boxd's own flag on the figure.
@@ -86,11 +91,12 @@ export function ratesOf(cost: CostPort): Rates {
 
 export function createCost(core: CostCore): CostInternals {
   let usage: { readonly day: string; readonly at: number; readonly value: Usage } | undefined
-  let rates: { readonly at: number; readonly value: Rates } | undefined
+  let rates: { readonly at: number; readonly value: Rates; readonly asOf?: string } | undefined
   const now = () => core.clock.now()
   const op = (call: CallTag): OpContext => ({ call, pool: "background" })
 
   const currentRates = (): Rates => (rates && now().getTime() - rates.at <= RATES_CACHE_MS ? rates.value : PUBLIC_RATES.EUR)
+  const currentAsOf = (): string | undefined => (rates && now().getTime() - rates.at <= RATES_CACHE_MS ? rates.asOf : undefined)
 
   async function todayUsage(call: CallTag): Promise<Usage> {
     const day = localMidnight(now())
@@ -104,7 +110,7 @@ export function createCost(core: CostCore): CostInternals {
         return { available: false, reason: `boxd manage usage failed: ${error instanceof Error ? error.message.split("\n")[0]!.slice(0, 160) : String(error)}` } as const
       }
       usage = { day, at: now().getTime(), value }
-      if (value.available) rates = { at: now().getTime(), value: value.rates }
+      if (value.available) rates = { at: now().getTime(), value: value.rates, asOf: value.asOf }
       return value
     })
   }
@@ -128,7 +134,7 @@ export function createCost(core: CostCore): CostInternals {
         return { available: false, reason: `boxd manage usage failed: ${error instanceof Error ? error.message.split("\n")[0]!.slice(0, 160) : String(error)}` } as const
       }
       // The same read refreshes the rates the ledger's estimate is labelled with.
-      if (value.available) rates = { at: now().getTime(), value: value.rates }
+      if (value.available) rates = { at: now().getTime(), value: value.rates, asOf: value.asOf }
       return value
     })
   }
@@ -347,6 +353,96 @@ export function createCost(core: CostCore): CostInternals {
 
   const port: CostInternals = {
     rates: currentRates,
+    spendInfo: () => {
+      const rate = currentRates()
+      const asOf = currentAsOf()
+      return { rates: rate, ...(asOf === undefined ? {} : { asOf }) }
+    },
+    async assertSpend(call: CallTag, facts: SpendFacts): Promise<SpendCeilingReceipt> {
+      const ceiling = ceilingOf(core.options, facts.labels)
+      if (!ceiling.enforceable) {
+        return { info: ceiling }
+      }
+      const quote = rateQuote({ spendInfo: port.spendInfo })
+      if (!quote.priceKnown) throw boxdError("SPEND_UNPRICED", quote.problem, { operation: facts.operation })
+      const labelCaps = ceiling.caps.labels ?? []
+      const needRecords = ceiling.caps.machineHours !== undefined || labelCaps.some((entry) => entry.machineHours !== undefined)
+      const records = needRecords ? await core.ledger.list({ closed: true }, op(call)) : []
+      const at = now()
+      const hours = ceiling.caps.machineHours === undefined ? 0 : hoursTodayOf(records, at)
+      const needDaily = ceiling.caps.daily !== undefined || labelCaps.some((entry) => entry.daily !== undefined)
+      const day = needDaily ? await today(call) : noUsage
+      if (needDaily && day.raw === null) {
+        const optionName = ceilingOptionNames(core.options, "daily")
+        const missing = `The configured limit ${optionName} cannot be measured with this sign-in${day.unavailable ? ` (${day.unavailable})` : ""}; remove ${optionName}, configure machineHours, or sign in as an owner or admin.`
+        throw boxdError("SPEND_UNBOUNDED", missing, { operation: facts.operation, option: optionName, missing })
+      }
+      if (ceiling.caps.machineHours !== undefined) {
+        const cap = ceiling.caps.machineHours
+        if (hours >= cap || (facts.maxHours != null && hours + facts.maxHours > cap)) {
+          const optionName = ceilingOptionNames(core.options, "machineHours")
+          throw boxdError("BUDGET_REACHED", `Today's machine-hours, ${roundHours(hours).toFixed(2)} h${facts.maxHours != null ? `, plus this operation's ${facts.maxHours.toFixed(2)} h bound,` : ""} have reached the configured limit ${optionName} (${roundHours(cap).toFixed(2)} h). A call that would make a machine run is refused.`, {
+            machineHours: { today: roundHours(hours), cap },
+            option: optionName,
+            operation: facts.operation,
+            bound: facts.maxHours ?? null,
+          })
+        }
+      }
+      if (ceiling.caps.daily !== undefined && day.raw !== null) {
+        const cap = ceiling.caps.daily
+        const currency = day.currency ?? currentRates().currency
+        if (day.raw >= cap || (facts.maxCost != null && day.raw + facts.maxCost > cap)) {
+          const optionName = ceilingOptionNames(core.options, "daily")
+          const estimate = day.estimated ? " (boxd's estimate)" : ""
+          throw boxdError("BUDGET_REACHED", `Today's machine cost${estimate}, ${currency} ${(day.machines ?? day.raw).toFixed(2)}${facts.maxCost != null ? `, plus this operation's ${currency} ${facts.maxCost.toFixed(2)} bound,` : ""} has reached the configured limit ${optionName} (${currency} ${cap.toFixed(2)}). A call that would make a machine run is refused.`, {
+            today: day.machines,
+            daily: cap,
+            currency,
+            option: optionName,
+            operation: facts.operation,
+            bound: facts.maxCost ?? null,
+          })
+        }
+      }
+      for (const entry of labelCaps) {
+        const match = budgetLabelMatch(entry.match)
+        if (!match) continue
+        if (entry.machineHours !== undefined) {
+          const used = hoursTodayOf(records, at, match)
+          if (used >= entry.machineHours) {
+            throw boxdError("BUDGET_REACHED", `The label ${entry.match} has run ${roundHours(used).toFixed(2)} h, at the label spend ceiling machineHours ${roundHours(entry.machineHours).toFixed(2)}. A call that would make a machine run is refused.`, {
+              scope: "labels",
+              match: entry.match,
+              inUse: roundHours(used),
+              cap: entry.machineHours,
+              operation: facts.operation,
+            })
+          }
+        }
+        if (entry.daily !== undefined) {
+          const perDay = perDayOf(core.watch.snapshot().works, entry.match)
+          if (perDay >= entry.daily) {
+            throw boxdError("BUDGET_REACHED", `The label ${entry.match} is estimated at ${currentRates().currency} ${perDay.toFixed(2)} per day, at the label spend ceiling daily ${currentRates().currency} ${entry.daily.toFixed(2)}. A call that would make a machine run is refused.`, {
+              scope: "labels",
+              match: entry.match,
+              inUse: money(perDay),
+              cap: entry.daily,
+              operation: facts.operation,
+            })
+          }
+        }
+      }
+      const info: SpendCeilingInfo = {
+        ...ceiling,
+        ...(ceiling.caps.machineHours !== undefined
+          ? { used: { machineHours: roundHours(hours), daily: day.raw }, remaining: { machineHours: Math.max(0, ceiling.caps.machineHours - hours), daily: day.raw === null || ceiling.caps.daily === undefined ? null : Math.max(0, ceiling.caps.daily - day.raw) } }
+          : day.raw !== null && ceiling.caps.daily !== undefined
+            ? { used: { daily: day.raw }, remaining: { daily: Math.max(0, ceiling.caps.daily - day.raw) } }
+            : {}),
+      }
+      return { info }
+    },
     today,
     cachedBudget,
     async block(options, call): Promise<CostBlock> {

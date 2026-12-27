@@ -40,6 +40,10 @@ export interface ErrorFacts {
   readonly cap?: number
   /** `BUDGET_REACHED` for a label cap: the `budget.labels` match it names. */
   readonly match?: string
+  /** `BUDGET_REACHED` / `SPEND_UNBOUNDED`: the operation and the bound that was revalidated. */
+  readonly operation?: string
+  readonly bound?: number | null
+  readonly missing?: string
 }
 
 /** A refusal or failure, in the shape of any answer. */

@@ -22,6 +22,13 @@ export interface BudgetLabel {
   /** The matching works' estimated cost per day, in the organisation's billing currency. */
   readonly daily?: number
 }
+/** A hard finite ceiling for paid machine operations, independent of the warn/refuse budget. */
+export interface SpendCeilingOption {
+  /** Today's machine cost ceiling in the organisation's billing currency. */
+  readonly daily?: number
+  /** Today's running machine-hours ceiling for this ledger's works. */
+  readonly machineHours?: number
+}
 export interface Budget {
   /** Machine cost per day, in the organisation's billing currency, when set. */
   readonly daily?: number
@@ -124,6 +131,8 @@ export interface Options {
   readonly leaseDays: number
   /** Machine cost per day, warned about or refused at (§C.5); none by default. */
   readonly budget?: Budget
+  /** A hard finite ceiling for paid machine work; a budget with action refuse and daily or machineHours also qualifies. */
+  readonly spendCeiling?: SpendCeilingOption
 }
 
 export const DEFAULT_OPTIONS: Options = {
@@ -191,6 +200,8 @@ const ACCEPTED = {
   leaseDays: "a whole number of days, 0 or more (0, off, by default)",
   budget:
     'an object with "action" ("warn" or "refuse") and at least one positive cap: "daily" in the organisation\'s billing currency, "machineHours" in this ledger\'s running hours per local day, "machines" this ledger may hold, "orgMachines", the organisation\'s machine count, or "labels", an array of { match, machines?, machineHours?, daily? } with match one "product=value", "role=value", "feature=value" or "task=value" label',
+  spendCeiling:
+    'an object with at least one positive hard cap for paid machine work: "daily" in the organisation\'s billing currency or "machineHours" in this ledger\'s running hours per local day (no default; without a finite ceiling paid operations refuse and uncharged paths still work)',
 } as const satisfies Record<keyof Options, string>
 
 const EXAMPLE = `"plugins": [{ "package": "github:we-the-rebel-alliance/boxd-plugin#v<version>", "options": { "region": "auto", "size": "2x8" } }]`
@@ -386,6 +397,22 @@ export function parseOptions(raw: unknown): Options {
     }
   }
 
+  let spendCeiling: SpendCeilingOption | undefined
+  if (input.spendCeiling !== undefined) {
+    const raw = input.spendCeiling
+    if (!isObject(raw)) throw wrong("spendCeiling", raw)
+    if (Object.keys(raw).some((key) => key !== "daily" && key !== "machineHours")) throw wrong("spendCeiling", raw)
+    if (raw.daily !== undefined && (typeof raw.daily !== "number" || !Number.isFinite(raw.daily) || raw.daily <= 0)) throw wrong("spendCeiling", raw)
+    if (raw.machineHours !== undefined && (typeof raw.machineHours !== "number" || !Number.isFinite(raw.machineHours) || raw.machineHours <= 0)) throw wrong("spendCeiling", raw)
+    if (raw.daily === undefined && raw.machineHours === undefined) {
+      throw invalid('The option "spendCeiling" must set at least one of "daily" or "machineHours"')
+    }
+    spendCeiling = {
+      ...(raw.daily !== undefined ? { daily: raw.daily as number } : {}),
+      ...(raw.machineHours !== undefined ? { machineHours: raw.machineHours as number } : {}),
+    }
+  }
+
   return {
     access,
     allowedRoots: allowedRoots as readonly string[],
@@ -411,5 +438,6 @@ export function parseOptions(raw: unknown): Options {
     orphanHours: wholeNumber("orphanHours", input.orphanHours, 1),
     leaseDays: wholeNumber("leaseDays", input.leaseDays, 0),
     ...(budget ? { budget } : {}),
+    ...(spendCeiling ? { spendCeiling } : {}),
   }
 }

@@ -18,6 +18,7 @@
 import { createHash, randomBytes } from "node:crypto"
 import { lstat, readdir, readFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
+import { guardPaid, notePaid } from "../cost/spend.js"
 import { BoxdError, boxdError, isBoxdError } from "../errors.js"
 import { digestFile, ensureDir, errnoOf, exists, remove, writeJsonAtomic, type Digest } from "../ledger/fsx.js"
 import { acquireLock, type LockHandle } from "../ledger/lock.js"
@@ -67,9 +68,14 @@ interface Entry {
   readonly stamp: FileStamp
 }
 
+export interface RegistrySyncOptions {
+  /** Whether this sync may create a new registry machine when none exists. Defaults to true for direct callers. */
+  readonly create?: boolean
+}
+
 export interface Registry {
-  /** One copy attempt: ensure the machine, then copy whatever changed. Never throws. */
-  sync(context: OpContext): Promise<void>
+  /** One copy attempt: adopt or (when allowed) make the machine, then copy whatever changed. Never throws. */
+  sync(context: OpContext, options?: RegistrySyncOptions): Promise<void>
   /** What status shows, or undefined until the first attempt. */
   status(): RegistryStatus | undefined
 }
@@ -186,22 +192,27 @@ export function createRegistry(core: RegistryCore): Registry {
   }
 
   /**
-   * The registry machine, adopted when it exists and made in `region` when it does not. A create boxd refuses as a
-   * region the organisation has not enabled made no machine: the region is ruled out and the registry is placed in the
-   * next enabled region in this same attempt, rather than failing every sweep on it.
+   * The registry machine, adopted when it exists and (when `allowCreate` is true) made in `region` when it does not. A
+   * create boxd refuses as a region the organisation has not enabled made no machine: the region is ruled out and the
+   * registry is placed in the next enabled region in this same attempt, rather than failing every sweep on it.
    */
-  async function ensureMachine(region: Region, ledgerId: string, context: OpContext): Promise<Ensured> {
+  async function ensureMachine(region: Region, ledgerId: string, context: OpContext, allowCreate: boolean): Promise<Ensured | undefined> {
     const name = `${REGISTRY_PREFIX}${ledgerId}` as MachineName
     const listing = await core.boxd.list({ maxAgeMs: TIMEOUTS.phaseListingMaxAgeMs }, context)
     const row = rowOf(listing.machines, ledgerId)
     if (row) return adopt(row.region, ledgerId, context)
+    if (!allowCreate) return undefined
     const tried = new Set<Region>()
     for (let where: Region | undefined = region; where !== undefined; where = enabled().find((candidate) => !tried.has(candidate))) {
       tried.add(where)
       try {
-        const created = await core.runner.withMachineLock({ create: { region: where, name } }, context, () =>
-          core.boxd.create({ kind: "registry", region: where, name, ledger: ledgerId }, context),
-        )
+        const create = { kind: "registry.create" as const, machine: name, region: where, createsMachine: true, hoursMax: null }
+        const created = await core.runner.withMachineLock({ create: { region: where, name } }, context, async () => {
+          await guardPaid(core, context, create)
+          const made = await core.boxd.create({ kind: "registry", region: where, name, ledger: ledgerId }, context)
+          notePaid(context.call.callId, create)
+          return made
+        })
         return { target: created.owned.target, status: created.owned.status, configured: false }
       } catch (error) {
         // Another process sharing this ledger made this ledger's registry between the listing and the create: take it.
@@ -234,7 +245,12 @@ export function createRegistry(core: RegistryCore): Registry {
    * so an idle registry stays hibernated (boxd-plugin#246). The caller holds the machine lock.
    */
   async function readyForCopy(ensured: Ensured, context: OpContext): Promise<void> {
-    if (asleep(ensured.status)) await core.boxd.wake(ensured.target, context)
+    if (asleep(ensured.status)) {
+      const wake = { kind: "registry.wake" as const, machine: ensured.target.name, region: ensured.target.region, hoursMax: null }
+      await guardPaid(core, context, wake)
+      await core.boxd.wake(ensured.target, context)
+      notePaid(context.call.callId, wake)
+    }
     if (asleep(ensured.status) || ensured.status === "starting") await untilRunning(core, ensured.target, context)
   }
 
@@ -347,14 +363,14 @@ export function createRegistry(core: RegistryCore): Registry {
   }
 
   /** The whole copy, holding `registry.lock` so no other process sharing this ledger copies at the same time. Never throws. */
-  async function attempt(context: OpContext): Promise<void> {
+  async function attempt(context: OpContext, allowCreate: boolean): Promise<void> {
     let lock: LockHandle | null = null
     try {
       await ensureDir(core.ledgerRoot)
       lock = await acquireLock(lockPath(), { purpose: "registry", waitMs: 0, ...(context.signal ? { signal: context.signal } : {}) })
       // Another live process is copying this ledger now: it has this tick's work, and its next one has the next change.
       if (!lock) return
-      await copy(context)
+      await copy(context, allowCreate)
       // Only the holder writes `registry.json`: one taken over meanwhile has its own state, and this one would undo it.
       if (await lock.holds()) await save()
       core.report("registry", undefined)
@@ -374,9 +390,11 @@ export function createRegistry(core: RegistryCore): Registry {
   }
 
   /** One pass under the lock: read the state as it is on disk, then copy whatever changed. Throws on failure. */
-  async function copy(context: OpContext): Promise<void> {
+  async function copy(context: OpContext, allowCreate: boolean): Promise<void> {
     // The state another process may have written since this one last read it: its files never move twice.
     await load()
+    // Without permission to create a registry, stay idle until one exists (no boxd listing or machine creation).
+    if (!allowCreate && !state) return
     startedAt ??= now().getTime()
     const records = await core.ledger.list({ closed: true }, context)
     // The first work that names a region makes the registry; before that there is no region to place it in.
@@ -390,7 +408,8 @@ export function createRegistry(core: RegistryCore): Registry {
     }
     const ledgerId = await core.ledger.id(context)
     if (state && state.ledgerId !== ledgerId) state = undefined
-    const ensured = await ensureMachine(region, ledgerId, context)
+    const ensured = await ensureMachine(region, ledgerId, context, allowCreate)
+    if (!ensured) return
     const configured = await configure(ensured.target, ensured.configured, context)
     // A copy state belongs to one machine: a new or replaced registry starts empty and receives the whole ledger.
     const previous = state?.ledgerId === ledgerId && state.machine.id === ensured.target.machineId ? state : undefined
@@ -435,9 +454,10 @@ export function createRegistry(core: RegistryCore): Registry {
   }
 
   return {
-    async sync(context) {
+    async sync(context, options) {
       if (running) return running
-      running = attempt(context).finally(() => {
+      const allowCreate = options?.create ?? true
+      running = attempt(context, allowCreate).finally(() => {
         running = undefined
       })
       return running

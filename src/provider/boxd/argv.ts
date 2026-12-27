@@ -7,7 +7,7 @@
 import { boxdError } from "../../errors.js"
 import { machineWorkLabels } from "../../names.js"
 import type { ChangeTarget, CreateBuilder, CreateRegistry, CreateWork, MachineId, MachineName, Region, Size } from "../../ports.js"
-import { LABEL_VALUE, LEDGER_LABEL, REGISTRY_LABELS, REGISTRY_PREFIX, SHARED_LABEL, SIZE_VCPU, WORK_LABELS } from "../../ports.js"
+import { EGRESS_ENTRY, LABEL_VALUE, LEDGER_LABEL, REGISTRY_LABELS, REGISTRY_PREFIX, SHARED_LABEL, SIZE_VCPU, WORK_LABELS } from "../../ports.js"
 
 const WORK_ID = /^[a-z][a-z0-9-]{0,24}$/
 const SNAPSHOT = /^[a-z0-9][a-z0-9._-]{0,63}$/
@@ -130,8 +130,13 @@ export function labelSetArgs(target: ChangeTarget, key: string, value: string): 
   return ["machine", "label", "set", idArg(target.machineId), key, value, "--region", target.region]
 }
 
-/** The complete allowlist: `none` alone is an empty one. */
+/** The complete allowlist: `none` alone is an empty one. Every entry is validated again here. */
 export function egressArgs(target: ChangeTarget, hosts: readonly string[]): string[] {
+  for (const host of hosts) {
+    if (typeof host !== "string" || !EGRESS_ENTRY.test(host)) {
+      throw invalid(`The egress entry "${host}" is not a hostname, wildcard or address starting with a letter, digit or "*".`)
+    }
+  }
   const list = hosts.length === 0 ? "none" : hosts.join(",")
   return ["machine", "egress", idArg(target.machineId), list, "--region", target.region]
 }

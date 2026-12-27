@@ -11,6 +11,7 @@
  * per file. A wake adds `machine wake` and, until the guest's OpenCode is up, one `serve` read a second.
  */
 import { randomBytes } from "node:crypto"
+import { guardPaid, notePaid } from "../cost/spend.js"
 import { BoxdError, boxdError } from "../errors.js"
 import type { MovedFile, WorkRecord } from "../ledger/types.js"
 import { assertModel } from "../names.js"
@@ -125,10 +126,12 @@ export async function submitWork(services: Services, item: SubmitItem, context: 
         const woke = asleep(status)
         let deadline = 0
         if (woke) {
-          // A submit is a decision to spend: a reached refuse budget wakes nothing.
-          await services.cost.assertBudget(op.call)
+          // A submit is a decision to spend: the finite ceiling is revalidated before the wake.
+          const wake = { kind: "machine.wake" as const, workId: record.workId, machine: target.name, region: target.region, size: record.size, ...(record.labels ? { labels: record.labels } : {}), hoursMax: null }
+          await guardPaid(services, op, wake)
           deadline = Date.now() + TIMEOUTS.submitStarting
           await services.boxd.wake(target, op)
+          notePaid(op.call.callId, wake)
           await untilRunning(services, target, op)
         }
         // A slot whose work slept has no server after a wake: setup starts that slot alone. A woken machine of its own

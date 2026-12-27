@@ -13,7 +13,9 @@ import { classifyMachines, machineSummary } from "../../src/fleet/orphans.js"
 import { machineCounts } from "../../src/cost/machines.js"
 import type { WorkRecord } from "../../src/ledger/types.js"
 import type { Listing, MachineRow } from "../../src/ports.js"
-import { startWorld, type World } from "../support/fleet-world.js"
+import { startWorld as baseStartWorld, type World } from "../support/fleet-world.js"
+const startWorld = (input: Parameters<typeof baseStartWorld>[0] = {}) =>
+  baseStartWorld({ ...input, options: { spendCeiling: { machineHours: 1000 }, automation: "on", ...(input.options ?? {}) } })
 
 setDefaultTimeout(60_000)
 

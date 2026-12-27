@@ -10,7 +10,9 @@ import { submitWork } from "../../src/fleet/submit.js"
 import type { DoneReport } from "../../src/ports.js"
 import type { JobResult, StatusResult } from "../../src/results.js"
 import { createWatch } from "../../src/watch.js"
-import { startWorld, type World } from "../support/fleet-world.js"
+import { startWorld as baseStartWorld, type World } from "../support/fleet-world.js"
+const startWorld = (input: Parameters<typeof baseStartWorld>[0] = {}) =>
+  baseStartWorld({ ...input, options: { spendCeiling: { machineHours: 1000 }, ...(input.options ?? {}) } })
 
 // A world is real processes on a shared machine: give each test room beyond bun's 5 s default.
 setDefaultTimeout(30_000)

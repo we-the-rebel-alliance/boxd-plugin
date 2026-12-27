@@ -35,7 +35,11 @@
                   "change:idle",
                   "phase:ready"
                 ],
-                "hash": "sha256:a592c4d7ca574dd0ab8af54bc18e22301132133266d71429f156ed0490cf7ba6"
+                "ids": {
+                  "workId": "review-api",
+                  "machine": "oc-review-api"
+                },
+                "hash": "sha256:8dc1c0b8c29b268621319bfff1473d5a7a22e46951f535fab7c5d3bcb43ad0c9"
               },
               {
                 "source": "works",
@@ -52,7 +56,11 @@
                   "change:started",
                   "phase:busy"
                 ],
-                "hash": "sha256:f18a7f5391b26b8bb3e652cd4ed1ecb0cdafb896c088b54fc06f6cd006688abc"
+                "ids": {
+                  "workId": "review-api",
+                  "machine": "oc-review-api"
+                },
+                "hash": "sha256:a1b02af897ac7e307a14037ce855c6f638666927c945e5fb9a508cc98bbbf43a"
               },
               {
                 "source": "works",
@@ -70,7 +78,11 @@
                   "phase:idle",
                   "outcome:completed"
                 ],
-                "hash": "sha256:174a99fc661578d162923cafd14fa4ec3b2595d422ab23a6324f552e7add713d"
+                "ids": {
+                  "workId": "review-api",
+                  "machine": "oc-review-api"
+                },
+                "hash": "sha256:1808cb2133bd9b88931b2bb23d88028a6cf3a6de3c4632745bb0d719b6c3f66e"
               }
             ],
             "cursor": "eyJ2IjoyLCJzIjoid29ya3MiLCJiIjoiNmYxYzlmZWFiOWIzNjgwYSIsInEiOjMsInQiOiIyMDI2LTExLTE2VDAwOjAwOjAwLjAwMFoifQ",
@@ -136,13 +148,90 @@
           "output": {
             "input": {
               "workId": "review-api"
+            },
+            "cost": {
+              "billable": true,
+              "charge": "confirmed",
+              "operations": [
+                {
+                  "kind": "machine.create",
+                  "workId": "review-api",
+                  "machine": "oc-review-api",
+                  "size": "2x8",
+                  "optional": false,
+                  "hoursMax": null,
+                  "hourlyEstimate": 0.0136,
+                  "hourlyMaximum": 0.1756,
+                  "usdMicros": null
+                },
+                {
+                  "kind": "golden.build",
+                  "machine": "golden builder",
+                  "size": "2x8",
+                  "condition": "if the golden image is missing",
+                  "optional": true,
+                  "hoursMax": 2,
+                  "hourlyEstimate": 0.0136,
+                  "hourlyMaximum": 0.1756,
+                  "usdMicros": null
+                }
+              ],
+              "currency": "EUR",
+              "priceKnown": true,
+              "rates": {
+                "vcpuHour": 0.039,
+                "ramGiBHour": 0.012,
+                "diskGiBHour": 0.00008,
+                "ratesSource": "public"
+              },
+              "rateProvenance": {
+                "source": "https://boxd.sh/pricing",
+                "date": "unknown",
+                "basis": "published rate table recorded in this plugin's source",
+                "gap": "the retrieval date of the recorded public rate table is unknown and the live pricing page was not re-fetched; verify it before relying on a long-lived estimate"
+              },
+              "usdMicros": null,
+              "estimate": {
+                "perHour": 0.0272,
+                "basis": "idle estimate at the current rate card and 1 GiB default reading plus 20 GiB disk estimate"
+              },
+              "maximum": {
+                "hours": null,
+                "perHour": 0.3512,
+                "amount": null,
+                "guaranteed": false,
+                "unknown": [
+                  "the operation's running time is not bounded",
+                  "written disk beyond the 20 GiB estimate"
+                ],
+                "usdMicros": null
+              },
+              "ceiling": {
+                "configured": false,
+                "enforceable": false,
+                "source": "none",
+                "caps": {},
+                "missing": "No spendCeiling or refusing budget is set; each paid action asks before running."
+              },
+              "allowed": true,
+              "unknown": [
+                "the retrieval date of the recorded public rate table is unknown and the live pricing page was not re-fetched; verify it before relying on a long-lived estimate",
+                "Written disk is billed per GiB and is estimated at 20 GiB in the maximum, not bounded by it.",
+                "Machine running time continues until it is hibernated or dropped; no call bounds it by itself."
+              ],
+              "notes": []
             }
           },
           "changes": [
-            "Converge the work review-api into a work: create or take its machine oc-<id>, set up its repository and its git identity, and wait for its guest's OpenCode unless wait says otherwise.",
-            "A new machine bills until it is dropped or hibernated, and a golden or warm image is built first when the region and size have none."
+            "NEW oc-review-api (2x8, auto, max EUR 0.18/h)",
+            "Bills by the hour until hibernated or dropped."
           ],
-          "cost": "A machine bills by the hour until it is dropped or hibernated.",
+          "cost": {
+            "kind": "unknown",
+            "unit": "EUR per hour",
+            "estimate": 0.0272,
+            "limit": 0.3512
+          },
           "trust": "untrusted"
         }
       },
@@ -165,12 +254,80 @@
             "input": {
               "workId": "review-api",
               "text": "Review the API and report."
+            },
+            "cost": {
+              "billable": true,
+              "charge": "conditional",
+              "operations": [
+                {
+                  "kind": "machine.wake",
+                  "workId": "review-api",
+                  "machine": "oc-review-api",
+                  "size": "2x8",
+                  "condition": "if the work's machine exists and is asleep",
+                  "optional": true,
+                  "hoursMax": null,
+                  "hourlyEstimate": 0.0136,
+                  "hourlyMaximum": 0.1756,
+                  "usdMicros": null
+                }
+              ],
+              "currency": "EUR",
+              "priceKnown": true,
+              "rates": {
+                "vcpuHour": 0.039,
+                "ramGiBHour": 0.012,
+                "diskGiBHour": 0.00008,
+                "ratesSource": "public"
+              },
+              "rateProvenance": {
+                "source": "https://boxd.sh/pricing",
+                "date": "unknown",
+                "basis": "published rate table recorded in this plugin's source",
+                "gap": "the retrieval date of the recorded public rate table is unknown and the live pricing page was not re-fetched; verify it before relying on a long-lived estimate"
+              },
+              "usdMicros": null,
+              "estimate": {
+                "perHour": 0.0136,
+                "basis": "idle estimate at the current rate card and 1 GiB default reading plus 20 GiB disk estimate"
+              },
+              "maximum": {
+                "hours": null,
+                "perHour": 0.1756,
+                "amount": null,
+                "guaranteed": false,
+                "unknown": [
+                  "the operation's running time is not bounded",
+                  "written disk beyond the 20 GiB estimate"
+                ],
+                "usdMicros": null
+              },
+              "ceiling": {
+                "configured": false,
+                "enforceable": false,
+                "source": "none",
+                "caps": {},
+                "missing": "No spendCeiling or refusing budget is set; each paid action asks before running."
+              },
+              "allowed": true,
+              "unknown": [
+                "the retrieval date of the recorded public rate table is unknown and the live pricing page was not re-fetched; verify it before relying on a long-lived estimate",
+                "Written disk is billed per GiB and is estimated at 20 GiB in the maximum, not bounded by it.",
+                "Machine running time continues until it is hibernated or dropped; no call bounds it by itself."
+              ],
+              "notes": []
             }
           },
           "changes": [
-            "Copy 0 files into the tree, then admit the prompt \"Review the API and report.\" on the work review-api guest OpenCode in mode steer.",
-            "The guest's model runs it and reaches this machine only through the notice configured in \"notices\"."
+            "PROMPT oc-review-api (steer, max EUR 0.18/h): \"Review the API and report.\"",
+            "The guest's model runs it and reaches this machine only through configured notices."
           ],
+          "cost": {
+            "kind": "unknown",
+            "unit": "EUR per hour",
+            "estimate": 0.0136,
+            "limit": 0.1756
+          },
           "trust": "untrusted"
         }
       },
@@ -193,12 +350,80 @@
           "output": {
             "input": {
               "workId": "review-api"
+            },
+            "cost": {
+              "billable": true,
+              "charge": "conditional",
+              "operations": [
+                {
+                  "kind": "machine.wake",
+                  "workId": "review-api",
+                  "machine": "oc-review-api",
+                  "size": "2x8",
+                  "condition": "if the work's machine exists and is asleep",
+                  "optional": true,
+                  "hoursMax": null,
+                  "hourlyEstimate": 0.0136,
+                  "hourlyMaximum": 0.1756,
+                  "usdMicros": null
+                }
+              ],
+              "currency": "EUR",
+              "priceKnown": true,
+              "rates": {
+                "vcpuHour": 0.039,
+                "ramGiBHour": 0.012,
+                "diskGiBHour": 0.00008,
+                "ratesSource": "public"
+              },
+              "rateProvenance": {
+                "source": "https://boxd.sh/pricing",
+                "date": "unknown",
+                "basis": "published rate table recorded in this plugin's source",
+                "gap": "the retrieval date of the recorded public rate table is unknown and the live pricing page was not re-fetched; verify it before relying on a long-lived estimate"
+              },
+              "usdMicros": null,
+              "estimate": {
+                "perHour": 0.0136,
+                "basis": "idle estimate at the current rate card and 1 GiB default reading plus 20 GiB disk estimate"
+              },
+              "maximum": {
+                "hours": null,
+                "perHour": 0.1756,
+                "amount": null,
+                "guaranteed": false,
+                "unknown": [
+                  "the operation's running time is not bounded",
+                  "written disk beyond the 20 GiB estimate"
+                ],
+                "usdMicros": null
+              },
+              "ceiling": {
+                "configured": false,
+                "enforceable": false,
+                "source": "none",
+                "caps": {},
+                "missing": "No spendCeiling or refusing budget is set; each paid action asks before running."
+              },
+              "allowed": true,
+              "unknown": [
+                "the retrieval date of the recorded public rate table is unknown and the live pricing page was not re-fetched; verify it before relying on a long-lived estimate",
+                "Written disk is billed per GiB and is estimated at 20 GiB in the maximum, not bounded by it.",
+                "Machine running time continues until it is hibernated or dropped; no call bounds it by itself."
+              ],
+              "notes": []
             }
           },
           "changes": [
-            "Export the work review-api sessions, copy 0 paths back here, and store its git patch and untracked files.",
-            "The last good copy is replaced only once the new one is verified."
+            "HARVEST oc-review-api (0 paths) (max EUR 0.18/h).",
+            "Exports sessions, git patch and untracked files back here; replaces the last good copy only once verified."
           ],
+          "cost": {
+            "kind": "unknown",
+            "unit": "EUR per hour",
+            "estimate": 0.0136,
+            "limit": 0.1756
+          },
           "trust": "untrusted"
         }
       },
@@ -223,7 +448,8 @@
             }
           },
           "changes": [
-            "Hibernate the work review-api machine: it keeps its disk, memory and session, bills only for disk, and the next submit wakes it."
+            "HIBERNATE oc-review-api (keeps disk, memory and session).",
+            "Bills only for disk; the next submit wakes it."
           ],
           "trust": "untrusted"
         }
@@ -246,13 +472,92 @@
           "output": {
             "input": {
               "workId": "review-api"
+            },
+            "cost": {
+              "billable": true,
+              "charge": "conditional",
+              "operations": [
+                {
+                  "kind": "machine.wake",
+                  "workId": "review-api",
+                  "machine": "oc-review-api",
+                  "size": "2x8",
+                  "condition": "if the work exists and its machine is asleep",
+                  "optional": true,
+                  "hoursMax": null,
+                  "hourlyEstimate": 0.0136,
+                  "hourlyMaximum": 0.1756,
+                  "usdMicros": null
+                },
+                {
+                  "kind": "machine.create",
+                  "workId": "review-api",
+                  "machine": "oc-review-api",
+                  "size": "2x8",
+                  "condition": "if the work exists and its machine is gone",
+                  "optional": true,
+                  "hoursMax": null,
+                  "hourlyEstimate": 0.0136,
+                  "hourlyMaximum": 0.1756,
+                  "usdMicros": null
+                }
+              ],
+              "currency": "EUR",
+              "priceKnown": true,
+              "rates": {
+                "vcpuHour": 0.039,
+                "ramGiBHour": 0.012,
+                "diskGiBHour": 0.00008,
+                "ratesSource": "public"
+              },
+              "rateProvenance": {
+                "source": "https://boxd.sh/pricing",
+                "date": "unknown",
+                "basis": "published rate table recorded in this plugin's source",
+                "gap": "the retrieval date of the recorded public rate table is unknown and the live pricing page was not re-fetched; verify it before relying on a long-lived estimate"
+              },
+              "usdMicros": null,
+              "estimate": {
+                "perHour": 0.0272,
+                "basis": "idle estimate at the current rate card and 1 GiB default reading plus 20 GiB disk estimate"
+              },
+              "maximum": {
+                "hours": null,
+                "perHour": 0.3512,
+                "amount": null,
+                "guaranteed": false,
+                "unknown": [
+                  "the operation's running time is not bounded",
+                  "written disk beyond the 20 GiB estimate"
+                ],
+                "usdMicros": null
+              },
+              "ceiling": {
+                "configured": false,
+                "enforceable": false,
+                "source": "none",
+                "caps": {},
+                "missing": "No spendCeiling or refusing budget is set; each paid action asks before running."
+              },
+              "allowed": true,
+              "unknown": [
+                "the retrieval date of the recorded public rate table is unknown and the live pricing page was not re-fetched; verify it before relying on a long-lived estimate",
+                "Written disk is billed per GiB and is estimated at 20 GiB in the maximum, not bounded by it.",
+                "Machine running time continues until it is hibernated or dropped; no call bounds it by itself."
+              ],
+              "notes": []
             }
           },
           "changes": [
-            "Wake the work review-api machine, or rebuild it from its recorded image and import its saved transcript when it is gone.",
-            "A rebuild creates a machine, which bills until it is dropped or hibernated."
+            "REBUILD/RESUME oc-review-api (max EUR 0.35/h).",
+            "Wakes a hibernated machine, or rebuilds a gone one from its recorded image and saved transcript."
           ],
-          "cost": "A machine bills by the hour until it is dropped or hibernated.",
+          "cost": {
+            "kind": "unknown",
+            "unit": "EUR per hour",
+            "estimate": 0.0272,
+            "limit": 0.3512
+          },
           "trust": "untrusted"
         }
       },
@@ -275,12 +580,80 @@
             "input": {
               "from": "review-api",
               "to": "review-docs"
+            },
+            "cost": {
+              "billable": true,
+              "charge": "conditional",
+              "operations": [
+                {
+                  "kind": "machine.rename",
+                  "workId": "review-api",
+                  "machine": "oc-review-api",
+                  "size": "2x8",
+                  "condition": "if this is an open work with a recorded machine",
+                  "optional": true,
+                  "hoursMax": null,
+                  "hourlyEstimate": 0.0136,
+                  "hourlyMaximum": 0.1756,
+                  "usdMicros": null
+                }
+              ],
+              "currency": "EUR",
+              "priceKnown": true,
+              "rates": {
+                "vcpuHour": 0.039,
+                "ramGiBHour": 0.012,
+                "diskGiBHour": 0.00008,
+                "ratesSource": "public"
+              },
+              "rateProvenance": {
+                "source": "https://boxd.sh/pricing",
+                "date": "unknown",
+                "basis": "published rate table recorded in this plugin's source",
+                "gap": "the retrieval date of the recorded public rate table is unknown and the live pricing page was not re-fetched; verify it before relying on a long-lived estimate"
+              },
+              "usdMicros": null,
+              "estimate": {
+                "perHour": 0.0136,
+                "basis": "idle estimate at the current rate card and 1 GiB default reading plus 20 GiB disk estimate"
+              },
+              "maximum": {
+                "hours": null,
+                "perHour": 0.1756,
+                "amount": null,
+                "guaranteed": false,
+                "unknown": [
+                  "the operation's running time is not bounded",
+                  "written disk beyond the 20 GiB estimate"
+                ],
+                "usdMicros": null
+              },
+              "ceiling": {
+                "configured": false,
+                "enforceable": false,
+                "source": "none",
+                "caps": {},
+                "missing": "No spendCeiling or refusing budget is set; each paid action asks before running."
+              },
+              "allowed": true,
+              "unknown": [
+                "the retrieval date of the recorded public rate table is unknown and the live pricing page was not re-fetched; verify it before relying on a long-lived estimate",
+                "Written disk is billed per GiB and is estimated at 20 GiB in the maximum, not bounded by it.",
+                "Machine running time continues until it is hibernated or dropped; no call bounds it by itself."
+              ],
+              "notes": []
             }
           },
           "changes": [
-            "Rename and relabel the machine of the work review-api to the work review-docs.",
-            "The rename reboots the machine, and it is refused unless the work has no session, no uploaded files and a clean tree."
+            "RENAME oc-review-api -> oc-review-docs.",
+            "Wakes or reboots the machine and bills hourly; refused unless no session, no uploaded files and a clean tree."
           ],
+          "cost": {
+            "kind": "unknown",
+            "unit": "EUR per hour",
+            "estimate": 0.0136,
+            "limit": 0.1756
+          },
           "trust": "untrusted"
         }
       },
@@ -304,13 +677,79 @@
             "input": {
               "region": "fra",
               "size": "2x8"
+            },
+            "cost": {
+              "billable": true,
+              "charge": "conditional",
+              "operations": [
+                {
+                  "kind": "golden.build",
+                  "machine": "golden builder",
+                  "region": "fra",
+                  "size": "2x8",
+                  "condition": "if the golden image is missing",
+                  "optional": true,
+                  "hoursMax": 2,
+                  "hourlyEstimate": 0.0136,
+                  "hourlyMaximum": 0.1756,
+                  "usdMicros": null
+                }
+              ],
+              "currency": "EUR",
+              "priceKnown": true,
+              "rates": {
+                "vcpuHour": 0.039,
+                "ramGiBHour": 0.012,
+                "diskGiBHour": 0.00008,
+                "ratesSource": "public"
+              },
+              "rateProvenance": {
+                "source": "https://boxd.sh/pricing",
+                "date": "unknown",
+                "basis": "published rate table recorded in this plugin's source",
+                "gap": "the retrieval date of the recorded public rate table is unknown and the live pricing page was not re-fetched; verify it before relying on a long-lived estimate"
+              },
+              "usdMicros": null,
+              "estimate": {
+                "perHour": 0.0136,
+                "basis": "idle estimate at the current rate card and 1 GiB default reading plus 20 GiB disk estimate"
+              },
+              "maximum": {
+                "hours": 2,
+                "perHour": 0.1756,
+                "amount": 0.3512,
+                "guaranteed": false,
+                "unknown": [
+                  "written disk beyond the 20 GiB estimate"
+                ],
+                "usdMicros": null
+              },
+              "ceiling": {
+                "configured": false,
+                "enforceable": false,
+                "source": "none",
+                "caps": {},
+                "missing": "No spendCeiling or refusing budget is set; each paid action asks before running."
+              },
+              "allowed": true,
+              "unknown": [
+                "the retrieval date of the recorded public rate table is unknown and the live pricing page was not re-fetched; verify it before relying on a long-lived estimate",
+                "Written disk is billed per GiB and is estimated at 20 GiB in the maximum, not bounded by it."
+              ],
+              "notes": []
             }
           },
           "changes": [
-            "Build, save, prune or list golden and warm images in fra at 2x8.",
-            "A build runs on a short-lived builder machine, which bills until it is removed, and never saves a work's machine."
+            "BUILD golden image in fra at 2x8 (max EUR 0.18/h).",
+            "Runs on a short-lived builder machine (2 h delete timer); removes it after saving."
           ],
-          "cost": "A machine bills by the hour until it is dropped or hibernated.",
+          "cost": {
+            "kind": "unknown",
+            "unit": "EUR per hour",
+            "estimate": 0.0136,
+            "limit": 0.1756,
+            "note": "bounded at 2 h (max EUR 0.3512)"
+          },
           "trust": "untrusted"
         }
       },
@@ -338,12 +777,80 @@
                 "status",
                 "--short"
               ]
+            },
+            "cost": {
+              "billable": true,
+              "charge": "conditional",
+              "operations": [
+                {
+                  "kind": "machine.wake",
+                  "workId": "review-api",
+                  "machine": "oc-review-api",
+                  "size": "2x8",
+                  "condition": "if the work's machine exists and is asleep",
+                  "optional": true,
+                  "hoursMax": null,
+                  "hourlyEstimate": 0.0136,
+                  "hourlyMaximum": 0.1756,
+                  "usdMicros": null
+                }
+              ],
+              "currency": "EUR",
+              "priceKnown": true,
+              "rates": {
+                "vcpuHour": 0.039,
+                "ramGiBHour": 0.012,
+                "diskGiBHour": 0.00008,
+                "ratesSource": "public"
+              },
+              "rateProvenance": {
+                "source": "https://boxd.sh/pricing",
+                "date": "unknown",
+                "basis": "published rate table recorded in this plugin's source",
+                "gap": "the retrieval date of the recorded public rate table is unknown and the live pricing page was not re-fetched; verify it before relying on a long-lived estimate"
+              },
+              "usdMicros": null,
+              "estimate": {
+                "perHour": 0.0136,
+                "basis": "idle estimate at the current rate card and 1 GiB default reading plus 20 GiB disk estimate"
+              },
+              "maximum": {
+                "hours": null,
+                "perHour": 0.1756,
+                "amount": null,
+                "guaranteed": false,
+                "unknown": [
+                  "the operation's running time is not bounded",
+                  "written disk beyond the 20 GiB estimate"
+                ],
+                "usdMicros": null
+              },
+              "ceiling": {
+                "configured": false,
+                "enforceable": false,
+                "source": "none",
+                "caps": {},
+                "missing": "No spendCeiling or refusing budget is set; each paid action asks before running."
+              },
+              "allowed": true,
+              "unknown": [
+                "the retrieval date of the recorded public rate table is unknown and the live pricing page was not re-fetched; verify it before relying on a long-lived estimate",
+                "Written disk is billed per GiB and is estimated at 20 GiB in the maximum, not bounded by it.",
+                "Machine running time continues until it is hibernated or dropped; no call bounds it by itself."
+              ],
+              "notes": []
             }
           },
           "changes": [
-            "Run `git status --short` on the work review-api machine and return the exit code and its output.",
-            "It asks even at access all, and it refuses a hibernated machine unless wake is true."
+            "EXEC oc-review-api: `git status --short`",
+            "Asks even at access all; refuses a hibernated machine unless wake is true (max EUR 0.18/h)."
           ],
+          "cost": {
+            "kind": "unknown",
+            "unit": "EUR per hour",
+            "estimate": 0.0136,
+            "limit": 0.1756
+          },
           "trust": "untrusted"
         }
       },
@@ -373,8 +880,8 @@
             }
           },
           "changes": [
-            "Destroy the work review-api machine and close the work.",
-            "Every commit, path and session mark must already be saved or pushed, or the call refuses; once dropped the machine is gone."
+            "DESTROY oc-review-api",
+            "Irreversible: removes the machine and closes the work after drop's safety guard passes."
           ],
           "trust": "untrusted"
         }
@@ -397,13 +904,12 @@
     ],
     "status": {
       "name": "boxd",
-      "version": "0.1.7",
+      "version": "0.0.0-beta",
       "host": {
-        "version": "2.6.4",
-        "range": ">=2.5.1 <2.7.0",
-        "tested": [
-          "2.6.4"
-        ]
+        "version": "2.6.7",
+        "range": "2.6.7",
+        "tested": [],
+        "note": "OpenCode 2.6.7 is the supported target for boxd, and has not been recorded as tested yet."
       },
       "state": "ready",
       "accounts": [],
@@ -412,11 +918,11 @@
     }
   },
   "grants": {
-    "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAVuCHFvXmznlEBt/E0AEGPSefkMGVIe/eAvb1nAwdp2c=\n-----END PUBLIC KEY-----\n",
+    "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAa7jFR6o4xZ3XFkbvt8Ca/HLwRYwXYg8tOJ3BuLlC4xM=\n-----END PUBLIC KEY-----\n",
     "cases": [
       {
         "name": "valid",
-        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL2JveGQtcGx1Z2luIiwiY29uc3VtZXIiOiJleGFtcGxlLWFwcCIsImNhcGFiaWxpdHkiOiJib3hkLmRyb3AiLCJhY2NvdW50IjoiZGVmYXVsdCIsInNjb3BlIjp7fSwiYWN0IjoiYm94ZC5kcm9wIiwiZGlnZXN0Ijoic2hhMjU2OmIxNWZiNWY2MTQxYmZjZDc4NGRkYjE4ZThlNTFhMTNmODdiYTM5ZDFkNzI4NmM0NDY3NzQ4OTFjOTllMDBlZDEiLCJtYW5pZmVzdCI6InNoYTI1NjowMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwiaWF0IjoxNzY1MDAwMDAwLCJleHAiOjE3NjUwMDAwNjAsImp0aSI6Imp0aS1maXh0dXJlLTEiLCJjZm0iOnRydWV9.QGPaZcgHM2LkrdVyMw72ZBkAiI-2MHm00jPLnSIDDiEDRVunnBblTV_QuiZ58ilOJmgzE9EKB9WzxQ7yoPLACg",
+        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL2JveGQtcGx1Z2luIiwiY29uc3VtZXIiOiJleGFtcGxlLWFwcCIsImNhcGFiaWxpdHkiOiJib3hkLmRyb3AiLCJhY2NvdW50IjoiZGVmYXVsdCIsInNjb3BlIjp7fSwiYWN0IjoiYm94ZC5kcm9wIiwiZGlnZXN0Ijoic2hhMjU2OmIxNWZiNWY2MTQxYmZjZDc4NGRkYjE4ZThlNTFhMTNmODdiYTM5ZDFkNzI4NmM0NDY3NzQ4OTFjOTllMDBlZDEiLCJtYW5pZmVzdCI6InNoYTI1NjowMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwiaWF0IjoxNzY1MDAwMDAwLCJleHAiOjE3NjUwMDAwNjAsImp0aSI6Imp0aS1maXh0dXJlLTEiLCJjZm0iOnRydWV9.82zrgpgie9jD8Tw-fzqpVf8wi6fxr6ePSgU2ihwrtYHMtoyacIDNRT48bKZxfks7qoJZCZCY21swiCJDxSFeBQ",
         "input": {
           "workId": "review-api"
         },
@@ -445,7 +951,7 @@
       },
       {
         "name": "wrong-aud",
-        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJzb21lb25lLWVsc2UiLCJjb25zdW1lciI6ImV4YW1wbGUtYXBwIiwiY2FwYWJpbGl0eSI6ImJveGQuZHJvcCIsImFjY291bnQiOiJkZWZhdWx0Iiwic2NvcGUiOnt9LCJhY3QiOiJib3hkLmRyb3AiLCJkaWdlc3QiOiJzaGEyNTY6YjE1ZmI1ZjYxNDFiZmNkNzg0ZGRiMThlOGU1MWExM2Y4N2JhMzlkMWQ3Mjg2YzQ0Njc3NDg5MWM5OWUwMGVkMSIsIm1hbmlmZXN0Ijoic2hhMjU2OjAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAiLCJpYXQiOjE3NjUwMDAwMDAsImV4cCI6MTc2NTAwMDA2MCwianRpIjoianRpLWZpeHR1cmUtMiIsImNmbSI6dHJ1ZX0.pcjtN7_oym0X5PSsIy-jZb3xLnh-X4qAx_weiEboee68j6RfafQVIJIQSBJ9meo7HbgSm3dVB8QEPeN-A4-dBQ",
+        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJzb21lb25lLWVsc2UiLCJjb25zdW1lciI6ImV4YW1wbGUtYXBwIiwiY2FwYWJpbGl0eSI6ImJveGQuZHJvcCIsImFjY291bnQiOiJkZWZhdWx0Iiwic2NvcGUiOnt9LCJhY3QiOiJib3hkLmRyb3AiLCJkaWdlc3QiOiJzaGEyNTY6YjE1ZmI1ZjYxNDFiZmNkNzg0ZGRiMThlOGU1MWExM2Y4N2JhMzlkMWQ3Mjg2YzQ0Njc3NDg5MWM5OWUwMGVkMSIsIm1hbmlmZXN0Ijoic2hhMjU2OjAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAiLCJpYXQiOjE3NjUwMDAwMDAsImV4cCI6MTc2NTAwMDA2MCwianRpIjoianRpLWZpeHR1cmUtMiIsImNmbSI6dHJ1ZX0.-WhiXm_oq9xah1chfa5CXnxYSWOxK0MaWE48Lp8uDg17VaWX8kJJ-QhdwqcBDu11RfdW-mMPoF-0hBWYTuJkAg",
         "input": {
           "workId": "review-api"
         },
@@ -475,7 +981,7 @@
       },
       {
         "name": "replayed",
-        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL2JveGQtcGx1Z2luIiwiY29uc3VtZXIiOiJleGFtcGxlLWFwcCIsImNhcGFiaWxpdHkiOiJib3hkLmRyb3AiLCJhY2NvdW50IjoiZGVmYXVsdCIsInNjb3BlIjp7fSwiYWN0IjoiYm94ZC5kcm9wIiwiZGlnZXN0Ijoic2hhMjU2OmIxNWZiNWY2MTQxYmZjZDc4NGRkYjE4ZThlNTFhMTNmODdiYTM5ZDFkNzI4NmM0NDY3NzQ4OTFjOTllMDBlZDEiLCJtYW5pZmVzdCI6InNoYTI1NjowMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwiaWF0IjoxNzY1MDAwMDAwLCJleHAiOjE3NjUwMDAwNjAsImp0aSI6Imp0aS1maXh0dXJlLTMiLCJjZm0iOnRydWV9.p_WlNNJKI1siXlrWKyi49E_Whz-gBlB84TEGxCag6iPKZBplrSoaaUsRWV1Fqy9gLK-XJCbG0Mu-mMfl-1dKCw",
+        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL2JveGQtcGx1Z2luIiwiY29uc3VtZXIiOiJleGFtcGxlLWFwcCIsImNhcGFiaWxpdHkiOiJib3hkLmRyb3AiLCJhY2NvdW50IjoiZGVmYXVsdCIsInNjb3BlIjp7fSwiYWN0IjoiYm94ZC5kcm9wIiwiZGlnZXN0Ijoic2hhMjU2OmIxNWZiNWY2MTQxYmZjZDc4NGRkYjE4ZThlNTFhMTNmODdiYTM5ZDFkNzI4NmM0NDY3NzQ4OTFjOTllMDBlZDEiLCJtYW5pZmVzdCI6InNoYTI1NjowMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwiaWF0IjoxNzY1MDAwMDAwLCJleHAiOjE3NjUwMDAwNjAsImp0aSI6Imp0aS1maXh0dXJlLTMiLCJjZm0iOnRydWV9.6RygH2Ohi7Bit-hZyflXC9hpRPVVW8N_ZCUUCvLBv1Jzj5aLNI9nZG_sGNTdyx1J5NmK13THHkSyYrFl74wbDw",
         "input": {
           "workId": "review-api"
         },
@@ -507,7 +1013,7 @@
       },
       {
         "name": "expired",
-        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL2JveGQtcGx1Z2luIiwiY29uc3VtZXIiOiJleGFtcGxlLWFwcCIsImNhcGFiaWxpdHkiOiJib3hkLmRyb3AiLCJhY2NvdW50IjoiZGVmYXVsdCIsInNjb3BlIjp7fSwiYWN0IjoiYm94ZC5kcm9wIiwiZGlnZXN0Ijoic2hhMjU2OmIxNWZiNWY2MTQxYmZjZDc4NGRkYjE4ZThlNTFhMTNmODdiYTM5ZDFkNzI4NmM0NDY3NzQ4OTFjOTllMDBlZDEiLCJtYW5pZmVzdCI6InNoYTI1NjowMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwiaWF0IjoxNzY0OTk5ODgwLCJleHAiOjE3NjQ5OTk5NDAsImp0aSI6Imp0aS1maXh0dXJlLTQiLCJjZm0iOnRydWV9.u-n9uwrsAGvxelmgcJ7Din0ATWg8mAZnEH2VKWp0tVM4jelSY_THB17pm1mqiMRJoAB-Pcu9u3VIDMxN-ZytCw",
+        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL2JveGQtcGx1Z2luIiwiY29uc3VtZXIiOiJleGFtcGxlLWFwcCIsImNhcGFiaWxpdHkiOiJib3hkLmRyb3AiLCJhY2NvdW50IjoiZGVmYXVsdCIsInNjb3BlIjp7fSwiYWN0IjoiYm94ZC5kcm9wIiwiZGlnZXN0Ijoic2hhMjU2OmIxNWZiNWY2MTQxYmZjZDc4NGRkYjE4ZThlNTFhMTNmODdiYTM5ZDFkNzI4NmM0NDY3NzQ4OTFjOTllMDBlZDEiLCJtYW5pZmVzdCI6InNoYTI1NjowMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwiaWF0IjoxNzY0OTk5ODgwLCJleHAiOjE3NjQ5OTk5NDAsImp0aSI6Imp0aS1maXh0dXJlLTQiLCJjZm0iOnRydWV9.w0OvPUUW_f0bhEAAeKEgznzPIWG6VHsOL2fReq08PaUFPM7GCYK89DxgKtTxdXEajrX1EMpMuPfEW--LsR0zBQ",
         "input": {
           "workId": "review-api"
         },
@@ -537,7 +1043,7 @@
       },
       {
         "name": "digest-mismatch",
-        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL2JveGQtcGx1Z2luIiwiY29uc3VtZXIiOiJleGFtcGxlLWFwcCIsImNhcGFiaWxpdHkiOiJib3hkLmRyb3AiLCJhY2NvdW50IjoiZGVmYXVsdCIsInNjb3BlIjp7fSwiYWN0IjoiYm94ZC5kcm9wIiwiZGlnZXN0Ijoic2hhMjU2OmIxNWZiNWY2MTQxYmZjZDc4NGRkYjE4ZThlNTFhMTNmODdiYTM5ZDFkNzI4NmM0NDY3NzQ4OTFjOTllMDBlZDEiLCJtYW5pZmVzdCI6InNoYTI1NjowMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwiaWF0IjoxNzY1MDAwMDAwLCJleHAiOjE3NjUwMDAwNjAsImp0aSI6Imp0aS1maXh0dXJlLTUiLCJjZm0iOnRydWV9.hRe79yLS8VkL1hPlq2sKlhUjq28UnPEf3bFY5IHQ6ygYHdlqPJWqyUnMgyvc5JhOwXpyLcsjhXXypsHAodEuDA",
+        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL2JveGQtcGx1Z2luIiwiY29uc3VtZXIiOiJleGFtcGxlLWFwcCIsImNhcGFiaWxpdHkiOiJib3hkLmRyb3AiLCJhY2NvdW50IjoiZGVmYXVsdCIsInNjb3BlIjp7fSwiYWN0IjoiYm94ZC5kcm9wIiwiZGlnZXN0Ijoic2hhMjU2OmIxNWZiNWY2MTQxYmZjZDc4NGRkYjE4ZThlNTFhMTNmODdiYTM5ZDFkNzI4NmM0NDY3NzQ4OTFjOTllMDBlZDEiLCJtYW5pZmVzdCI6InNoYTI1NjowMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwiaWF0IjoxNzY1MDAwMDAwLCJleHAiOjE3NjUwMDAwNjAsImp0aSI6Imp0aS1maXh0dXJlLTUiLCJjZm0iOnRydWV9.0Lxcd4QLa_In3NDaAOBgYqonAgv-lzHlA-rbNfX--nK0G856dIbSAOxTchEs-gDezokWHEt9ILnzlfTBAvfRBg",
         "input": {
           "workId": "another-work"
         },

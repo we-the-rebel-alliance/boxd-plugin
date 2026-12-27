@@ -1,5 +1,5 @@
 // The automation recipes on the docs site: every fenced JavaScript or TypeScript block parses, each scheduled recipe is
-// an OpenCode 2.6.4 CodeAction created with `tools.automation.create`, and its program behaves as its prose says when it
+// an OpenCode 2.6.7 CodeAction created with `tools.automation.create`, and its program behaves as its prose says when it
 // runs with `input` and a stub `tools`. The removed `Automation` type of `@opencode/plugin` never appears.
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
@@ -38,7 +38,7 @@ function recipeOf(code: string): Recipe {
   // The block is one Code Mode call; `tools` is the only global it names.
   const run = new Function("tools", `return (async () => {\n${code}\n})()`)
   void run({ automation: { create } })
-  if (payload === undefined) throw new Error("the block calls no tools.automation.create")
+  if (payload === undefined) throw new Error("the block calls no tools[\"automation\"].create")
   const action = payload.action as Recipe["action"]
   return {
     name: String(payload.name),
@@ -48,7 +48,9 @@ function recipeOf(code: string): Recipe {
   }
 }
 
-const recipes = blocks.filter((block) => block.code.includes("tools.automation.create")).map((block) => recipeOf(block.code))
+const recipes = blocks
+  .filter((block) => block.code.includes("tools.automation.create") || block.code.includes("tools[\"automation\"].create"))
+  .map((block) => recipeOf(block.code))
 
 /** The recipe with this name, so a test names the recipe it means rather than an index. */
 function recipeNamed(name: string): Recipe {

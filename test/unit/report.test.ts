@@ -3,15 +3,17 @@
 import { describe, expect, test } from "bun:test"
 import { statusAnswer } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { boxdError } from "../../src/errors.js"
+import { statusReads } from "../../src/fleet/status.js"
 import { manifest } from "../../src/manifest.js"
 import { readReport, worksSnapshot } from "../../src/status.js"
 import { fleet } from "../support/fleet.js"
+import { startWorld } from "../support/fleet-world.js"
 
 // An invented credential, never a real one: a token the report and status redaction must cut.
 const token = ["ghp", "abcdefghijklmnop123456"].join("_")
 const sources = (over: Partial<Parameters<typeof readReport>[0]> = {}) => ({
-  version: "0.0.0",
-  hostVersion: "2.6.4",
+  version: "0.0.0-beta",
+  hostVersion: "2.6.7",
   access: "all" as const,
   options: {
     access: "all" as const,
@@ -51,15 +53,51 @@ describe("the /boxd report", () => {
     expect(model.report).toMatch(/- Next step: .+/)
   })
 
+  test("a signed-out CLI reports the next sign-in step without credentials or account guesses", async () => {
+    const model = await readReport(sources({ fleet: async () => fleet({ cli: { signedIn: false, version: null, code: "BOXD_MISSING", error: "the boxd CLI is not signed in" } }) }))
+    expect(model.report).toContain("- boxd CLI: not signed in")
+    expect(model.report).toContain("boxd auth login")
+    expect(model.report).not.toContain(token)
+    // Recovery: the next connected read is ready again with no account flow.
+    const recovered = await readReport(sources())
+    expect(recovered.report).toContain("- Connection: connected")
+    expect(recovered.report).toMatch(/- Next step: /)
+  })
+
   test("a connected fleet renders its works, cost and posture", async () => {
     const model = await readReport(sources())
     expect(model.report).toContain("- Connection: connected")
-    expect(model.report).toContain("- Access: every method is allowed without asking")
+    expect(model.report).toContain("- Access: reads and sleep run without asking; every other change asks every time")
     expect(model.report).toContain("- Cost:")
     expect(model.report).toContain('- Regions: default "auto"; allowed "fra", "nyc"')
     expect(model.report).toContain("- Machine classes: 0 works, 0 registries, 0 works in another ledger, 0 kept machines, 0 golden builders, 0 orphans")
     expect(model.report).toContain("- Orphans: none")
     expect(model.report).toContain("- Registry: none yet")
+    expect(model.report).toContain("- OpenCode: 2.6.7 (supported, awaiting stock binary evidence; supported host 2.6.7)")
+  })
+
+  test("the report read through the plugin's own status wiring renders the real cost and machine limit", async () => {
+    const world = await startWorld({ cost: "real" })
+    try {
+      world.counter.fake.update((state) => {
+        state.usage = {
+          currency: "EUR",
+          complete: true,
+          total_cost_micro: 0,
+          rates: { vcpu_hour_micro: 39000, ram_gib_hour_micro: 12000, disk_gib_hour_micro: 80 },
+          machines: [],
+        }
+      })
+      await world.bulk([{ workId: "alpha" }])
+      const reads = statusReads(world.services)
+      const model = await readReport(sources({ fleet: () => reads.fleetRead({ by: "product" }) }))
+      expect(model.report).not.toContain("works list reads only")
+      expect(model.report).toMatch(/- Cost: .*running, .*asleep, ~€.*\/h \(an estimate\)/)
+      expect(model.fleet?.cost).toMatchObject({ currency: "EUR", perHour: { ratesSource: "usage" }, today: { complete: true } })
+      expect(model.fleet?.machines).toMatchObject({ limit: 600, inUse: 1, free: 599 })
+    } finally {
+      await world.dispose()
+    }
   })
 
   test("lists each orphan with its region, status, why and whether a rule may act on it", async () => {
@@ -176,11 +214,16 @@ describe("the works list snapshot", () => {
 })
 
 describe("the contract status answer", () => {
-  test("redacts a problem and reports the host range with no account profiles", () => {
-    const answer = statusAnswer({ manifest, version: "0.0.0", hostVersion: "2.6.4", accounts: [], problems: [`the CLI said ${token}`], unguardedAgents: { ok: true, agents: [] } })
+  test("redacts a problem and reports the host version with no account profiles", () => {
+    const answer = statusAnswer({ manifest, version: "0.0.0-beta", hostVersion: "2.6.7", accounts: [], problems: [`the CLI said ${token}`], unguardedAgents: { ok: true, agents: [] } })
     expect(answer.state).toBe("error")
     expect(answer.nextStep).not.toContain(token)
-    expect(answer.host).toEqual({ version: "2.6.4", range: ">=2.5.1 <2.7.0", tested: ["2.6.4"] })
+    expect(answer.host).toEqual({
+      version: "2.6.7",
+      range: "2.6.7",
+      tested: [],
+      note: "OpenCode 2.6.7 is the supported target for boxd, and has not been recorded as tested yet.",
+    })
     expect(answer.accounts).toEqual([])
   })
 })

@@ -84,6 +84,11 @@ export interface StatusCall {
   readonly tag: CallTag
   readonly signal?: AbortSignal
   readonly guestReads: boolean
+  /**
+   * A works-list snapshot: read only the ledger and machine listing, with no limit, cost, budget, credentials or images
+   * operation. Keeps a free, private works snapshot from reaching metered usage reads.
+   */
+  readonly worksOnly?: boolean
 }
 
 export const DEFAULT_LIMIT = 25
@@ -329,6 +334,16 @@ async function costParts(services: FleetServices, input: StatusInput, tag: CallT
   }
 }
 
+/** A works-list snapshot's local-only cost fields; it never reads metered usage or other cost operations. */
+function localOnlyCost(services: FleetServices): { cost: CostBlock; cleanup: readonly CleanupAction[]; automation: AutomationState; budget?: BudgetState } {
+  return {
+    cost: unavailableCost("not read: the works list reads only the ledger and machine listing"),
+    cleanup: [],
+    automation: automationFallback(services),
+    budget: undefined,
+  }
+}
+
 function unavailableCost(reason: string): CostBlock {
   return {
     currency: "unknown",
@@ -515,11 +530,12 @@ export async function fleetStatus(services: FleetServices, input: StatusInput, c
   }
 
   const tag = call.tag
+  const worksOnly = call.worksOnly === true
   const [limits, costs, secrets, snapshots] = await Promise.all([
-    services.boxd.machineLimit(op()).catch(() => undefined),
-    costParts(services, input, tag, listing),
-    input.include.includes("credentials") ? services.boxd.secrets(op()).then((value) => ({ value }), (error: unknown) => ({ error: reasonOf(error) })) : undefined,
-    input.include.includes("images") ? services.boxd.snapshots(op()).catch(() => undefined) : undefined,
+    worksOnly ? Promise.resolve(undefined) : services.boxd.machineLimit(op()).catch(() => undefined),
+    worksOnly ? Promise.resolve(localOnlyCost(services)) : costParts(services, input, tag, listing),
+    input.include.includes("credentials") && !worksOnly ? services.boxd.secrets(op()).then((value) => ({ value }), (error: unknown) => ({ error: reasonOf(error) })) : undefined,
+    input.include.includes("images") && !worksOnly ? services.boxd.snapshots(op()).catch(() => undefined) : undefined,
   ])
 
   const at = now().getTime()
@@ -703,4 +719,29 @@ export async function fleetStatus(services: FleetServices, input: StatusInput, c
           : {}),
     },
   }
+}
+
+/**
+ * The two status reads setup wires: the plugin status and `/boxd` report read, which keeps every field the caller asks
+ * for, and the works list snapshot, which is works-only so it never reads metered usage, limits, credentials or images.
+ */
+export function statusReads(fleet: FleetServices): {
+  readonly fleetRead: (input?: Record<string, unknown>) => Promise<StatusResult>
+  readonly worksRead: () => Promise<StatusResult>
+} {
+  let reads = 0
+  // The plugin status and the /boxd report want a short attention list, so a call that names neither view nor limit
+  // is cut to 10. A works call takes the schema's own default, which the method's answer documents, and so does a
+  // machines call: its orphan list is bounded by that default unless the caller sets limit.
+  const fleetRead = (input: Record<string, unknown> = {}) => {
+    const works = input.view !== undefined || input.limit !== undefined
+    const machines = Array.isArray(input.include) && (input.include as readonly unknown[]).includes("machines")
+    return fleetStatus(fleet, statusInput({ view: "attention", ...(works || machines ? {} : { limit: 10 }), include: [], ...input }), {
+      tag: { callId: `status-${++reads}`, source: "status-command" },
+      guestReads: false,
+    })
+  }
+  const worksRead = () =>
+    fleetStatus(fleet, { view: "all", limit: 300, include: [], order: "activity" }, { tag: { callId: `list-${++reads}`, source: "status-command" }, guestReads: false, worksOnly: true })
+  return { fleetRead, worksRead }
 }

@@ -12,6 +12,7 @@
  *
  * Package C2 owns this file.
  */
+import { guardPaid, notePaid } from "../cost/spend.js"
 import { boxdError } from "../errors.js"
 import type { MachineId, MachineName, OpContext } from "../ports.js"
 import { redactBlock } from "../redact.js"
@@ -52,12 +53,18 @@ export async function execWork(services: Services, item: ExecItem, context: Work
   let { target, status } = await services.boxd.checkOwned(machine.region, record.machine as MachineName, machine.machineId, op)
   if (asleep(status)) {
     if (!item.wake) throw boxdError("MACHINE_ASLEEP", `${record.machine} is ${status}, and boxd_exec wakes it only with wake: true.`)
-    await services.cost.assertBudget(op.call)
+    const wake = { kind: "machine.wake" as const, workId: record.workId, machine: record.machine, ...(record.region ? { region: record.region } : {}), size: record.size, ...(record.labels ? { labels: record.labels } : {}), hoursMax: null }
+    await guardPaid(services, op, wake)
+    let woke = false
     target = await withTarget(services, record, machine, op, async (owned) => {
-      if (asleep(owned.status)) await services.boxd.wake(owned.target, op)
+      if (asleep(owned.status)) {
+        await services.boxd.wake(owned.target, op)
+        woke = true
+      }
       await untilRunning(services, owned.target, op)
       return owned.target
     })
+    if (woke) notePaid(op.call.callId, wake)
     status = "running"
   }
   if (status === "starting") throw boxdError("MACHINE_STARTING", `${record.machine} is still starting.`)

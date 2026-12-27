@@ -26,6 +26,7 @@
  * goes on for the next call to join. A Stop detaches its own call, and stops the build only when no other call waits.
  */
 import { randomBytes } from "node:crypto"
+import { guardPaid, notePaid } from "../cost/spend.js"
 import { BoxdError, boxdError } from "../errors.js"
 import { assertSnapshot, normaliseRepo, repositoryHash } from "../names.js"
 import { resolveLaptopPath, rootsOf } from "../paths.js"
@@ -111,7 +112,7 @@ export interface Golden {
    * once `until` passes; a warm build waits for a free builder slot in its region and stays unstarted at the bound. A
    * Stop throws `CANCELLED` and stops the build when no other call waits for it.
    */
-  build(input: BuildInput, wait: { readonly signal: AbortSignal; readonly until: number }): Promise<GoldenImage | typeof STILL_BUILDING>
+  build(input: BuildInput, wait: { readonly signal: AbortSignal; readonly until: number; readonly callId: string }): Promise<GoldenImage | typeof STILL_BUILDING>
   /** `boxd_golden`. */
   run(input: Record<string, unknown>, call: CallContext): Promise<GoldenResult>
 }
@@ -268,12 +269,15 @@ export function createGolden(services: FleetServices, settings: { readonly bound
   }
 
   /** Runs `step`; once, when boxd's VM agent does not answer on a machine the build made or resized, reboots and retries. */
-  async function withAgent<T>(target: ChangeTarget, context: OpContext, step: () => Promise<T>): Promise<T> {
+  async function withAgent<T>(target: ChangeTarget, size: Size, context: OpContext, step: () => Promise<T>): Promise<T> {
     try {
       return await step()
     } catch (error) {
       if (!(error instanceof BoxdError) || error.code !== "AGENT_UNREACHABLE") throw error
+      const reboot = { kind: "machine.reboot" as const, machine: target.name, region: target.region, size, hoursMax: 2 }
+      await guardPaid(services, context, reboot)
       await boxd.reboot(target, context)
+      notePaid(context.call.callId, reboot)
       return step()
     }
   }
@@ -281,7 +285,7 @@ export function createGolden(services: FleetServices, settings: { readonly bound
   /** A failure of one step, as the build's own refusal, unless it already says what to do. */
   function stepFailed(step: string, error: unknown): unknown {
     if (!(error instanceof BoxdError)) return error
-    if (["CANCELLED", "GOLDEN_HAS_CREDENTIAL", "GOLDEN_HAS_SLOT", "GOLDEN_BUILD_FAILED", "GOLDEN_MISSING", "MACHINE_LIMIT", "SIZE_UNAVAILABLE", "REGION_DISABLED", "BOXD_MISSING", "PATH_REFUSED", "NAME_INVALID"].includes(error.code)) return error
+    if (["CANCELLED", "GOLDEN_HAS_CREDENTIAL", "GOLDEN_HAS_SLOT", "GOLDEN_BUILD_FAILED", "GOLDEN_MISSING", "MACHINE_LIMIT", "SIZE_UNAVAILABLE", "REGION_DISABLED", "BOXD_MISSING", "PATH_REFUSED", "NAME_INVALID", "BUDGET_REACHED", "SPEND_UNBOUNDED", "SPEND_UNPRICED", "SPEND_CHANGED"].includes(error.code)) return error
     return boxdError("GOLDEN_BUILD_FAILED", `The golden build failed at "${step}": ${error.what}`, { step })
   }
 
@@ -298,9 +302,13 @@ export function createGolden(services: FleetServices, settings: { readonly bound
       const script = setupPath ? await resolveLaptopPath(setupPath, rootsOf(services.projectDirectory, options.allowedRoots)) : undefined
       step = "create the builder"
       const builder = `oc-gb-${region}-${size}-${randomBytes(3).toString("hex")}` as const
-      const created = await runner.withMachineLock({ create: { region, name: builder as MachineName } }, context, () =>
-        boxd.create({ kind: "builder", region, name: builder, size, base: base === "stock" ? "stock" : { snapshot: base }, deleteAfter: BUILDER_LEASE }, context),
-      )
+      const build = { kind: "golden.build" as const, machine: builder, region, size, createsMachine: true, hoursMax: 2 }
+      const created = await runner.withMachineLock({ create: { region, name: builder as MachineName } }, context, async () => {
+        await guardPaid(services, context, build)
+        const made = await boxd.create({ kind: "builder", region, name: builder, size, base: base === "stock" ? "stock" : { snapshot: base }, deleteAfter: BUILDER_LEASE }, context)
+        notePaid(context.call.callId, build)
+        return made
+      })
       try {
         await runner.withMachineLock({ id: created.id }, context, async () => {
           // The builder's target is the id its own create answered.
@@ -310,12 +318,15 @@ export function createGolden(services: FleetServices, settings: { readonly bound
             const info = await boxd.get(region, created.id, context)
             if (info.size !== size) {
               step = "resize the builder"
+              const resize = { kind: "machine.resize" as const, machine: target.name, region: target.region, size, hoursMax: 2 }
+              await guardPaid(services, context, resize)
               await boxd.resize(target, size, context)
+              notePaid(context.call.callId, resize)
             }
           }
           if (warm) {
             step = "warm the checkout"
-            const checkout = await withAgent(target, context, () =>
+            const checkout = await withAgent(target, size, context, () =>
               guest.warm(target, { repo: { url: warm.repo, ...(warm.ref ? { ref: warm.ref } : {}) } }, context),
             )
             if (script) {
@@ -332,7 +343,7 @@ export function createGolden(services: FleetServices, settings: { readonly bound
             }
           } else {
             step = "upgrade OpenCode"
-            await withAgent(target, context, () => guest.upgrade(target, { version }, context))
+            await withAgent(target, size, context, () => guest.upgrade(target, { version }, context))
             if (script) {
               step = "run goldenSetup"
               await boxd.copyTo(target, script, SETUP_PATH, context)
@@ -373,7 +384,7 @@ export function createGolden(services: FleetServices, settings: { readonly bound
     }
   }
 
-  async function build(input: BuildInput, wait: { readonly signal: AbortSignal; readonly until: number }): Promise<GoldenImage | typeof STILL_BUILDING> {
+  async function build(input: BuildInput, wait: { readonly signal: AbortSignal; readonly until: number; readonly callId: string }): Promise<GoldenImage | typeof STILL_BUILDING> {
     if (wait.signal.aborted) throw boxdError("CANCELLED", "The call was stopped before the golden build started.", { uncertain: false })
     const key = `${input.region}:${input.name}`
     let flight = flights.get(key)
@@ -391,7 +402,8 @@ export function createGolden(services: FleetServices, settings: { readonly bound
     }
     if (!flight) {
       const controller = new AbortController()
-      const context: OpContext = { call: { callId: `golden-${input.region}-${input.size}-${randomBytes(4).toString("hex")}`, source: "boxd_golden" }, signal: controller.signal }
+      // Spend guards and reservations bind every builder create, resize, reboot and rename to the real caller's call id.
+      const context: OpContext = { call: { callId: wait.callId, source: "boxd_golden" }, signal: controller.signal }
       const created: Flight = { controller, joiners: 0, promise: recipe(input.region, input.size, input.base, input.name, context, input.warm) }
       const settled = () => {
         if (flights.get(key) !== created) return
@@ -513,11 +525,11 @@ export function createGolden(services: FleetServices, settings: { readonly bound
     const present = await images(context)
     if (!rebuild && present.some((row) => row.region === region && row.name === name)) return { image, state: "present" }
     if (!present.some((row) => row.region === region && row.name === versionName)) {
-      const base = await build({ region, size, base: from, name: versionName }, { signal, until })
+      const base = await build({ region, size, base: from, name: versionName }, { signal, until, callId: context.call.callId })
       // The version image is still building: this warm image has not started, and the next call joins both.
       if (base === STILL_BUILDING) return { image, state: "building" }
     }
-    const built = await build({ region, size, base: versionName, name, warm }, { signal, until })
+    const built = await build({ region, size, base: versionName, name, warm }, { signal, until, callId: context.call.callId })
     // Still building, or not started because the region's builders are at their cap: the next call joins or starts it.
     if (built === STILL_BUILDING) return { image, state: "building" }
     return { image: built, state: "built" }
@@ -660,7 +672,7 @@ export function createGolden(services: FleetServices, settings: { readonly bound
       const wanted = start.regions.map((where) => ({ region: where, exists: present.some((row) => row.region === where && row.name === name) }))
       const toBuild = wanted.filter((entry) => input.rebuild === true || !entry.exists)
       const settled = await Promise.allSettled(
-        toBuild.map((entry) => build({ region: entry.region, size: size as Size, base: from, name }, { signal: call.signal, until: item.deadline })),
+        toBuild.map((entry) => build({ region: entry.region, size: size as Size, base: from, name }, { signal: call.signal, until: item.deadline, callId: call.id })),
       )
       const skipped = new Set<Region>(start.skipped)
       let failure: PromiseRejectedResult | undefined

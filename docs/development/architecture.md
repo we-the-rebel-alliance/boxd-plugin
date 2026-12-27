@@ -44,7 +44,7 @@ machine that no work owns, because a ledger lives on its operator's machine.
 ## The registry copy
 
 The ledger keeps a durable copy of itself on a registry machine, `oc-reg-<ledgerId>`, labelled `owner=boxd`,
-`role=registry` and `ledger=<id>`. The watcher's sweep makes it on first need in the region of the ledger's oldest work
+`role=registry` and `ledger=<id>`. The first confirmed `ensure`, whose question names it, makes it (with `automation: "on"` the watcher's sweep may too) in the region of the ledger's oldest work
 that boxd has not refused, or in the first region the option `regions` allows that the organisation has enabled, sets
 `backups.period` to `24h`, and leaves boxd's own auto-hibernate on. It copies the `ledger-id` file, every work
 record, every stored export, every patch and each `untracked/` set whose digest changed, and never a lock, a temp file,
@@ -52,7 +52,8 @@ record, every stored export, every patch and each `untracked/` set whose digest 
 and the restore wait until boxd lists it `running`, so an idle registry stays asleep and no copy meets a cold machine.
 A file arrives at a staged path and is renamed over its old copy, and an `untracked/` set moves only after every file
 in it arrived, so a failed copy leaves the last good copy whole. No tool call waits for the copy. The registry class is
-never an orphan, is never adoptable and is not counted against `budget.machines`. The copy is append-only: a work whose
+never an orphan, is never adoptable and is not counted against `budget.machines`. Its create and wake are guarded by
+the same finite spend ceiling as work machines. The copy is append-only: a work whose
 files leave the local ledger stays on the registry, while status's `works` names the records the latest sync found in
 the local ledger. `/boxd` and `status` show the machine, the time of the last complete
 copy, the works it holds and a warning when the copy is more than one sweep behind or failed. An empty ledger restores
@@ -96,7 +97,7 @@ fleet status lists it in `attention`.
 
 ## OpenCode APIs
 
-Only the public `@opencode/plugin` 2.6.4 API: `ctx.app.version` for the host gate, `ctx.tool` and `ctx.rpc` through
+Only the public `@opencode/plugin` 2.6.7 API: `ctx.app.version` for the host gate, `ctx.tool` and `ctx.rpc` through
 `register`, `ctx.agent` for the access rules and the status read, `ctx.session.synthetic` for a notice and
 `ctx.command` for `/boxd`, `ctx.skill` for the skill, and `ctx.options` for the plugin options. The plugin reads no
 OpenCode database and imports no internal module.

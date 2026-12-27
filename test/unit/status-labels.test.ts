@@ -10,7 +10,9 @@ import { localDay } from "../../src/ledger/hours.js"
 import type { MachineId, WorkSnapshot } from "../../src/ports.js"
 import type { EnsureResult } from "../../src/results.js"
 import { T0, work } from "../support/cost-fakes.js"
-import { startWorld, type World } from "../support/fleet-world.js"
+import { startWorld as baseStartWorld, type World } from "../support/fleet-world.js"
+const startWorld = (input: Parameters<typeof baseStartWorld>[0] = {}) =>
+  baseStartWorld({ ...input, options: { spendCeiling: { machineHours: 1000 }, ...(input.options ?? {}) } })
 
 const EUR = PUBLIC_RATES.EUR
 const tag = { callId: "status-labels", source: "boxd_status" } as const

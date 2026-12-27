@@ -6,7 +6,7 @@ Every option is optional. Set them under the plugin entry in `opencode.json`.
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `access` | `all` \| `ask-changes` \| `read-only` | `"all"` | How much the plugin's methods may do: every method, changes ask first, or reads only. |
-| `allowUntestedHost` | boolean | `false` | Start outside the tested OpenCode range. |
+| `allowUntestedHost` | boolean | `false` | Accepted and has no effect. The plugin starts on other OpenCode versions, and status reports them as untested. |
 | `allowedRoots` | array | `[]` | Absolute folders here, besides the project, that work files may read or write. |
 | `regions` | array | `["fra","nyc"]` | The regions a new work's machine or a golden image may be placed in. |
 | `region` | `auto` \| `fra` \| `nyc` | `"auto"` | Where a new work goes within regions; auto picks the region with the most free machines among the ones the organisation has enabled. |
@@ -29,6 +29,7 @@ Every option is optional. Set them under the plugin entry in `opencode.json`.
 | `orphanHours` | integer | `12` | A running, not-busy work no plugin call touched for this long is harvested and hibernated. |
 | `leaseDays` | integer | `0` | A delete-after lease renewed on activity, in days; 0 is off. |
 | `budget` | object | none | Machine cost per day, machine-hours and machine caps, warned about or refused at: daily in the organisation's billing currency, machine-hours this ledger's works may run per local day, machines this ledger may hold, the organisation's machine count, and caps by work label. |
+| `spendCeiling` | object | none | A hard finite ceiling for paid machine work: at least one positive cap, "daily" in the organisation's billing currency or "machineHours" in this ledger's running hours per local day. A budget with action "refuse" and daily or machineHours also qualifies. Optional: every paid call asks first, with or without one. |
 <!-- /generated:configuration -->
 
 ## Telemetry
@@ -116,7 +117,7 @@ A small project that may place machines only in Frankfurt, at 2 vCPU and 8 GiB:
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.1.7",
+      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.0.0-beta",
       "options": {
         "access": "ask-changes",
         "regions": ["fra"],
@@ -128,13 +129,14 @@ A small project that may place machines only in Frankfurt, at 2 vCPU and 8 GiB:
 }
 ```
 
-A project with a git identity and a machine budget that refuses rather than warns:
+A project with a git identity and a machine budget that refuses rather than warns (the `daily`/`machineHours` caps also serve as the finite spend ceiling):
 
 ```json
 {
   "options": {
     "git": { "name": "Ana", "email": "ana@example.com" },
     "budget": { "daily": 20, "machineHours": 40, "action": "refuse" },
+    "spendCeiling": { "machineHours": 40 },
     "autoSleepMinutes": 5
   }
 }
@@ -163,6 +165,29 @@ A project with a git identity and a machine budget that refuses rather than warn
   work, or `boxd_exec` with `wake: true`) answers `BUDGET_EXCEEDED` at the daily or machine-hours cap, and a create in
   `boxd_ensure` or a resume rebuild also checks `machines` and `orgMachines`; with `"warn"` it runs and `boxd_status`
   carries `BUDGET_WARN`. Waking an existing machine never counts as a new one.
+- `spendCeiling` is an optional finite bound for paid machine work: at least one positive `daily` cap in the
+  organisation's billing currency or `machineHours` cap for this ledger's works today. A `budget` with
+  `action: "refuse"` and a `daily` or `machineHours` cap also serves as the ceiling, including a matching
+  `budget.labels` time or cost cap. Every create, wake, resize, reboot, rename and golden builder build is revalidated
+  against the ceiling and its current price immediately before dispatch; without a ceiling
+  they run after the person's yes. A daily ceiling that cannot be measured
+  (for example, a member sign-in without an owner or admin usage read) refuses rather than guessing. An unpriced or
+  inexact USD rate refuses with `SPEND_UNPRICED`.
+- Each spend action's preview returns a structured `cost`: the real resolved operations and targets, numeric hourly
+  estimate and maximum (with a 2 h bound for golden builders and unbounded running time disclosed for work machines),
+  the rate card and provenance (`https://boxd.sh/pricing` with its retrieval date recorded as unknown and the gap that
+  the live page was not re-fetched; or the `boxd manage usage` read and its date), whole USD microdollars for exact USD
+  rates, the finite ceiling, what remains unknown and any refusal. A preview never spends. A commit's answer carries
+  `cost` and `output.usage`: an uncharged branch is `uncharged` with no charge; a dispatched paid operation records a
+  local reservation under the ledger root and stays `uncertain` until independently verified provider usage is known,
+  with no retry and reconciliation next step (`boxd_status({ include: ["cost"], day: "<closed day>" })`). A failure
+  after a paid operation was dispatched keeps the refusal and returns the same uncertain usage and no-retry guidance.
+  The local ledger counters in `measured` are an estimate, not authoritative billing.
+- Cost rate provenance: public EUR and USD figures are recorded from `https://boxd.sh/pricing`, whose retrieval date is
+  unknown and whose live page the repository does not re-fetch; verify the current page before relying on a long-lived
+  estimate. Organisation rates cite `boxd manage usage` with its read date. Positive USD rates convert exactly to whole
+  safe integer microdollars, and estimates and maximums carry exact whole microdollars when derivable; a rate that does
+  not convert is not used.
 - `budget.labels` caps this ledger's works that carry one label, such as one product's lanes. Each entry is
   `{ match, machines?, machineHours?, daily? }`, where `match` is one `key=value` with a key of `product`, `role`,
   `feature` or `task`, and at least one cap. For example, `{ match: "product=alpha", machines: 6, machineHours: 40,

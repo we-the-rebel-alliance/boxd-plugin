@@ -2,17 +2,17 @@
 
 ## Requirements
 
-- OpenCode `>=2.5.1 <2.7.0`, tested on 2.6.4.
+- OpenCode `2.6.7`, the supported and recommended beta host.
 - The boxd CLI, signed in, on the `PATH` of the machine that runs OpenCode.
 - A model key the works can reach: a sealed, host-bound `boxd env` secret, or `opencode auth login` on one machine.
 - Linux or macOS where OpenCode runs.
 
 ## Install a release
 
-Install from a release tag:
+`v0.0.0-beta` is a beta release for OpenCode 2.6.7. Install its tag:
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.1.7
+opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.0.0-beta
 opencode reload
 ```
 

@@ -10,7 +10,7 @@ import { SUBMIT_INPUT } from "./schemas.js"
 const SPEC = { id: "boxd_submit", list: true } as const
 
 const DESCRIPTION =
-  'Admit a prompt on the work\'s guest OpenCode, after copying any files it needs. Returns when the prompt is admitted, not when the model finishes. mode "steer" (default) lands at the running session\'s next step boundary, "queue" after the run ends, and "interrupt" stops the run first. A hibernated machine is woken.'
+  'Admit a prompt on the work\'s guest OpenCode after copying any files; returns when admitted, not when the model finishes. mode: steer (default), queue or interrupt. Wakes a hibernated machine first.'
 
 export function submitHandler(runs: ToolRuns): MethodHandler {
   return commitHandler(
