@@ -5,7 +5,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { ACTIONS } from "../../src/handlers/actions.js"
-import { attempt, cleanup, session, startHost as baseStartHost } from "./harness.js"
+import { attempt, change, cleanup, session, startHost as baseStartHost } from "./harness.js"
 const startHost = (input: Parameters<typeof baseStartHost>[0] = {}) =>
   baseStartHost({ ...input, options: { spendCeiling: { machineHours: 100 }, ...(input.options ?? {}) } })
 
@@ -65,6 +65,37 @@ describe("a declared action on OpenCode 2.6.7", () => {
       const committed = await attempt(host, sessionID, "build", "boxd_sleep", "always", { planId })
       expect(committed.ok).toBe(false)
       expect(committed.error ?? "").toContain("INPUT_INVALID")
+    } finally {
+      await host.close()
+    }
+  })
+
+  test("one change through plan_submit and submit: declined has no effect, approved happens once", async () => {
+    const host = await startHost()
+    try {
+      const sessionID = await session(host, "build")
+      const ensured = await change(host, sessionID, "build", "boxd_ensure", "always", { workId: "submit-check" })
+      expect(ensured.ok, String(ensured.error)).toBe(true)
+      const before = host.guest.prompts.length
+
+      const declinedPlan = await attempt(host, sessionID, "build", "boxd_plan_submit", "reject", { workId: "submit-check", text: "example-prompt" })
+      expect(declinedPlan.ok).toBe(true)
+      expect(declinedPlan.asked).toBeUndefined()
+      const declinedPlanId = (declinedPlan.output as Record<string, unknown>).planId as string
+      const declined = await attempt(host, sessionID, "build", "boxd_submit", "reject", { planId: declinedPlanId })
+      expect(declined.asked).toBe("boxd.submit")
+      expect(declined.ok).toBe(false)
+      expect(host.guest.prompts).toHaveLength(before)
+
+      const approvedPlan = await attempt(host, sessionID, "build", "boxd_plan_submit", "reject", { workId: "submit-check", text: "example-prompt" })
+      expect(approvedPlan.ok).toBe(true)
+      expect(approvedPlan.asked).toBeUndefined()
+      const approvedPlanId = (approvedPlan.output as Record<string, unknown>).planId as string
+      const approved = await attempt(host, sessionID, "build", "boxd_submit", "once", { planId: approvedPlanId })
+      expect(approved.asked).toBe("boxd.submit")
+      expect(approved.ok, String(approved.error)).toBe(true)
+      expect(host.guest.prompts).toHaveLength(before + 1)
+      expect(host.guest.prompts[before]?.text).toBe("example-prompt")
     } finally {
       await host.close()
     }

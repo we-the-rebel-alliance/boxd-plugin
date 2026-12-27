@@ -7,6 +7,7 @@
  */
 import { basename } from "node:path"
 import type { SpendCostPreview } from "../cost/spend.js"
+import { formatUsdMicros } from "../cost/rates.js"
 import type { WorkRecord } from "../ledger/types.js"
 import type { Options } from "../options.js"
 import type { Region } from "../ports.js"
@@ -368,12 +369,28 @@ function priceText(cost: SpendCostPreview | undefined, workId?: string): string 
   const ops = workId === undefined ? cost.operations : cost.operations.filter((op) => op.workId === workId)
   const targetOps = ops.length > 0 ? ops : cost.operations
   const sized = targetOps.filter((op) => op.hourlyMaximum !== null)
+  const fx = cost.conversion
+  const fxText = (microsList: readonly (number | null | undefined)[]) => {
+    if (fx === undefined) return ""
+    const valid = microsList.filter((value): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0)
+    if (valid.length === 0) return ""
+    const usdPerHour = valid.reduce((sum, value) => sum + value, 0)
+    return ` at ${fx.usdPerEur} USD/EUR = USD ${formatUsdMicros(usdPerHour)}/h`
+  }
   if (sized.length > 0 && currency) {
     const maxPerHour = Math.round(sized.reduce((sum, op) => sum + (op.hourlyMaximum ?? 0), 0) * 100) / 100
-    return `max ${currency} ${maxPerHour.toFixed(2)}/h`
+    const usdSuffix =
+      fx !== undefined && targetOps.length === cost.operations.length && typeof cost.maximum?.usdMicros?.perHour === "number"
+        ? ` at ${fx.usdPerEur} USD/EUR = USD ${formatUsdMicros(cost.maximum.usdMicros.perHour)}/h`
+        : fxText(sized.map((op) => op.usdMicros?.hourlyMaximum))
+    return `max ${currency} ${maxPerHour.toFixed(2)}/h${usdSuffix}`
   }
   if (cost.maximum?.perHour !== null && cost.maximum?.perHour !== undefined && currency) {
-    return `max ${currency} ${cost.maximum.perHour.toFixed(2)}/h`
+    const usdSuffix =
+      fx !== undefined && typeof cost.maximum?.usdMicros?.perHour === "number"
+        ? ` at ${fx.usdPerEur} USD/EUR = USD ${formatUsdMicros(cost.maximum.usdMicros.perHour)}/h`
+        : ""
+    return `max ${currency} ${cost.maximum.perHour.toFixed(2)}/h${usdSuffix}`
   }
   return "price unknown"
 }

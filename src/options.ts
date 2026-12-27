@@ -133,6 +133,8 @@ export interface Options {
   readonly budget?: Budget
   /** A hard finite ceiling for paid machine work; a budget with action refuse and daily or machineHours also qualifies. */
   readonly spendCeiling?: SpendCeilingOption
+  /** US dollars per one euro, used to convert EUR prices up to whole USD microdollars; no default and never fetched. */
+  readonly usdPerEur?: number
 }
 
 export const DEFAULT_OPTIONS: Options = {
@@ -173,6 +175,8 @@ const SELECTOR = /^[a-z0-9._/-]{1,63}(?:=[A-Za-z0-9._/@:-]{0,63})?$/
 
 const quoted = (values: readonly string[]) => values.map((value) => `"${value}"`).join(", ")
 
+const USD_PER_EUR_MIN = 0.1
+const USD_PER_EUR_MAX = 10
 const ACCEPTED = {
   access: '"all" (the default), "ask-changes" or "read-only"',
   allowedRoots: "an array of absolute folders here that work files may use besides the project (empty by default)",
@@ -202,6 +206,7 @@ const ACCEPTED = {
     'an object with "action" ("warn" or "refuse") and at least one positive cap: "daily" in the organisation\'s billing currency, "machineHours" in this ledger\'s running hours per local day, "machines" this ledger may hold, "orgMachines", the organisation\'s machine count, or "labels", an array of { match, machines?, machineHours?, daily? } with match one "product=value", "role=value", "feature=value" or "task=value" label',
   spendCeiling:
     'an object with at least one positive hard cap for paid machine work: "daily" in the organisation\'s billing currency or "machineHours" in this ledger\'s running hours per local day (no default; without a finite ceiling paid operations refuse and uncharged paths still work)',
+  usdPerEur: `a positive finite number from ${USD_PER_EUR_MIN} to ${USD_PER_EUR_MAX} giving US dollars per one euro (no default; no exchange rate is fetched)`,
 } as const satisfies Record<keyof Options, string>
 
 const EXAMPLE = `"plugins": [{ "package": "github:we-the-rebel-alliance/boxd-plugin#v<version>", "options": { "region": "auto", "size": "2x8" } }]`
@@ -413,6 +418,11 @@ export function parseOptions(raw: unknown): Options {
     }
   }
 
+  const { usdPerEur } = input
+  if (usdPerEur !== undefined && (typeof usdPerEur !== "number" || !Number.isFinite(usdPerEur) || usdPerEur < USD_PER_EUR_MIN || usdPerEur > USD_PER_EUR_MAX)) {
+    throw wrong("usdPerEur", usdPerEur)
+  }
+
   return {
     access,
     allowedRoots: allowedRoots as readonly string[],
@@ -439,5 +449,6 @@ export function parseOptions(raw: unknown): Options {
     leaseDays: wholeNumber("leaseDays", input.leaseDays, 0),
     ...(budget ? { budget } : {}),
     ...(spendCeiling ? { spendCeiling } : {}),
+    ...(usdPerEur !== undefined ? { usdPerEur: usdPerEur as number } : {}),
   }
 }

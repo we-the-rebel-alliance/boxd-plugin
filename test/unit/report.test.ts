@@ -12,7 +12,7 @@ import { startWorld } from "../support/fleet-world.js"
 // An invented credential, never a real one: a token the report and status redaction must cut.
 const token = ["ghp", "abcdefghijklmnop123456"].join("_")
 const sources = (over: Partial<Parameters<typeof readReport>[0]> = {}) => ({
-  version: "0.0.0-beta.1",
+  version: "0.0.0-beta.2",
   hostVersion: "2.6.7",
   access: "all" as const,
   options: {
@@ -215,7 +215,7 @@ describe("the works list snapshot", () => {
 
 describe("the contract status answer", () => {
   test("redacts a problem and reports the host version with no account profiles", () => {
-    const answer = statusAnswer({ manifest, version: "0.0.0-beta.1", hostVersion: "2.6.7", accounts: [], problems: [`the CLI said ${token}`], unguardedAgents: { ok: true, agents: [] } })
+    const answer = statusAnswer({ manifest, version: "0.0.0-beta.2", hostVersion: "2.6.7", accounts: [], problems: [`the CLI said ${token}`], unguardedAgents: { ok: true, agents: [] } })
     expect(answer.state).toBe("error")
     expect(answer.nextStep).not.toContain(token)
     expect(answer.host).toEqual({

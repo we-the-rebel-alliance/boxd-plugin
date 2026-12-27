@@ -44,7 +44,7 @@ export interface ActionSpec {
 /**
  * The structured cost of a spend action. A preview shows resolved targets, numeric estimates, the finite ceiling and
  * what stays unknown; a commit keeps the same shape and adds its truthful settled or unsettled usage. Exact USD rates
- * carry whole microdollars, never converted from another currency.
+ * carry whole microdollars, and EUR rates convert up to whole microdollars only when the operator sets `usdPerEur`.
  */
 const NULLABLE_STRING = { anyOf: [{ type: "string" }, { type: "null" }] }
 const NULLABLE_NUMBER = { anyOf: [{ type: "number" }, { type: "null" }] }
@@ -78,6 +78,16 @@ const USD_MICROS_SCHEMA: JsonSchema = {
     diskGiBHour: { type: "integer", minimum: 1 },
   },
   required: ["vcpuHour", "ramGiBHour", "diskGiBHour"],
+  additionalProperties: false,
+}
+const CONVERSION_SCHEMA: JsonSchema = {
+  type: "object",
+  properties: {
+    currency: { type: "string", enum: ["EUR"] },
+    usdPerEur: { type: "number" },
+    rounding: { type: "string", enum: ["ceil"] },
+  },
+  required: ["currency", "usdPerEur", "rounding"],
   additionalProperties: false,
 }
 const SPEND_OPERATION_SCHEMA: JsonSchema = {
@@ -144,6 +154,7 @@ export const SPEND_COST_SCHEMA: JsonSchema = {
     rates: { anyOf: [RATES_SCHEMA, { type: "null" }] },
     rateProvenance: { anyOf: [RATE_PROVENANCE_SCHEMA, { type: "null" }] },
     usdMicros: { anyOf: [USD_MICROS_SCHEMA, { type: "null" }] },
+    conversion: CONVERSION_SCHEMA,
     estimate: { anyOf: [{ type: "null" }, { type: "object", additionalProperties: true }] },
     maximum: SPEND_MAXIMUM_SCHEMA,
     ceiling: SPEND_CEILING_SCHEMA,
@@ -192,6 +203,7 @@ const SPEND_USAGE_SCHEMA: JsonSchema = {
     rates: { anyOf: [RATES_SCHEMA, { type: "null" }] },
     rateProvenance: { anyOf: [RATE_PROVENANCE_SCHEMA, { type: "null" }] },
     usdMicros: { anyOf: [USD_MICROS_SCHEMA, { type: "null" }] },
+    conversion: CONVERSION_SCHEMA,
     estimate: { anyOf: [{ type: "null" }, { type: "object", additionalProperties: true }] },
     maximum: SPEND_MAXIMUM_SCHEMA,
     measured: { anyOf: [{ type: "null" }, { type: "object", additionalProperties: true }] },

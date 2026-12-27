@@ -94,6 +94,9 @@ describe("plugin options", () => {
     for (const spendCeiling of [{ daily: 5 }, { machineHours: 2 }, { daily: 5, machineHours: 2 }]) {
       expect(parseOptions({ spendCeiling })).toMatchObject({ spendCeiling })
     }
+    for (const usdPerEur of [0.1, 1.08, 10]) {
+      expect(parseOptions({ usdPerEur })).toMatchObject({ usdPerEur })
+    }
     expect(parseOptions({  })).toMatchObject({  })
   })
 
@@ -179,6 +182,15 @@ describe("plugin options", () => {
       { spendCeiling: { machineHours: -1 } },
       { spendCeiling: { daily: "5" } },
       { spendCeiling: { other: 1 } },
+      { usdPerEur: 0 },
+      { usdPerEur: -1 },
+      { usdPerEur: 0.05 },
+      { usdPerEur: 10.01 },
+      { usdPerEur: Number.NaN },
+      { usdPerEur: Number.POSITIVE_INFINITY },
+      { usdPerEur: "1.08" },
+      { usdPerEur: null },
+      { usdPerEur: {} },
       { idleCheck: 1 },
       { allowUntestedHost: "yes" },
       { access: "write" },

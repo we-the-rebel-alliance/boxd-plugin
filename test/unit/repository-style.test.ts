@@ -186,7 +186,7 @@ describe("repository style", () => {
     const workflow = parse(read(".github/workflows/release.yml"))
     const release = workflow.jobs.release
     expect(release.uses).toBe(
-      "we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-release.yml@df619fa03ec7fcd69cf0c415170edc204c6418b9",
+      "we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-release.yml@676c58ee37ae4d3661ffca68150f37bfe84adabc",
     )
     expect(release.with).toEqual({ runner: "boxd-public" })
     expect(release.permissions).toEqual({ contents: "write" })

@@ -1,10 +1,10 @@
 {
   "name": "@we-the-rebel-alliance/boxd-plugin",
-  "version": "0.0.0-beta.1",
+  "version": "0.0.0-beta.2",
   "private": true,
   "release": {
     "beta": "released by .github/workflows/release.yml from the tag v<version>",
-    "candidate": "v0.0.0-beta.1"
+    "candidate": "v0.0.0-beta.2"
   },
   "description": "Run OpenCode sessions on private boxd machines, one work per machine, and bring the transcripts and git back here",
   "keywords": [
@@ -235,6 +235,12 @@
         "actionKeys": {
           "type": "string",
           "description": "An absolute path to the host's action-grant public keys, written from the host's published half: { keys: { kid: PEM }, revoked?: [kid] }. With none, no key is trusted and every action grant is refused with GRANT_INVALID (GRANT_KEY_UNKNOWN); an agent session's permission ask needs none of it."
+        },
+        "usdPerEur": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 10,
+          "description": "US dollars per one euro, used to convert EUR machine prices up to whole USD microdollars for signed action grants. No default; no exchange rate is fetched."
         },
         "warm": {
           "type": "array",
@@ -2201,7 +2207,7 @@
     "@opencode/sdk": "2.6.7",
     "@types/bun": "1.4.4",
     "@types/node": "24.19.2",
-    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.0.0-beta.2",
+    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.0.0-beta.3",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "yaml": "2.9.1"
