@@ -230,7 +230,8 @@
             "kind": "unknown",
             "unit": "EUR per hour",
             "estimate": 0.0272,
-            "limit": 0.3512
+            "limit": 0.3512,
+            "note": "set option \"usdPerEur\" for signed grants"
           },
           "trust": "untrusted"
         }
@@ -326,7 +327,8 @@
             "kind": "unknown",
             "unit": "EUR per hour",
             "estimate": 0.0136,
-            "limit": 0.1756
+            "limit": 0.1756,
+            "note": "set option \"usdPerEur\" for signed grants"
           },
           "trust": "untrusted"
         }
@@ -422,7 +424,8 @@
             "kind": "unknown",
             "unit": "EUR per hour",
             "estimate": 0.0136,
-            "limit": 0.1756
+            "limit": 0.1756,
+            "note": "set option \"usdPerEur\" for signed grants"
           },
           "trust": "untrusted"
         }
@@ -556,7 +559,8 @@
             "kind": "unknown",
             "unit": "EUR per hour",
             "estimate": 0.0272,
-            "limit": 0.3512
+            "limit": 0.3512,
+            "note": "set option \"usdPerEur\" for signed grants"
           },
           "trust": "untrusted"
         }
@@ -652,7 +656,8 @@
             "kind": "unknown",
             "unit": "EUR per hour",
             "estimate": 0.0136,
-            "limit": 0.1756
+            "limit": 0.1756,
+            "note": "set option \"usdPerEur\" for signed grants"
           },
           "trust": "untrusted"
         }
@@ -748,7 +753,7 @@
             "unit": "EUR per hour",
             "estimate": 0.0136,
             "limit": 0.1756,
-            "note": "bounded at 2 h (max EUR 0.3512)"
+            "note": "bounded at 2 h (max EUR 0.3512); set option \"usdPerEur\" for signed grants"
           },
           "trust": "untrusted"
         }
@@ -849,7 +854,8 @@
             "kind": "unknown",
             "unit": "EUR per hour",
             "estimate": 0.0136,
-            "limit": 0.1756
+            "limit": 0.1756,
+            "note": "set option \"usdPerEur\" for signed grants"
           },
           "trust": "untrusted"
         }
@@ -904,7 +910,7 @@
     ],
     "status": {
       "name": "boxd",
-      "version": "0.0.0-beta.1",
+      "version": "0.0.0-beta.2",
       "host": {
         "version": "2.6.7",
         "range": "2.6.7",
@@ -918,11 +924,11 @@
     }
   },
   "grants": {
-    "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA3YQ9Ry0UEp2fhJEt58GE/YaPZuyheML21xj4W5ON74E=\n-----END PUBLIC KEY-----\n",
+    "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAqXOMxO7rv8BugAxvNXX9O9BziPiRbxQ48nMQiqNnysg=\n-----END PUBLIC KEY-----\n",
     "cases": [
       {
         "name": "valid",
-        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL2JveGQtcGx1Z2luIiwiY29uc3VtZXIiOiJleGFtcGxlLWFwcCIsImNhcGFiaWxpdHkiOiJib3hkLmRyb3AiLCJhY2NvdW50IjoiZGVmYXVsdCIsInNjb3BlIjp7fSwiYWN0IjoiYm94ZC5kcm9wIiwiZGlnZXN0Ijoic2hhMjU2OmIxNWZiNWY2MTQxYmZjZDc4NGRkYjE4ZThlNTFhMTNmODdiYTM5ZDFkNzI4NmM0NDY3NzQ4OTFjOTllMDBlZDEiLCJtYW5pZmVzdCI6InNoYTI1NjowMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwiaWF0IjoxNzY1MDAwMDAwLCJleHAiOjE3NjUwMDAwNjAsImp0aSI6Imp0aS1maXh0dXJlLTEiLCJjZm0iOnRydWV9.Y0fTkj5cwlSofBtR3PGzGIpuXWOo7cZJ8zoH7aeDmkJtDvdrPqriRKHjDGXeb3DU-I6uRwV8BfX9Z_lsfaOMBg",
+        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL2JveGQtcGx1Z2luIiwiY29uc3VtZXIiOiJleGFtcGxlLWFwcCIsImNhcGFiaWxpdHkiOiJib3hkLmRyb3AiLCJhY2NvdW50IjoiZGVmYXVsdCIsInNjb3BlIjp7fSwiYWN0IjoiYm94ZC5kcm9wIiwiZGlnZXN0Ijoic2hhMjU2OmIxNWZiNWY2MTQxYmZjZDc4NGRkYjE4ZThlNTFhMTNmODdiYTM5ZDFkNzI4NmM0NDY3NzQ4OTFjOTllMDBlZDEiLCJtYW5pZmVzdCI6InNoYTI1NjowMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwiaWF0IjoxNzY1MDAwMDAwLCJleHAiOjE3NjUwMDAwNjAsImp0aSI6Imp0aS1maXh0dXJlLTEiLCJjZm0iOnRydWV9._-BMXJ15zyiJ4-VFjmrKd2XDtKL1wkCnzfPd5ztCiSMrl1pgNllVRBbIaLDBNNWOTEzsTS8P4pgkX4oPpm4TAQ",
         "input": {
           "workId": "review-api"
         },
@@ -951,7 +957,7 @@
       },
       {
         "name": "wrong-aud",
-        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJzb21lb25lLWVsc2UiLCJjb25zdW1lciI6ImV4YW1wbGUtYXBwIiwiY2FwYWJpbGl0eSI6ImJveGQuZHJvcCIsImFjY291bnQiOiJkZWZhdWx0Iiwic2NvcGUiOnt9LCJhY3QiOiJib3hkLmRyb3AiLCJkaWdlc3QiOiJzaGEyNTY6YjE1ZmI1ZjYxNDFiZmNkNzg0ZGRiMThlOGU1MWExM2Y4N2JhMzlkMWQ3Mjg2YzQ0Njc3NDg5MWM5OWUwMGVkMSIsIm1hbmlmZXN0Ijoic2hhMjU2OjAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAiLCJpYXQiOjE3NjUwMDAwMDAsImV4cCI6MTc2NTAwMDA2MCwianRpIjoianRpLWZpeHR1cmUtMiIsImNmbSI6dHJ1ZX0.nQsbBjtFF_Uomo9kNJt3Rxratl8NpqdwyNbB31JXSn95S9bBagFjb4lxO1IyP3n8jyZhbKgrwKtss0y0ttnwCQ",
+        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJzb21lb25lLWVsc2UiLCJjb25zdW1lciI6ImV4YW1wbGUtYXBwIiwiY2FwYWJpbGl0eSI6ImJveGQuZHJvcCIsImFjY291bnQiOiJkZWZhdWx0Iiwic2NvcGUiOnt9LCJhY3QiOiJib3hkLmRyb3AiLCJkaWdlc3QiOiJzaGEyNTY6YjE1ZmI1ZjYxNDFiZmNkNzg0ZGRiMThlOGU1MWExM2Y4N2JhMzlkMWQ3Mjg2YzQ0Njc3NDg5MWM5OWUwMGVkMSIsIm1hbmlmZXN0Ijoic2hhMjU2OjAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAiLCJpYXQiOjE3NjUwMDAwMDAsImV4cCI6MTc2NTAwMDA2MCwianRpIjoianRpLWZpeHR1cmUtMiIsImNmbSI6dHJ1ZX0.PG2m8ia6uF6Xhba8iVSTpULf2Ic5PBvXZ-f_HnVAJAZwHd57F-0fzVWd5ghlQUOhyFR40FfgSY5AjC7CHEh3Bg",
         "input": {
           "workId": "review-api"
         },
@@ -981,7 +987,7 @@
       },
       {
         "name": "replayed",
-        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL2JveGQtcGx1Z2luIiwiY29uc3VtZXIiOiJleGFtcGxlLWFwcCIsImNhcGFiaWxpdHkiOiJib3hkLmRyb3AiLCJhY2NvdW50IjoiZGVmYXVsdCIsInNjb3BlIjp7fSwiYWN0IjoiYm94ZC5kcm9wIiwiZGlnZXN0Ijoic2hhMjU2OmIxNWZiNWY2MTQxYmZjZDc4NGRkYjE4ZThlNTFhMTNmODdiYTM5ZDFkNzI4NmM0NDY3NzQ4OTFjOTllMDBlZDEiLCJtYW5pZmVzdCI6InNoYTI1NjowMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwiaWF0IjoxNzY1MDAwMDAwLCJleHAiOjE3NjUwMDAwNjAsImp0aSI6Imp0aS1maXh0dXJlLTMiLCJjZm0iOnRydWV9.DaoDiMkiVy0Vb_kHTkp37V-LjhLFS0VRH2Jpb5fZJG5tnim7p1qekvKmAtOj-iBCmbe3qXAFSh9WqHHtNYB4BQ",
+        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL2JveGQtcGx1Z2luIiwiY29uc3VtZXIiOiJleGFtcGxlLWFwcCIsImNhcGFiaWxpdHkiOiJib3hkLmRyb3AiLCJhY2NvdW50IjoiZGVmYXVsdCIsInNjb3BlIjp7fSwiYWN0IjoiYm94ZC5kcm9wIiwiZGlnZXN0Ijoic2hhMjU2OmIxNWZiNWY2MTQxYmZjZDc4NGRkYjE4ZThlNTFhMTNmODdiYTM5ZDFkNzI4NmM0NDY3NzQ4OTFjOTllMDBlZDEiLCJtYW5pZmVzdCI6InNoYTI1NjowMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwiaWF0IjoxNzY1MDAwMDAwLCJleHAiOjE3NjUwMDAwNjAsImp0aSI6Imp0aS1maXh0dXJlLTMiLCJjZm0iOnRydWV9.pRfiTHBfP-B4SvZtfPa1tclplMmiKpLbegZjs7bNsKwpRoQhKiDmL9tSMgYzs9e6RwPadZT_gVHotFT4fLIfDA",
         "input": {
           "workId": "review-api"
         },
@@ -1013,7 +1019,7 @@
       },
       {
         "name": "expired",
-        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL2JveGQtcGx1Z2luIiwiY29uc3VtZXIiOiJleGFtcGxlLWFwcCIsImNhcGFiaWxpdHkiOiJib3hkLmRyb3AiLCJhY2NvdW50IjoiZGVmYXVsdCIsInNjb3BlIjp7fSwiYWN0IjoiYm94ZC5kcm9wIiwiZGlnZXN0Ijoic2hhMjU2OmIxNWZiNWY2MTQxYmZjZDc4NGRkYjE4ZThlNTFhMTNmODdiYTM5ZDFkNzI4NmM0NDY3NzQ4OTFjOTllMDBlZDEiLCJtYW5pZmVzdCI6InNoYTI1NjowMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwiaWF0IjoxNzY0OTk5ODgwLCJleHAiOjE3NjQ5OTk5NDAsImp0aSI6Imp0aS1maXh0dXJlLTQiLCJjZm0iOnRydWV9.xbpEeVy0SIwjoCu-FYcZohGbihH0RHw0bRn5cfcRmL7hvTWUhew5rNtgg5ywULD8aI6FCnZ4K1KXFgEFeuT_Dg",
+        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL2JveGQtcGx1Z2luIiwiY29uc3VtZXIiOiJleGFtcGxlLWFwcCIsImNhcGFiaWxpdHkiOiJib3hkLmRyb3AiLCJhY2NvdW50IjoiZGVmYXVsdCIsInNjb3BlIjp7fSwiYWN0IjoiYm94ZC5kcm9wIiwiZGlnZXN0Ijoic2hhMjU2OmIxNWZiNWY2MTQxYmZjZDc4NGRkYjE4ZThlNTFhMTNmODdiYTM5ZDFkNzI4NmM0NDY3NzQ4OTFjOTllMDBlZDEiLCJtYW5pZmVzdCI6InNoYTI1NjowMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwiaWF0IjoxNzY0OTk5ODgwLCJleHAiOjE3NjQ5OTk5NDAsImp0aSI6Imp0aS1maXh0dXJlLTQiLCJjZm0iOnRydWV9.HMSGt5yxLZngLS_8WCN623KrKfxu4xhCXcNGkMaLEq0Mrm8hIRGLRuUq6EFyI_dLyu6CkMjOmCQfhBb8BVJlBg",
         "input": {
           "workId": "review-api"
         },
@@ -1043,7 +1049,7 @@
       },
       {
         "name": "digest-mismatch",
-        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL2JveGQtcGx1Z2luIiwiY29uc3VtZXIiOiJleGFtcGxlLWFwcCIsImNhcGFiaWxpdHkiOiJib3hkLmRyb3AiLCJhY2NvdW50IjoiZGVmYXVsdCIsInNjb3BlIjp7fSwiYWN0IjoiYm94ZC5kcm9wIiwiZGlnZXN0Ijoic2hhMjU2OmIxNWZiNWY2MTQxYmZjZDc4NGRkYjE4ZThlNTFhMTNmODdiYTM5ZDFkNzI4NmM0NDY3NzQ4OTFjOTllMDBlZDEiLCJtYW5pZmVzdCI6InNoYTI1NjowMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwiaWF0IjoxNzY1MDAwMDAwLCJleHAiOjE3NjUwMDAwNjAsImp0aSI6Imp0aS1maXh0dXJlLTUiLCJjZm0iOnRydWV9.H5VgmDgj6uXbYbqC_WO8uvkvIgEkHwTCxwAjLbAvD6SaXzPpPKDRgl_-DFcjvNj5ZMLhUnW6qbFSy_lD-8rnBA",
+        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiYm94ZF9maXh0dXJlX2hvc3QiLCJ0eXAiOiJwbHVnaW4tY29udHJhY3QtYWN0K2p3dCJ9.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL2JveGQtcGx1Z2luIiwiY29uc3VtZXIiOiJleGFtcGxlLWFwcCIsImNhcGFiaWxpdHkiOiJib3hkLmRyb3AiLCJhY2NvdW50IjoiZGVmYXVsdCIsInNjb3BlIjp7fSwiYWN0IjoiYm94ZC5kcm9wIiwiZGlnZXN0Ijoic2hhMjU2OmIxNWZiNWY2MTQxYmZjZDc4NGRkYjE4ZThlNTFhMTNmODdiYTM5ZDFkNzI4NmM0NDY3NzQ4OTFjOTllMDBlZDEiLCJtYW5pZmVzdCI6InNoYTI1NjowMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwiaWF0IjoxNzY1MDAwMDAwLCJleHAiOjE3NjUwMDAwNjAsImp0aSI6Imp0aS1maXh0dXJlLTUiLCJjZm0iOnRydWV9.8zZgAvrLMvtRvzFi5hPesiw8QVFSMegU0fy7CFVRtcInyPARdiK3OecnxHoBQRXrNlIhpNRdH6ZKPQp0rH1tDg",
         "input": {
           "workId": "another-work"
         },

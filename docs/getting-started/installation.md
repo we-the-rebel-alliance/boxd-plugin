@@ -9,10 +9,10 @@
 
 ## Install a release
 
-`v0.0.0-beta.1` is a beta release for OpenCode 2.6.7. Install its tag:
+`v0.0.0-beta.2` is a beta release for OpenCode 2.6.7. Install its tag:
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.0.0-beta.1
+opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.0.0-beta.2
 opencode reload
 ```
 

@@ -15,7 +15,20 @@ import type { Options } from "../options.js"
 import { SIZE_VCPU, type CallTag, type OpContext, type Rates, type Region, type Size, type WorkLabels } from "../ports.js"
 import type { CostPort, FleetServices } from "../services.js"
 import type { WorkRecord } from "../ledger/types.js"
-import { DISK_GIB_ESTIMATE, DEFAULT_READING, money, perHour, provenanceOf, PUBLIC_RATES, PUBLIC_RATE_PROVENANCE, usdMicrosOf, type RateProvenance } from "./rates.js"
+import {
+  DISK_GIB_ESTIMATE,
+  DEFAULT_READING,
+  formatUsdMicros,
+  money,
+  perHour,
+  provenanceOf,
+  PUBLIC_RATES,
+  PUBLIC_RATE_PROVENANCE,
+  sumProductsToUsdMicrosCeil,
+  usdMicrosOf,
+  type EurConversion,
+  type RateProvenance,
+} from "./rates.js"
 
 export type PaidOperationKind =
   | "machine.create"
@@ -73,6 +86,7 @@ export interface SpendRateQuote {
   readonly rates: Rates
   readonly provenance: RateProvenance
   readonly usdMicros: { readonly vcpuHour: number; readonly ramGiBHour: number; readonly diskGiBHour: number } | null
+  readonly conversion?: EurConversion
   readonly priceKnown: boolean
   readonly problem?: string
 }
@@ -106,6 +120,7 @@ export interface SpendCostPreview {
   } | null
   readonly rateProvenance: RateProvenance | null
   readonly usdMicros: { readonly vcpuHour: number; readonly ramGiBHour: number; readonly diskGiBHour: number } | null
+  readonly conversion?: EurConversion
   readonly estimate: { readonly perHour: number | null; readonly basis: string } | null
   readonly maximum: {
     readonly hours: number | null
@@ -136,6 +151,7 @@ export interface SpendUsageReport {
   } | null
   readonly rateProvenance: RateProvenance | null
   readonly usdMicros: { readonly vcpuHour: number; readonly ramGiBHour: number; readonly diskGiBHour: number } | null
+  readonly conversion?: EurConversion
   readonly estimate: {
     readonly kind: "ledger-estimate" | "plan-estimate"
     readonly amount: number | null
@@ -176,7 +192,7 @@ const round6 = (value: number) => Math.round(value * 1_000_000) / 1_000_000
 const sizeRam = (size: Size) => Number(size.split("x")[1] ?? 0)
 
 /** Rate provenance and exact marker for a cost port, with the recorded public table as fallback. */
-export function rateQuote(cost?: unknown): SpendRateQuote {
+export function rateQuote(cost?: unknown, usdPerEur?: number): SpendRateQuote {
   let rates: Rates = PUBLIC_RATES.EUR
   let asOf: string | undefined
   const candidate = cost as { spendInfo?: () => { readonly rates: Rates; readonly asOf?: string }; rates?: () => Rates } | undefined
@@ -198,11 +214,11 @@ export function rateQuote(cost?: unknown): SpendRateQuote {
   if (!valid) {
     return { rates, provenance, usdMicros: null, priceKnown: false, problem: "The rate card has no positive finite vCPU, memory and disk rates in a named currency." }
   }
-  const usd = usdMicrosOf(rates)
-  if (rates.currency === "USD" && usd.value === null) {
-    return { rates, provenance, usdMicros: null, priceKnown: false, problem: usd.problem ?? "A positive USD rate did not convert exactly to whole microdollars." }
+  const usd = usdMicrosOf(rates, usdPerEur)
+  if ((rates.currency === "USD" || (rates.currency === "EUR" && usdPerEur !== undefined)) && usd.value === null) {
+    return { rates, provenance, usdMicros: null, priceKnown: false, problem: usd.problem ?? "A positive rate did not convert to whole microdollars." }
   }
-  return { rates, provenance, usdMicros: usd.value, priceKnown: true }
+  return { rates, provenance, usdMicros: usd.value, ...(usd.conversion ? { conversion: usd.conversion } : {}), priceKnown: true }
 }
 
 /** The finite ceiling configured for this plugin, if any. */
@@ -270,6 +286,27 @@ function hourlyOf(target: Pick<PaidOperation, "size">, quote: SpendRateQuote): {
   const estimate = money(perHour("idle", size, DEFAULT_READING, rates))
   const maximum = round6(vcpu * rates.vcpuHour + ram * rates.ramGiBHour + DISK_GIB_ESTIMATE * rates.diskGiBHour)
   if (quote.usdMicros !== null) {
+    if (quote.conversion !== undefined) {
+      return {
+        estimate,
+        maximum,
+        usdEstimate: sumProductsToUsdMicrosCeil(
+          [
+            [DEFAULT_READING.residentGiB, rates.ramGiBHour],
+            [DISK_GIB_ESTIMATE, rates.diskGiBHour],
+          ],
+          quote.conversion.usdPerEur,
+        ),
+        usdMaximum: sumProductsToUsdMicrosCeil(
+          [
+            [vcpu, rates.vcpuHour],
+            [ram, rates.ramGiBHour],
+            [DISK_GIB_ESTIMATE, rates.diskGiBHour],
+          ],
+          quote.conversion.usdPerEur,
+        ),
+      }
+    }
     const hex = quote.usdMicros
     const estimateMicros = DEFAULT_READING.residentGiB * hex.ramGiBHour + DISK_GIB_ESTIMATE * hex.diskGiBHour
     const maxMicros = vcpu * hex.vcpuHour + ram * hex.ramGiBHour + DISK_GIB_ESTIMATE * hex.diskGiBHour
@@ -556,7 +593,7 @@ export async function previewSpend(
   input: Readonly<Record<string, unknown>>,
   registryPlan?: { readonly machine: string; readonly region?: Region },
 ): Promise<SpendCostPreview> {
-  const quote = rateQuote(services.cost)
+  const quote = rateQuote(services.cost, services.options.usdPerEur)
   const { targets, notes } = await resolveSpendTargets(services, commit, input, registryPlan)
   const operations = operationsView(targets, quote)
   const ceiling = ceilingOf(services.options, targets.find((target) => target.labels !== undefined)?.labels)
@@ -623,9 +660,42 @@ export async function previewSpend(
     }
   }
 
-  const usdAmount = quote.usdMicros !== null && maxPerHour !== null && maxHours !== null && operations.every((operation) => operation.usdMicros?.hourlyMaximum !== null)
-    ? operations.reduce((sum, operation) => sum + (operation.usdMicros?.hourlyMaximum ?? 0) * (operation.hoursMax ?? 0), 0)
-    : null
+  const usdPerHour = (() => {
+    if (quote.usdMicros === null || maxPerHour === null || maxPerHour === 0) return null
+    if (quote.conversion !== undefined) {
+      if (!knownSizes) return null
+      const terms = operations.flatMap((operation) => {
+        if (operation.size === undefined) return []
+        return [
+          [SIZE_VCPU[operation.size], quote.rates.vcpuHour],
+          [sizeRam(operation.size), quote.rates.ramGiBHour],
+          [DISK_GIB_ESTIMATE, quote.rates.diskGiBHour],
+        ]
+      })
+      return sumProductsToUsdMicrosCeil(terms, quote.conversion.usdPerEur)
+    }
+    return operations.every((operation) => operation.usdMicros?.hourlyMaximum !== null)
+      ? operations.reduce((sum, operation) => sum + (operation.usdMicros?.hourlyMaximum ?? 0), 0)
+      : null
+  })()
+  const usdAmount = (() => {
+    if (quote.usdMicros === null || maxPerHour === null || maxHours === null) return null
+    if (quote.conversion !== undefined) {
+      if (!knownSizes) return null
+      const terms = operations.flatMap((operation) => {
+        if (operation.size === undefined || operation.hoursMax === null) return []
+        return [
+          [operation.hoursMax, SIZE_VCPU[operation.size], quote.rates.vcpuHour],
+          [operation.hoursMax, sizeRam(operation.size), quote.rates.ramGiBHour],
+          [operation.hoursMax, DISK_GIB_ESTIMATE, quote.rates.diskGiBHour],
+        ]
+      })
+      return sumProductsToUsdMicrosCeil(terms, quote.conversion.usdPerEur)
+    }
+    return operations.every((operation) => operation.usdMicros?.hourlyMaximum !== null)
+      ? operations.reduce((sum, operation) => sum + (operation.usdMicros?.hourlyMaximum ?? 0) * (operation.hoursMax ?? 0), 0)
+      : null
+  })()
   return {
     billable: hasPaid,
     charge,
@@ -637,6 +707,7 @@ export async function previewSpend(
       : null,
     rateProvenance: quote.provenance,
     usdMicros: quote.usdMicros,
+    ...(quote.conversion ? { conversion: quote.conversion } : {}),
     estimate: hasPaid && estimatePerHour !== null ? { perHour: estimatePerHour, basis: "idle estimate at the current rate card and 1 GiB default reading plus 20 GiB disk estimate" } : null,
     maximum: hasPaid
       ? {
@@ -648,7 +719,7 @@ export async function previewSpend(
             ...(maxHours === null ? ["the operation's running time is not bounded"] : []),
             "written disk beyond the 20 GiB estimate",
           ],
-          usdMicros: quote.usdMicros !== null && maxPerHour !== null ? { perHour: maxPerHour === 0 ? null : (operations.every((operation) => operation.usdMicros?.hourlyMaximum !== null) ? operations.reduce((sum, operation) => sum + (operation.usdMicros?.hourlyMaximum ?? 0), 0) : null), amount: usdAmount } : null,
+          usdMicros: quote.usdMicros !== null && maxPerHour !== null ? { perHour: usdPerHour, amount: usdAmount } : null,
         }
       : null,
     ceiling: usedInfo,
@@ -694,6 +765,11 @@ export function previewCostBound(cost: SpendCostPreview | undefined): PreviewCos
   const notes: string[] = []
   if (cost.maximum?.hours !== null && cost.maximum?.hours !== undefined && cost.maximum.amount !== null) {
     notes.push(`bounded at ${cost.maximum.hours} h (max ${currency ?? "unit"} ${cost.maximum.amount})`)
+  }
+  if (cost.conversion !== undefined && typeof cost.maximum?.usdMicros?.perHour === "number") {
+    notes.push(`at ${cost.conversion.usdPerEur} USD/EUR = USD ${formatUsdMicros(cost.maximum.usdMicros.perHour)}/h`)
+  } else if (currency === "EUR" && cost.conversion === undefined) {
+    notes.push('set option "usdPerEur" for signed grants')
   }
   if (cost.operations.some((op) => op.kind === "registry.create")) {
     notes.push("registry machine rate is additional (default size)")
@@ -803,7 +879,7 @@ async function fallbackAssertSpend(services: SpendServices, op: OpContext, facts
 
 /** Revalidate any configured ceiling and current price immediately before a paid provider mutation; never dispatches itself. */
 export async function guardPaid(services: SpendServices, op: OpContext, operation: PaidOperation): Promise<void> {
-  const quote = rateQuote(services.cost)
+  const quote = rateQuote(services.cost, services.options.usdPerEur)
   if (!quote.priceKnown) throw boxdError("SPEND_UNPRICED", quote.problem ?? "The price for this paid machine operation could not be established.", { operation: operation.kind })
   const ceiling = ceilingOf(services.options, operation.labels)
   const plan = planBounds.get(op.call.callId)?.cost
@@ -836,7 +912,7 @@ function ceilInPlan(plan: SpendCostPreview, operation: PaidOperation): boolean {
 
 /** Build a commit's truthful usage answer from the operations actually dispatched in this call. */
 export async function commitSpendUsage(services: SpendServices, _commit: string, call: { readonly id?: string; readonly plan?: unknown }, operations: readonly PaidOperation[]): Promise<SpendUsageReport> {
-  const quote = rateQuote(services.cost)
+  const quote = rateQuote(services.cost, services.options.usdPerEur)
   const planCost = planPreviewCost(call.plan)
   const views = operationsView(operations, quote)
   const rates = quote.priceKnown
@@ -848,6 +924,7 @@ export async function commitSpendUsage(services: SpendServices, _commit: string,
     rates,
     rateProvenance,
     usdMicros: quote.usdMicros,
+    ...(quote.conversion ? { conversion: quote.conversion } : {}),
     maximum: planCost?.maximum ?? null,
   }
   if (operations.length === 0) {

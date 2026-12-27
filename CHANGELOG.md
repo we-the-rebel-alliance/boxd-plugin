@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.0-beta.2 (2026-12-27)
+
+- **Contract:** moves to `plugin-contract` v0.0.0-beta.3, commit `adf52f959f68bab604d8a28c457f7d60a1517986`.
+- **EUR to USD conversion:** adds the optional `usdPerEur` option (a number from 0.1 to 10, with no default and no fetched rate). When set, EUR prices convert exactly with BigInt arithmetic and always round up to whole USD microdollars; previews show the euro price, the rate and the dollar figure, and bounded previews emit `usd_micros` for signed grants. Without it, EUR previews stay unknown and name `usdPerEur` in the cost note.
+- **Release workflow:** pins `reusable-plugin-release.yml` to commit `676c58ee37ae4d3661ffca68150f37bfe84adabc`.
+- **Tests:** adds host coverage for `plan_submit` and `submit` declined (no effect) and approved (runs once).
+
 ## 0.0.0-beta.1 (2026-12-27)
 
 - **Contract:** moves to `plugin-contract` v0.0.0-beta.2, commit `e6eb2d0715665d27fbe5f921171c5de224d2c3bd`.

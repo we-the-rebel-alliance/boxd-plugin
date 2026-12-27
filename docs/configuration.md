@@ -20,6 +20,7 @@ Every option is optional. Set them under the plugin entry in `opencode.json`.
 | `goldenBase` | string | `"stock"` | What a golden build starts from: stock, or a snapshot name in the region it lives in. |
 | `goldenSetup` | string | none | An absolute path here to a script the golden builder runs before the scrub. |
 | `actionKeys` | string | none | An absolute path to the host's action-grant public keys, written from the host's published half: { keys: { kid: PEM }, revoked?: [kid] }. With none, no key is trusted and every action grant is refused with GRANT_INVALID (GRANT_KEY_UNKNOWN); an agent session's permission ask needs none of it. |
+| `usdPerEur` | number | none | US dollars per one euro, used to convert EUR machine prices up to whole USD microdollars for signed action grants. No default; no exchange rate is fetched. |
 | `warm` | array | `[]` | Repositories whose checkouts, toolchains and dependencies a warm image carries, each { repo, ref?, setup? }, where setup is an absolute path here to the script that installs them; golden with repo builds one. |
 | `buildGolden` | `auto` \| `never` | `"auto"` | Whether boxd_ensure builds a missing golden image itself, or refuses with a next step. |
 | `notices` | `wake` \| `queue` \| `off` | `"wake"` | How a work's change reaches its session: yes, queue for when it is idle, or no notice. |
@@ -117,7 +118,7 @@ A small project that may place machines only in Frankfurt, at 2 vCPU and 8 GiB:
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.0.0-beta.1",
+      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.0.0-beta.2",
       "options": {
         "access": "ask-changes",
         "regions": ["fra"],

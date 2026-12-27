@@ -2,17 +2,21 @@
 // preview, a finite ceiling revalidated before the first charged provider call, effect ask on all spend commits, and
 // truthful charged usage on commits. All tests are offline on the fake boxd CLI and fake guest.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test"
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { manifest } from "../../src/manifest.js"
+import { createHostExecution, openExecutionJournal } from "@we-the-rebel-alliance/plugin-contract/execution"
+import { manifestHash } from "@we-the-rebel-alliance/plugin-contract/manifest"
+import { manifest, PACKAGE } from "../../src/manifest.js"
+import { SPEND_COST_SCHEMA } from "../../src/handlers/actions.js"
 import { createHandlers } from "../../src/handlers/index.js"
 import { sessionRuns } from "../../src/fleet/sessions.js"
 import { parseOptions } from "../../src/options.js"
 import { localDay } from "../../src/ledger/hours.js"
 import { ceilingOf, forgetPlanBound, previewSpend, rateQuote, rememberPlanBound, type SpendCostPreview, type SpendUsageReport } from "../../src/cost/spend.js"
-import { PUBLIC_RATE_PROVENANCE, toUsdMicros } from "../../src/cost/rates.js"
+import { eurToUsdMicrosCeil, formatUsdMicros, PUBLIC_RATE_PROVENANCE, sumProductsToUsdMicrosCeil, toUsdMicros } from "../../src/cost/rates.js"
 import type { MeteredHours, WorkRecord } from "../../src/ledger/types.js"
-import type { MethodCall } from "@we-the-rebel-alliance/plugin-contract/register"
+import { createHostRegistration, type MethodCall, type RegisterContext } from "@we-the-rebel-alliance/plugin-contract/register"
 import { startKit, VERSION, workRecord, type Kit } from "../support/machines-kit.js"
 
 setDefaultTimeout(60_000)
@@ -457,5 +461,280 @@ describe("F-07 ceilings and commits", () => {
     })
     expect(existsSync(reservationFile(made, callId))).toBe(true)
     expect(made.counter.fake.read().machines.some((entry) => entry.name.startsWith("oc-gb-fra-2x8-"))).toBe(true)
+  })
+})
+
+function matchesConversionSchema(value: unknown): boolean {
+  const schema = (SPEND_COST_SCHEMA.properties as Record<string, { properties: Record<string, { type?: string; enum?: readonly string[] }>; required: readonly string[]; additionalProperties?: boolean }> | undefined)?.conversion
+  if (!schema || typeof value !== "object" || value === null || Array.isArray(value)) return false
+  const record = value as Record<string, unknown>
+  for (const key of schema.required) {
+    if (!(key in record)) return false
+  }
+  if (schema.additionalProperties === false) {
+    for (const key of Object.keys(record)) {
+      if (!(key in schema.properties)) return false
+    }
+  }
+  for (const [key, prop] of Object.entries(schema.properties)) {
+    const field = record[key]
+    if (prop.type === "string" && typeof field !== "string") return false
+    if (prop.type === "number" && (typeof field !== "number" || !Number.isFinite(field))) return false
+    if (prop.enum !== undefined && !prop.enum.includes(field as string)) return false
+  }
+  return true
+}
+
+async function registerGoldenPreview(
+  k: Kit,
+  maxCostUsdMicros: number,
+): Promise<{ callPlanGolden: () => Promise<Record<string, unknown>>; dispose: () => Promise<void> }> {
+  const dir = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "boxd-spend-reg-")))
+  const journal = openExecutionJournal({ path: join(dir, "execution.sqlite") })
+  const rpcMethods = new Map<string, (input: unknown, rpc: { signal: AbortSignal; error: (kind: string, message: string, meta?: Record<string, unknown>) => never }) => Promise<unknown>>()
+  const principal = { actor: { kind: "person" as const, id: "os-user:test" } }
+  const authorityExpiresAt = Date.now() + 60_000
+  const execution = createHostExecution({
+    journal,
+    measure: async () => undefined,
+    authorize: (request) => ({
+      operationId: `op_${request.method}`,
+      package: PACKAGE,
+      principal,
+      credential: "cred_test",
+      policyVersion: "pol_1",
+      authority: { kind: "test" },
+      authorityExpiresAt,
+      targets: { region: "fra", size: "2x8" },
+      maxCostUsdMicros,
+    }),
+  })
+  const hostRegister = createHostRegistration({
+    execution,
+    authenticateInvocation: (request) => ({
+      sessionID: request.claimedSessionID,
+      agent: "build",
+      consumer: request.claimedConsumer ?? "example-app",
+      messageID: "msg_1",
+    }),
+  })
+  const agent = { id: "build", name: "build", mode: "primary", permissions: [] }
+  const ctx: RegisterContext = {
+    options: { access: "all", usdPerEur: k.services.options.usdPerEur },
+    agent: {
+      list: async () => ({ data: [agent] }),
+      get: async () => ({ data: agent }),
+      transform: async (fn: (editor: { list: () => (typeof agent)[]; update: (id: string, cb: (target: typeof agent) => void) => void }) => void) => {
+        fn({
+          list: () => [agent],
+          update: (_id, cb) => cb(agent),
+        })
+        return { dispose: async () => undefined }
+      },
+    } as unknown as RegisterContext["agent"],
+    tool: {
+      transform: async (fn: (editor: { namespace: (ns: unknown) => void; add: (tool: unknown) => void; list: () => unknown[] }) => void) => {
+        fn({
+          namespace: () => undefined,
+          add: () => undefined,
+          list: () => [],
+        })
+        return { dispose: async () => undefined }
+      },
+    } as unknown as RegisterContext["tool"],
+    session: {
+      get: async () => ({ id: "ses_test", agent: "build" }),
+    } as unknown as RegisterContext["session"],
+    permission: {
+      assert: async () => undefined,
+      hook: async () => ({ dispose: async () => undefined }),
+      list: async () => [],
+      reply: async () => undefined,
+    } as unknown as RegisterContext["permission"],
+    rpc: {
+      register: async (_definition: unknown, handlers: Record<string, (input: unknown, rpc: { signal: AbortSignal; error: (kind: string, message: string, meta?: Record<string, unknown>) => never }) => Promise<unknown>>) => {
+        for (const [name, fn] of Object.entries(handlers)) rpcMethods.set(name, fn)
+        return { events: { emit: () => undefined }, dispose: async () => undefined }
+      },
+    } as unknown as RegisterContext["rpc"],
+    principal,
+  }
+  const registration = await hostRegister.register(ctx, manifest, runner(k).handlers, {
+    execution: { journal, package: PACKAGE },
+    localMachine: true,
+  })
+  return {
+    async callPlanGolden() {
+      const fn = rpcMethods.get("plan_golden")
+      if (!fn) throw new Error("plan_golden was not registered")
+      return (await fn(
+        {
+          sessionID: "ses_test",
+          consumer: "example-app",
+          input: { region: "fra", size: "2x8", rebuild: true },
+          manifestHash: manifestHash(manifest),
+        },
+        {
+          signal: new AbortController().signal,
+          error: (_kind, message, meta) => {
+            throw Object.assign(new Error(message), meta)
+          },
+        },
+      )) as Record<string, unknown>
+    },
+    async dispose() {
+      await registration.dispose()
+      journal.close()
+      rmSync(dir, { recursive: true, force: true })
+    },
+  }
+}
+
+describe("EUR to USD microdollar conversion", () => {
+  test("converts EUR exactly with BigInt rounding up and no floating-point drift", () => {
+    // Edge rounding: 0.00008 * 1.08 = 86.4 micros -> 87
+    expect(eurToUsdMicrosCeil(0.00008, 1.08)).toBe(87)
+    // Exact product: 0.039 * 1.08 = 42120 micros
+    expect(eurToUsdMicrosCeil(0.039, 1.08)).toBe(42120)
+    // Floating-point trap: 0.1 * 0.3 = 0.030000000000000002 in IEEE-754 float, but exact 30000 micros
+    expect(eurToUsdMicrosCeil(0.1, 0.3)).toBe(30000)
+    // One tenth of a microdollar above an exact integer rounds up
+    expect(eurToUsdMicrosCeil(0.000001, 1.0000001)).toBe(2)
+    // Exact integer after negative exponent division does not round up
+    expect(eurToUsdMicrosCeil(0.0000005, 2)).toBe(1)
+    // Invalid inputs return null
+    expect(eurToUsdMicrosCeil(0, 1.08)).toBeNull()
+    expect(eurToUsdMicrosCeil(-1, 1.08)).toBeNull()
+    expect(eurToUsdMicrosCeil(1, 0)).toBeNull()
+    expect(eurToUsdMicrosCeil(1, Number.NaN)).toBeNull()
+    expect(sumProductsToUsdMicrosCeil([[2, 2, 0.039], [2, 8, 0.012], [2, 20, 0.00008]], 1.08)).toBe(379296)
+    expect(formatUsdMicros(189648)).toBe("0.189648")
+    expect(formatUsdMicros(1_080_000)).toBe("1.08")
+  })
+
+  test("bounded EUR preview emits exact rounded-up USD micros bound matching exact limit and failing one microdollar below through register", async () => {
+    const k = await rawKit({ usdPerEur: 1.08 })
+    const { preview } = runner(k)
+    const golden = await preview("plan_golden", { region: "fra", size: "2x8", rebuild: true })
+    const cost = golden.output.cost as SpendCostPreview
+    expect(cost.currency).toBe("EUR")
+    expect(cost.conversion).toEqual({ currency: "EUR", usdPerEur: 1.08, rounding: "ceil" })
+    expect(cost.usdMicros).toEqual({ vcpuHour: 42120, ramGiBHour: 12960, diskGiBHour: 87 })
+    expect(cost.maximum?.usdMicros).toEqual({ perHour: 189648, amount: 379296 })
+    // 2h * (2*0.039 + 8*0.012 + 20*0.00008) * 1.08 = 0.3512 * 1.08 = 0.379296 USD exact
+    expect(golden.cost).toEqual({ usd_micros: 379296, kind: "bound" })
+    expect((golden.changes as readonly string[]).join(" ")).toContain("EUR")
+    expect((golden.changes as readonly string[]).join(" ")).toContain("1.08 USD/EUR")
+    expect((golden.changes as readonly string[]).join(" ")).toContain("USD 0.189648/h")
+
+    const exact = await registerGoldenPreview(k, 379296)
+    try {
+      const accepted = await exact.callPlanGolden()
+      expect(typeof accepted.planId).toBe("string")
+      expect(accepted.cost).toEqual({ usd_micros: 379296, kind: "bound" })
+      const acceptedCost = (accepted.output as { cost: SpendCostPreview }).cost
+      expect(acceptedCost.conversion).toEqual({ currency: "EUR", usdPerEur: 1.08, rounding: "ceil" })
+      expect(matchesConversionSchema(acceptedCost.conversion)).toBe(true)
+    } finally {
+      await exact.dispose()
+    }
+
+    const below = await registerGoldenPreview(k, 379295)
+    try {
+      const refused = await failureOf(below.callPlanGolden())
+      expect(refused.message).toContain("BUDGET_EXCEEDED")
+      expect(refused.message).toContain("exceeds the host cost ceiling")
+    } finally {
+      await below.dispose()
+    }
+  })
+
+  test("bounded EUR preview with fractional microdollar total rounds up per hour and total through register", async () => {
+    const k = await rawKit({ usdPerEur: 1.081 })
+    // 0.1756 EUR/h * 1.081 = 0.1898236 USD/h -> 189824; 2h * 0.1756 * 1.081 = 0.3796472 USD -> 379648.
+    expect(sumProductsToUsdMicrosCeil([[2, 2, 0.039], [2, 8, 0.012], [2, 20, 0.00008]], 1.081)).toBe(379648)
+
+    const exact = await registerGoldenPreview(k, 379648)
+    try {
+      const accepted = await exact.callPlanGolden()
+      expect(typeof accepted.planId).toBe("string")
+      expect(accepted.cost).toEqual({ usd_micros: 379648, kind: "bound" })
+      const cost = (accepted.output as { cost: SpendCostPreview }).cost
+      expect(cost.currency).toBe("EUR")
+      expect(cost.conversion).toEqual({ currency: "EUR", usdPerEur: 1.081, rounding: "ceil" })
+      expect(cost.usdMicros).toEqual({ vcpuHour: 42159, ramGiBHour: 12972, diskGiBHour: 87 })
+      expect(cost.maximum?.usdMicros).toEqual({ perHour: 189824, amount: 379648 })
+      expect(matchesConversionSchema(cost.conversion)).toBe(true)
+    } finally {
+      await exact.dispose()
+    }
+
+    const below = await registerGoldenPreview(k, 379647)
+    try {
+      const refused = await failureOf(below.callPlanGolden())
+      expect(refused.message).toContain("BUDGET_EXCEEDED")
+      expect(refused.message).toContain("exceeds the host cost ceiling")
+    } finally {
+      await below.dispose()
+    }
+
+    // Conversion schema rejects missing or invalid fields; usdPerEur option schema enforces [0.1, 10].
+    expect(matchesConversionSchema({ currency: "EUR", usdPerEur: 0.1, rounding: "ceil" })).toBe(true)
+    expect(matchesConversionSchema({ currency: "EUR", usdPerEur: 10, rounding: "ceil" })).toBe(true)
+    for (const invalid of [
+      undefined,
+      null,
+      {},
+      { currency: "EUR", usdPerEur: 1.08 },
+      { currency: "EUR", rounding: "ceil" },
+      { usdPerEur: 1.08, rounding: "ceil" },
+      { currency: "USD", usdPerEur: 1.08, rounding: "ceil" },
+      { currency: "EUR", usdPerEur: 1.08, rounding: "floor" },
+      { currency: "EUR", usdPerEur: "1.08", rounding: "ceil" },
+      { currency: "EUR", usdPerEur: 1.08, rounding: "ceil", extra: true },
+    ]) {
+      expect(matchesConversionSchema(invalid)).toBe(false)
+    }
+    const optionSchema = (manifest.options?.properties as Record<string, { type?: string; minimum?: number; maximum?: number }> | undefined)?.usdPerEur
+    expect(optionSchema).toMatchObject({ type: "number", minimum: 0.1, maximum: 10 })
+    expect(parseOptions({ usdPerEur: 0.1 }).usdPerEur).toBe(0.1)
+    expect(parseOptions({ usdPerEur: 10 }).usdPerEur).toBe(10)
+    expect(() => parseOptions({ usdPerEur: 0.05 })).toThrow(/OPTIONS_INVALID.*usdPerEur/)
+    expect(() => parseOptions({ usdPerEur: 10.01 })).toThrow(/OPTIONS_INVALID.*usdPerEur/)
+  })
+
+  test("without usdPerEur, EUR preview stays unknown and names the setting; invalid usdPerEur is refused", async () => {
+    const k = await rawKit()
+    const { preview } = runner(k)
+    const golden = await preview("plan_golden", { region: "fra", size: "2x8", rebuild: true })
+    const cost = golden.output.cost as SpendCostPreview
+    expect(cost.currency).toBe("EUR")
+    expect(cost.usdMicros).toBeNull()
+    expect(cost.conversion).toBeUndefined()
+    expect(golden.cost).toMatchObject({ kind: "unknown", unit: "EUR per hour" })
+    expect((golden.cost as { note?: string }).note ?? "").toContain("usdPerEur")
+
+    const ensured = await preview("plan_ensure", { workId: "no-fx", region: "fra" })
+    expect(ensured.cost).toMatchObject({ kind: "unknown", unit: "EUR per hour" })
+    expect((ensured.cost as { note?: string }).note ?? "").toContain("usdPerEur")
+
+    const bad = rateQuote(undefined, Number.NaN)
+    expect(bad.priceKnown).toBe(false)
+    expect(bad.problem ?? "").toContain("usdPerEur")
+    expect(() => parseOptions({ usdPerEur: "1.08" })).toThrow(/usdPerEur/)
+  })
+
+  test("unbounded EUR ensure preview with usdPerEur shows EUR, rate and USD per hour without fabricating a total bound", async () => {
+    const k = await rawKit({ usdPerEur: 1.08 })
+    const { preview } = runner(k)
+    const ensured = await preview("plan_ensure", { workId: "fx-work", region: "fra" })
+    const cost = ensured.output.cost as SpendCostPreview
+    expect(cost.currency).toBe("EUR")
+    expect(cost.conversion).toEqual({ currency: "EUR", usdPerEur: 1.08, rounding: "ceil" })
+    // buildGolden is "auto", so plan_ensure includes machine.create (2x8) plus conditional golden.build (2x8): 2 * 189648 = 379296.
+    expect(cost.maximum?.usdMicros).toEqual({ perHour: 379296, amount: null })
+    expect(ensured.cost).toMatchObject({ kind: "unknown", unit: "EUR per hour" })
+    expect((ensured.cost as { note?: string }).note ?? "").toContain("1.08 USD/EUR = USD 0.379296/h")
+    expect((ensured.changes as readonly string[]).join(" ")).toContain("EUR 0.18/h at 1.08 USD/EUR = USD 0.189648/h")
   })
 })
