@@ -72,15 +72,15 @@ reviewed and nothing a caller changes after the confirmation reaches the write.
 An agent session confirms a commit with the host's `access` ask. An app with no agent confirms it with a host-signed,
 single-use grant bound to the commit method and the exact `{ planId }`: the plugin trusts the host's public keys the
 operator writes to the `actionKeys` file, and spends each `jti` once in a file created with `link(2)`, which no restart
-forgets. A grant needs an exact bound in US dollars, so a call that bills by the hour is refused under a grant and needs
-a person's yes in an agent session. `drop` and a golden-image prune are irreversible, and `drop`'s whole guard runs in the commit it protects.
+forgets. A grant needs an exact bound in US dollars, while creating or running a machine bills by the hour with no hour cap and default or euro rate cards are never converted to dollars, so a call that creates or runs a paid machine is refused under a grant with `UNAVAILABLE` and needs a person's yes in an agent session. `drop` and a golden-image prune are irreversible, and `drop`'s whole guard runs in the commit it protects.
 
 `register` keeps each preview and its result in `opencode/plugin-data/boxd/execution.sqlite` in the person's data folder
 (`$XDG_DATA_HOME`, otherwise `~/.local/share`), readable only by that person's account. It holds the whole preview, with
 message text and names and whatever the question shortens, and no sign-in token or key. A plan can be committed for 15
-minutes, including after a restart, and the commit asks as always. An uncommitted preview is deleted at the next preview
-after its 15 minutes, but a restart or a late commit attempt can keep it for seven more days, a finished one goes after
-seven days, and one whose outcome is unknown stays so nothing is sent twice.
+minutes, including after a restart, and the commit asks as always. A preview's content is deleted when its commit ends,
+or at the next preview or start after its 15 minutes if nobody commits it; its ids and times and the answer of a
+successful commit stay for at least seven days, and a commit with an unknown outcome stays on record without the
+content, so nothing is sent twice.
 
 ## The drop guard
 

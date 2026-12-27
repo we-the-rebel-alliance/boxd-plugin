@@ -373,7 +373,7 @@ describe("registry creation requires consent", () => {
 
   test("status report states that nothing is kept elsewhere when no registry exists", async () => {
     const model = await readReport({
-      version: "0.0.0-beta",
+      version: "0.0.0-beta.1",
       hostVersion: VERSION,
       access: "all",
       options: parseOptions({}),
