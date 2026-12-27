@@ -1,10 +1,29 @@
 # Changelog
 
-## Unreleased
+## 0.0.0-beta (2026-12-27)
 
-**Pending changes**
+- **Contract:** moves to `plugin-contract` v0.0.0-beta.1, commit `db6f0b6c3d407022e0ec8527df9063589a33fc10`.
+- Bump the host baseline from OpenCode `2.6.6` to OpenCode `2.6.7`: the manifest host, the `@opencode/client`, `@opencode/plugin` and `@opencode/sdk` pins, the generated fixture, docs and bundle move together, and `tested` stays empty.
+- Move the `@we-the-rebel-alliance/plugin-contract` pin from tag `v0.10.0` (commit `2b82d278d07186852382fba26b51f974f3529466`) to the prerelease tag `v0.0.0-beta` (commit `78e3b630da527a181959529001963477ddd046ba`), and record it as version `0.0.0-beta` in `NOTICE`, `README.md` and `docs/reference/contract.md`.
+- Meter the seven spend actions (`ensure`, `submit`, `harvest`, `resume`, `reassign`, `golden` and `exec`): every spend
+  preview returns resolved targets, numeric hourly estimates and maximums with exact whole USD microdollars when
+  derivable (or `{ kind: "unknown", unit, estimate?, limit?, note? }` for hourly or non-USD billing), rate provenance
+  with public retrieval date unknown and gap disclosed, any configured ceiling and any unknown or refusal. Every paid
+  call asks first; an optional `spendCeiling` or refusing `budget` cap is enforced in the preview (naming the
+  option) and immediately before dispatch, while a missing ceiling never refuses. All seven spend commits carry
+  `effect: "ask"`, answer `cost` and `output.usage` with truthful uncharged or uncertain settled usage, write a retained
+  local reservation with no-retry reconciliation guidance after dispatch, including when a post-dispatch step fails, and
+  bind golden builder, resize and reboot operations to the real caller call id. Preview summaries put the key facts
+  first (`DESTROY oc-…`, `ensure` size/region/price/egress/secret and env names, `submit` sensitive files first, long
+  `exec` start/length/end, `golden` prune); `drop` commits the exact works resolved in its preview. Leading dashes are
+  rejected in `egress`, `ref`, `base`, `memory.origin` and label values. Registry creation happens only as part of a
+  confirmed `ensure` naming it or with `automation: "on"` (never at `read-only` or with `automation: "off"`). Tool
+  descriptions stay within 300 characters single-line, the namespace description within 400, and the manifest, docs,
+  skill, conformance fixture and bundle are updated together.
 
-- Move the `@we-the-rebel-alliance/plugin-contract` pin from tag `v0.10.0` (commit `2b82d278d07186852382fba26b51f974f3529466`) to the prerelease tag `v0.0.0-beta` (commit `06404083bb6a9f201e05c95410afefcbee0ca570`), and record it as version `0.0.0-beta` in `NOTICE`, `README.md` and `docs/reference/contract.md`.
+**Known limits**
+
+- A host that signs for a person cannot create a machine yet, because its limit is in dollars and boxd's prices are in euros.
 
 ## 0.1.7 (2026-12-20)
 

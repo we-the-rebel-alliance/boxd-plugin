@@ -10,7 +10,9 @@ import type { BudgetState, JobResult, ListResult, Refusal, StatusResult } from "
 import type { CostPort } from "../../src/services.js"
 import { watchHandle } from "../../src/watch.js"
 import { budgetProblems, SPAWN_BUDGETS } from "../support/spawn-count.js"
-import { startWorld, type World } from "../support/fleet-world.js"
+import { startWorld as baseStartWorld, type World } from "../support/fleet-world.js"
+const startWorld = (input: Parameters<typeof baseStartWorld>[0] = {}) =>
+  baseStartWorld({ ...input, options: { spendCeiling: { machineHours: 1000 }, ...(input.options ?? {}) } })
 
 // A world is real processes on a shared machine: give each test room beyond bun's 5 s default.
 setDefaultTimeout(30_000)
@@ -280,7 +282,7 @@ describe("boxd_job", () => {
   test("one running work: one listing and one guest read", async () => {
     await world.work("review-api")
     const answer = (await job({ workId: "review-api" })) as JobResult
-    expect(answer).toMatchObject({ state: "idle", workId: "review-api", outcome: "completed", saved: "none", sessionId: "ses_review_api", guestVersion: "2.6.4", next: 'boxd_harvest({ workId: "review-api" })' })
+    expect(answer).toMatchObject({ state: "idle", workId: "review-api", outcome: "completed", saved: "none", sessionId: "ses_review_api", guestVersion: "2.6.7", next: 'boxd_harvest({ workId: "review-api" })' })
     expect(budgetProblems(row("boxd_job"), world.counter.count("call_job"))).toEqual([])
   })
 

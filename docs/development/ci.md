@@ -8,7 +8,7 @@ repository reviewed. The `ci` job is the one required check on `master`, and it 
 
 | Job | What it does |
 |---|---|
-| `plugin` | Calls `reusable-plugin-ci.yml` at `master`: `check`, `docs`, `actionlint` and the OpenCode 2.6.4 install. |
+| `plugin` | Calls `reusable-plugin-ci.yml` at `master`: `check`, `docs`, `actionlint` and the OpenCode 2.6.7 install. |
 | `contract` | Runs the stages the reusable `check` does not: the conformance test, the recorded-fixture check, the host suite and the pack test. |
 | `docs` | Builds the site with `mkdocs build --strict` and proves the built site carries its own faces and asks no font host. |
 | `brand` | Runs `scripts/check-brand.mjs --self-test` and then the guard over every tracked file: a plugin names no product of ours. |
@@ -20,7 +20,7 @@ required check is the top-level `ci`. A skipped job never passes it.
 
 The reusable `check` runs `npm ci --ignore-scripts`, the lint, the typecheck, a bundle that must leave `dist/`
 unchanged, `npm test`, `npx plugin-kit check` and `npx plugin-kit docs --check`. Its `install` job proves the pushed
-commit installs in OpenCode 2.6.4, and its `docs` job builds the site with `mkdocs build --strict` and the pinned
+commit installs in OpenCode 2.6.7, and its `docs` job builds the site with `mkdocs build --strict` and the pinned
 `docs/requirements.txt`. `npm test` leaves out `test/unit/prover.test.ts` and `test/unit/guest-tree.test.ts`, because
 those tests start the stock host they are given, and the reusable job has only the runner's own OpenCode, which is not
 the tested release.
@@ -28,7 +28,7 @@ the tested release.
 `npm test` also checks that a host can load the packaged icons and metadata and render both neutral and branded
 views offline. To repeat that check alone, run `node scripts/check.mjs presentation`.
 
-The `contract` job installs Node 24 and the stock OpenCode 2.6.4 the pack test starts, and takes the runner's own Bun
+The `contract` job installs Node 24 and the stock OpenCode 2.6.7 the pack test starts, and takes the runner's own Bun
 when it is 1.4.5 or newer, or the pinned `bun-v1.4.5` from bun.sh when the runner has none or an older one. It then runs
 `node scripts/check.mjs conformance record prover host pack`. Each of those stages is in the local `npm run check` gate
 too. The workflow sets `NODE_EXTRA_CA_CERTS` to the system trust store, because the runner intercepts TLS with a
@@ -48,7 +48,8 @@ Pages actions run on Node.
 
 ## Release
 
-`.github/workflows/release.yml` calls the organisation's `reusable-plugin-release.yml` on a `v*` tag. It checks that the
-tag is on the default branch and names the version in `package.json`, writes the conformance report from the committed
-`dist/`, packs the release files and publishes the non-draft GitHub Release. It does not run the gate or rebuild `dist/`;
-`ci` on `master` already proved the committed bundle. [Release](release.md) has the steps.
+`.github/workflows/release.yml` calls the organisation's `reusable-plugin-release.yml` on a
+`v*` tag. It checks that the tag is on the default branch and names the version in `package.json`, writes the
+conformance report from the committed `dist/`, packs the release files and publishes the non-draft GitHub Release. It
+does not run the gate or rebuild `dist/`; `ci` on `master` already proved the committed bundle.
+[Release](release.md) has the steps.

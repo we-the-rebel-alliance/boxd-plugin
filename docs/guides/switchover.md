@@ -2,7 +2,7 @@
 
 This runbook moves a host that runs the earlier plugin
 (`github:joe-broadhead/opencode-boxd#v0.1.2`, ledger `~/.local/share/opencode-boxd/v1`) to this plugin, with no
-downtime. It is written for a host with hundreds of open works and automations that make works through `tools.boxd.*`
+downtime. It is written for a host with hundreds of open works and automations that make works through `tools.boxd.<method>`
 in Code Mode. Each step has a check and a rollback. Do the steps in order and do not start a step until the check
 before it passes.
 
@@ -18,7 +18,7 @@ The rule throughout: no running work loses its session, and the host never stops
 - **Two OpenCode services run side by side during the move.** Service A is the one you run today, with the earlier
   plugin. Service B runs this plugin, with its own XDG folders and its own port. Each service loads only its own plugin
   entry and runs only its own automations, so an automation reaches the plugin of the service that holds it. Both are
-  the same OpenCode 2.6.4 binary.
+  the same OpenCode 2.6.7 binary.
 - **Both services share this plugin's ledger at the end.** This plugin keeps its ledger at
   `~/.local/share/boxd-plugin/v1` under the user's home, whatever the XDG folders say. Its cross-process locks and its
   automation owner lock let two services on one host share it. So once A's plugin entry is switched to this plugin in
@@ -31,16 +31,16 @@ The rule throughout: no running work loses its session, and the host never stops
 
 | Check | Command | Expect |
 |---|---|---|
-| OpenCode on the host | `opencode --version` | `2.6.4` |
+| OpenCode on the host | `opencode --version` | `2.6.7` |
 | The external boxd CLI | `boxd --help` | the laptop CLI, signed in (`boxd auth` shows the org) |
 | No git integration | `boxd manage integrations` | Git is listed under "Available to connect" |
 | Placeholders only | `boxd env list` | `GH_TOKEN` and each model key are secrets bound to their hosts |
-| The release | `git ls-remote https://github.com/we-the-rebel-alliance/boxd-plugin refs/tags/v0.1.5` | one line |
+| The release | `git ls-remote https://github.com/we-the-rebel-alliance/boxd-plugin refs/tags/v0.0.0-beta` | one line |
 
 The release named in the check above carries the in-place takeover. If it is not cut yet, stop here and use it when it
 is.
 
-Write down, from service A: its plugin entry and options, every automation that calls `tools.boxd.*` (with its
+Write down, from service A: its plugin entry and options, every automation that calls `tools.boxd.<method>` (with its
 trigger and code), and the count of open works in `/boxd`.
 
 ## Phase 1: start service B beside A
@@ -71,7 +71,7 @@ skills, MCP servers), and this plugin entry:
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.1.7",
+      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.0.0-beta",
       "options": {
         "keep": ["owner=opencode-boxd"],
         "automation": "off"
@@ -89,7 +89,7 @@ folder starts empty.
 
 Start B from a folder outside A's project tree, so that no project `opencode.json` of A's is merged into B's.
 
-- **Check:** in a session on B, `/boxd` shows the plugin on OpenCode 2.6.4, no option problems, zero works, and the
+- **Check:** in a session on B, `/boxd` shows the plugin on OpenCode 2.6.7, no option problems, zero works, and the
   old machines counted as kept.
 - **Rollback:** stop B. Nothing outside `~/.oc-b` and `~/.local/share/boxd-plugin` changed.
 
@@ -115,7 +115,7 @@ Then follow it with `boxd_job`, and `plan_harvest`, `plan_drop` and their commit
 
 Move each automation that makes works, one at a time:
 
-1. Create it in a session on B, with the same trigger and code. Its `tools.boxd.*` calls now reach B's plugin. Add
+1. Create it in a session on B, with the same trigger and code. Its `tools.boxd.<method>` calls now reach B's plugin. Add
    `env: ["GH_TOKEN", ...]` to each `ensure` it calls: this plugin starts a work's OpenCode server with only the
    variables the work declares.
 2. Let it fire once, or run its code by hand in B.
@@ -190,11 +190,11 @@ Then set B's `automation` back to A's value (or remove it for the default).
 ### 7. Switch A's plugin entry
 
 Do this when A's `/boxd` lists no work it can still drive: every work is adopted, finished or dropped. In A's
-`opencode.json`, replace the old entry's `package` with `github:we-the-rebel-alliance/boxd-plugin#v0.1.7`, with the
+`opencode.json`, replace the old entry's `package` with `github:we-the-rebel-alliance/boxd-plugin#v0.0.0-beta`, with the
 same options as B's entry. OpenCode reloads plugins when the file is saved.
 
 - **Check:** in the session that runs the host, `/boxd` shows the same works as B's, because both read
-  `~/.local/share/boxd-plugin/v1`. `tools.boxd.*` in that session now reaches this plugin.
+  `~/.local/share/boxd-plugin/v1`. `tools.boxd.<method>` in that session now reaches this plugin.
 - **Rollback:** put the old entry back. The adopted works stay fenced from it. Give a work back with step 4's
   rollback if A must drive it again.
 

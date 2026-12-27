@@ -16,7 +16,9 @@ import type { MachineRow } from "../../src/ports.js"
 import { repositoryHash } from "../../src/names.js"
 import type { EnsureResult, ListResult, OrphanResult, Refusal, ResumeResult, GoldenResult } from "../../src/results.js"
 import { budgetProblems, SPAWN_BUDGETS } from "../support/spawn-count.js"
-import { startKit, VERSION, workRecord, type Kit } from "../support/machines-kit.js"
+import { startKit as baseStartKit, VERSION, workRecord, type Kit } from "../support/machines-kit.js"
+const startKit = (input: Parameters<typeof baseStartKit>[0] = {}) =>
+  baseStartKit({ ...input, options: { spendCeiling: { machineHours: 1000 }, ...(input.options ?? {}) } })
 
 setDefaultTimeout(60_000)
 

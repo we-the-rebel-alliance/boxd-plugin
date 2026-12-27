@@ -15,7 +15,7 @@ import { startAutomation } from "./automation.js"
 import { PLUGIN_ID } from "./constants.js"
 import { createCost, internalsOf } from "./cost/index.js"
 import { PUBLIC_RATES } from "./cost/rates.js"
-import { fleetStatus, statusInput } from "./fleet/status.js"
+import { statusReads } from "./fleet/status.js"
 import { createHandlers } from "./handlers/index.js"
 import { createRuns } from "./handlers/runs.js"
 import { CHANGED_CAPABILITY } from "./handlers/run.js"
@@ -90,20 +90,7 @@ export function createBoxdPlugin(seam: BoxdSeam = {}) {
       const { runs, selectors, actions } = createRuns(fleet)
       const cost: CostServices = { ...fleet, actions }
 
-      let reads = 0
-      // The plugin status and the /boxd report want a short attention list, so a call that names neither view nor limit
-      // is cut to 10. A works call takes the schema's own default, which the method's answer documents, and so does a
-      // machines call: its orphan list is bounded by that default unless the caller sets limit.
-      const fleetRead = (input: Record<string, unknown> = {}) => {
-        const works = input.view !== undefined || input.limit !== undefined
-        const machines = Array.isArray(input.include) && (input.include as readonly unknown[]).includes("machines")
-        return fleetStatus(fleet, statusInput({ view: "attention", ...(works || machines ? {} : { limit: 10 }), include: [], order: "activity", ...input }), {
-          tag: { callId: `status-${++reads}`, source: "status-command" },
-          guestReads: false,
-        })
-      }
-      const worksRead = () =>
-        fleetStatus(fleet, { view: "all", limit: 300, include: [], order: "activity" }, { tag: { callId: `list-${++reads}`, source: "status-command" }, guestReads: false })
+      const { fleetRead, worksRead } = statusReads(fleet)
       const status: StatusDeps = {
         hostVersion: host.version ?? ctx.app.version,
         problems: () => [...problems.values()],

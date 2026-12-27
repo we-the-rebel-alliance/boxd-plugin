@@ -1,11 +1,13 @@
-// The real OpenCode 2.6.4 host must register every skills/<name>/SKILL.md after the plugin loads. The project is an
+// The real OpenCode 2.6.7 host must register every skills/<name>/SKILL.md after the plugin loads. The project is an
 // empty temp directory: OpenCode discovers <project>/skills/ itself, so the repository root would let this test pass
 // without the plugin's registration.
 import { afterAll, expect, setDefaultTimeout, test } from "bun:test"
 import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 import { parse as parseYaml } from "yaml"
-import { cleanup, startHost, until } from "./harness.js"
+import { cleanup, startHost as baseStartHost, until } from "./harness.js"
+const startHost = (input: Parameters<typeof baseStartHost>[0] = {}) =>
+  baseStartHost({ ...input, options: { spendCeiling: { machineHours: 100 }, ...(input.options ?? {}) } })
 
 setDefaultTimeout(120_000)
 afterAll(cleanup)

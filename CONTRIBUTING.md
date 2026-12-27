@@ -22,9 +22,9 @@ You need Node 24 and Bun, which the tests use.
 
 ## Releases
 
-Releases are tags, not npm packages. A release is prepared in one pull request,
-`chore(release): prepare vX.Y.Z`: the version in `package.json` and `package-lock.json`, the `CHANGELOG.md` section, and
-`npx plugin-kit docs` if the manifest changed. The owner pushes the tag after `master`'s CI passed; the release workflow
-checks that the tag is on `master` and names the version in `package.json`, then publishes the GitHub release from the
-committed `dist/`, with the packed tarball, the conformance report and `SHA256SUMS`. It does not run the gate or rebuild
-`dist/`. The release tag is `vX.Y.Z`; a consumer installs from the tag as the README shows.
+Releases are tags on `master`, not npm packages. `v0.0.0-beta` is a beta release for OpenCode 2.6.7, installed as
+`github:we-the-rebel-alliance/boxd-plugin#v0.0.0-beta`. Prepare a release in one pull request with the version in
+`package.json` and `package-lock.json`, the `CHANGELOG.md` section, and `npx plugin-kit docs` if the manifest changed.
+An annotated tag `v<version>` on a green commit of `master` starts `.github/workflows/release.yml`, which checks that
+the tag is on `master` and names the version in `package.json`, then publishes the GitHub release from the committed
+`dist/`, with the packed tarball, the conformance report and `SHA256SUMS`. It does not run the gate or rebuild `dist/`.

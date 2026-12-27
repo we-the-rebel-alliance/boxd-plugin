@@ -7,11 +7,13 @@ import { afterEach, describe, expect, test } from "bun:test"
 import type { JsonSchema } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import { checkOutput } from "@we-the-rebel-alliance/plugin-contract/outputs"
 import type { MethodCall } from "@we-the-rebel-alliance/plugin-contract/register"
-import { fleetStatus, statusInput } from "../../src/fleet/status.js"
+import { fleetStatus, statusInput, statusReads } from "../../src/fleet/status.js"
 import { statusHandler, type StatusDeps } from "../../src/handlers/status.js"
 import { STATUS_INPUT } from "../../src/handlers/schemas.js"
 import { LIST_MAX_ITEMS } from "../../src/ports.js"
-import { startWorld, type World } from "../support/fleet-world.js"
+import { startWorld as baseStartWorld, type World } from "../support/fleet-world.js"
+const startWorld = (input: Parameters<typeof baseStartWorld>[0] = {}) =>
+  baseStartWorld({ ...input, options: { spendCeiling: { machineHours: 1000 }, ...(input.options ?? {}) } })
 
 let world: World | undefined
 afterEach(async () => {
@@ -21,13 +23,16 @@ afterEach(async () => {
 
 const call = { unguardedAgents: async () => ({ ok: true, agents: [] }) } as unknown as MethodCall
 
-/** The handler as `setup` wires it: one fleet read per call, no guest reads, and the works list snapshot. */
-const handler = (w: World): StatusDeps => ({
-  hostVersion: "2.6.4",
-  problems: () => [],
-  fleet: (input = {}) => fleetStatus(w.services, statusInput(input, w.clock.now), { tag: { callId: "status-door", source: "boxd_status" }, guestReads: false }),
-  works: () => fleetStatus(w.services, { view: "all", limit: LIST_MAX_ITEMS, include: [], order: "activity" }, { tag: { callId: "works-door", source: "status-command" }, guestReads: false }),
-})
+/** The handler as `setup` wires it: the plugin's own status reads, no guest reads, and the works list snapshot. */
+const handler = (w: World): StatusDeps => {
+  const reads = statusReads(w.services)
+  return {
+    hostVersion: "2.6.7",
+    problems: () => [],
+    fleet: reads.fleetRead,
+    works: reads.worksRead,
+  }
+}
 
 /** Two open works with their labels, busy by their record: a prompt with no run yet. */
 async function twoWorks(): Promise<World> {
@@ -85,6 +90,48 @@ describe("status's view and limit", () => {
     const one = (await statusHandler(handler(world)).run({ view: "all", limit: 1 }, call)) as { readonly works: ReadonlyArray<{ workId: string }>; readonly more: number }
     expect(one.works.map((work) => work.workId)).toEqual(["a-lane"])
     expect(one.more).toBe(1)
+  })
+
+  test("the works list snapshot answers through the ledger and machine listing alone, with no metered usage or limit read", async () => {
+    world = await startWorld({ cost: "real" })
+    await world.bulk([{ workId: "alpha" }, { workId: "beta", status: "hibernated" }])
+    world.counter.reset()
+    const answer = (await statusHandler(handler(world)).run({ list: "works" }, call)) as {
+      readonly data: { readonly items: ReadonlyArray<{ readonly id: string }> }
+      readonly trust: string
+    }
+    expect(answer).toMatchObject({ trust: "untrusted", data: { editable: false } })
+    expect(answer.data.items.map((item) => item.id).sort()).toEqual(["alpha", "beta"])
+    const verbs = world.counter.spawns().map((spawn) => spawn.verb).filter((verb) => verb !== "help")
+    expect(verbs).toEqual(["machine list"])
+  })
+
+  test("order activity alone is not a works-only snapshot: it still reads limits, cost, credentials and images", async () => {
+    world = await startWorld({ cost: "real" })
+    const w = world
+    await w.bulk([{ workId: "alpha" }])
+    w.counter.fake.update((state) => {
+      state.usage = {
+        currency: "EUR",
+        complete: true,
+        total_cost_micro: 0,
+        rates: { vcpu_hour_micro: 39000, ram_gib_hour_micro: 12000, disk_gib_hour_micro: 80 },
+        machines: [],
+      }
+    })
+    w.counter.reset()
+    const answer = await fleetStatus(
+      w.services,
+      statusInput({ view: "all", include: ["cost", "machines", "credentials", "images"], order: "activity" }, w.clock.now),
+      { tag: { callId: "order-activity", source: "status-command" }, guestReads: false },
+    )
+    expect(answer.machines).toMatchObject({ limit: 600, inUse: 1, free: 599 })
+    expect(answer.cost).toMatchObject({ currency: "EUR", perHour: { ratesSource: "usage" }, today: { complete: true } })
+    expect(answer.cost.today.unavailable).toBeUndefined()
+    expect(answer.credentials).toBeDefined()
+    expect(answer.images).toEqual(expect.any(Array))
+    const verbs = w.counter.spawns().map((spawn) => spawn.verb).filter((verb) => verb !== "help")
+    expect(verbs).toEqual(expect.arrayContaining(["manage machine-limit", "manage usage", "env list", "snapshots list"]))
   })
 
   test("view attention answers its own items with why and next, and view counts answers only the figures", async () => {
@@ -237,7 +284,7 @@ describe("status's machines include", () => {
       { machine: "ci-runner", region: "fra", status: "running", why: "no-ledger", actionable: false, next: "label it, or add a selector to keep" },
     ])
     expect(answer.machines.more).toBe(0)
-    expect(answer.machines).toMatchObject({ inUse: 5, works: 2 })
+    expect(answer.machines).toMatchObject({ limit: 600, inUse: 5, free: 595, works: 2 })
     // No works, no cost and no counts: the call named nothing beside machines.
     expect(answer).not.toHaveProperty("works")
     expect(answer).not.toHaveProperty("cost")
@@ -270,6 +317,31 @@ describe("status's machines include", () => {
     const cost = (await statusHandler(handler(w)).run({ include: ["cost"] }, call)) as Record<string, unknown>
     expect(cost).not.toHaveProperty("machines")
     expect(Object.keys(cost).sort()).toEqual(["asOf", "cost", "state"])
+  })
+
+  test("the handler's cost and machines includes answer the real cost block and the machine limit", async () => {
+    const w = await startWorld({ cost: "real" })
+    world = w
+    await w.bulk([{ workId: "costed", status: "hibernated" }])
+    w.counter.fake.update((state) => {
+      state.usage = {
+        currency: "EUR",
+        complete: true,
+        total_cost_micro: 0,
+        rates: { vcpu_hour_micro: 39000, ram_gib_hour_micro: 12000, disk_gib_hour_micro: 80 },
+        machines: [],
+      }
+    })
+    w.counter.reset()
+    const answer = (await statusHandler(handler(w)).run({ include: ["cost", "machines"], view: "all" }, call)) as {
+      readonly cost: { readonly currency: string; readonly perHour: { readonly ratesSource: string }; readonly today: { readonly complete: boolean; readonly unavailable?: string } }
+      readonly machines: { readonly limit: number | null; readonly free: number | null; readonly inUse: number }
+    }
+    expect(answer.cost).toMatchObject({ currency: "EUR", perHour: { ratesSource: "usage" }, today: { complete: true } })
+    expect(answer.cost.today.unavailable).toBeUndefined()
+    expect(answer.machines).toMatchObject({ limit: 600, inUse: 1, free: 599 })
+    const verbs = w.counter.spawns().map((spawn) => spawn.verb).filter((verb) => verb !== "help")
+    expect(verbs).toEqual(expect.arrayContaining(["manage machine-limit", "manage usage"]))
   })
 
   test("the orphan list is bounded by the schema's default limit, not the report's 10", async () => {

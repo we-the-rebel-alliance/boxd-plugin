@@ -33,23 +33,23 @@ Every method, source, action and bus event the manifest declares.
 
 ### Sources
 
-| Source | Kind | Reads or output | Method | Cost |
-|---|---|---|---|---|
-| `boxd.works` | events | `x-boxd/work` | `events_list` | free |
-| `boxd.works.list` | snapshot | `list` | `status` | free |
+| Source | Kind | Reads or output | Method | Category | Private | Operations | Cost |
+|---|---|---|---|---|---|---|---|
+| `boxd.works` | events | `x-boxd/work` | `events_list` | work | true | `boxd.local.ledger.read` | free |
+| `boxd.works.list` | snapshot | `list` | `status` | work | true | `boxd.local.ledger.read`, `boxd.machine.list` | free |
 
 ### Actions
 
-| Action | Effect | Preview | Commit |
+| Action | Effects | Preview | Commit |
 |---|---|---|---|
 | `boxd.ensure` | spend | `plan_ensure` | `ensure` |
-| `boxd.submit` | local | `plan_submit` | `submit` |
-| `boxd.harvest` | local | `plan_harvest` | `harvest` |
+| `boxd.submit` | spend | `plan_submit` | `submit` |
+| `boxd.harvest` | spend | `plan_harvest` | `harvest` |
 | `boxd.sleep` | local | `plan_sleep` | `sleep` |
 | `boxd.resume` | spend | `plan_resume` | `resume` |
-| `boxd.reassign` | notify | `plan_reassign` | `reassign` |
-| `boxd.golden` | spend | `plan_golden` | `golden` |
-| `boxd.exec` | notify | `plan_exec` | `exec` |
+| `boxd.reassign` | spend | `plan_reassign` | `reassign` |
+| `boxd.golden` | spend, irreversible | `plan_golden` | `golden` |
+| `boxd.exec` | spend | `plan_exec` | `exec` |
 | `boxd.drop` | irreversible | `plan_drop` | `drop` |
 
 ### Bus events
@@ -193,7 +193,9 @@ Every method, source, action and bus event the manifest declares.
   `ledger: "<id>"` names; when more than one matches and `ledger` is omitted, the refusal lists them), wakes it, copies
   every record, export, patch and `untracked/` set down, checks each digest, takes the copy's ledger id, and then adopts
   the works made after the last copy. A ledger with records is refused; a copy that fails a digest writes nothing;
-  `plan_ensure` with `dryRun` and its commit answer the match list: the works it would restore and adopt.
+  `plan_ensure` with `dryRun` and its commit answer the match list: the works it would restore and adopt. A dry run
+  reads only a registry that is already running: if it is asleep or starting it refuses with `MACHINE_ASLEEP` or
+  `MACHINE_STARTING` without waking or waiting on the machine, and changes nothing.
 - **Orphans.** The fleet status classifies every machine as a work here, this ledger's registry, another ledger's work,
   kept by a `keep` selector, a golden builder, or an orphan with its reason and whether the plugin may act on it.
   `ensure` with
@@ -212,28 +214,43 @@ Every method, source, action and bus event the manifest declares.
   adopted it: `keep` names machines owned elsewhere, so only the rule leaves it alone. One that fails the guard stays,
   with its refusal and the next step in the drop answer, and the fleet status lists it in `attention`.
 - **`exec`** is class `admin` with `effect: "ask"`: it asks even at `access: "all"`. It runs one command on the guest and
-  can print a secret that is not host-bound.
-- **`drop`** is class `delete`. It refuses unless the work is saved, its git tree is known, every untracked or ignored
-  path was harvested, and every commit on a local branch, tag, stash or detached HEAD is on a remote ref.
-- **The budget.** `budget.daily` caps today's machine cost; `budget.machines` caps this ledger's works (not its
-  registry machine) and `budget.orgMachines` caps the organisation's count, both from the all-region listing and without
-  an owner's sign-in.
-  `ensure`, and `resume` when it rebuilds, refuse before a create at a reached cap under `action: "refuse"`, and warn
-  `BUDGET_WARN` under `"warn"`. A wake never counts as a new machine. `budget.labels` holds one entry per label,
+  can print a secret that is not host-bound. All seven spend commits (`ensure`, `submit`, `harvest`, `resume`,
+  `reassign`, `golden` and `exec`) carry `effect: "ask"`, so they confirm even at `access: "all"`; read previews stay
+  `class: read` and unsolicited.
+- **`drop`** is class `delete` and is irreversible, as is a golden-image prune. `drop` refuses unless the work is
+  saved, its git tree is known, every untracked or ignored path was harvested, and every commit on a local branch, tag,
+  stash or detached HEAD is on a remote ref.
+- **The budget and the finite spend ceiling.** `budget.daily` caps today's machine cost; `budget.machines` caps this
+  ledger's works (not its registry machine) and `budget.orgMachines` caps the organisation's count, both from the
+  all-region listing and without an owner's sign-in. With `action: "refuse"`, a call that would make a machine run,
+  including `ensure`, a `submit` or `harvest` of a hibernated work, a `resume`, `reassign`, `golden` builder,
+  `exec` with `wake`, and the registry's own background create or wake, refuses before it creates or wakes anything;
+  `ensure` and a `resume` that rebuilds also refuse at a reached machine cap. Under `"warn"` the call runs and status
+  carries `BUDGET_WARN`. A wake never counts as a new machine. `budget.labels` holds one entry per label,
   `{ match, machines?, machineHours?, daily? }`, where `match` is one `product`, `role`, `feature` or `task` label. A
   new work whose labels match is checked against that entry beside the ledger's caps, and `boxd_status` carries each
   entry's machines, today's machine-hours and estimated cost per day. All three figures count this ledger's works; a
   machine another ledger registered is not counted, even when it carries the same work label. A slot work joining a
-  shared machine adds none.
+  shared machine adds none. A finite time or cost ceiling (`spendCeiling` with `daily` or `machineHours`, or `budget`
+  with `action: "refuse"` and either cap) is optional and refuses a paid create, wake, resize, reboot, rename
+  or golden builder build once its cap is reached. Without one, a call that needs one of these still asks first. The spend previews return real resolved targets, numeric hourly estimates and maximums,
+  finite ceiling bounds, rate provenance and what stays unknown; commits return truthful usage: `uncharged` when no
+  paid op ran, otherwise a local uncertain reservation record keeps the cost `uncertain` until independently verified
+  provider usage settles it, never retried automatically. Exact USD rates are whole microdollars; public rates cite
+  `https://boxd.sh/pricing` with the retrieval date unknown and the live-page gap disclosed, while organisation rates
+  cite `boxd manage usage` with its read date. A failure after a paid operation was dispatched still returns uncertain
+  usage and no-retry reservation guidance.
 - **Every write is an action, previewed then committed.** Each write-capable method is a declared action
   (`capabilities.actions`), so a person can offer it from an app: `plan_<commit>` is a `plans: true` read that writes
   nothing and answers what the change would do, and the write method takes only the `planId` that read answered. The
   preview applies the commit's own `select` and item rules, so an input a commit would refuse is refused before anyone
   confirms it; the commit runs only the input the plan showed and answers `{ output, trust: "untrusted" }`. The action's
-  input schema carries a `title` on every property, at every depth. An app with no agent confirms a commit with a
+  input schema carries a `title` on every property, at every depth, and every action has a title, description, explicit
+  reversibility (none has a tested undo action) and its combined effects. An app with no agent confirms a commit with a
   host-signed, single-use grant, which `register` verifies against the host's public keys in the `actionKeys` option;
-  the `jti` spend is a file created with `link(2)` under the ledger root. `boxd.drop` stays irreversible and keeps its
-  whole guard in the commit it protects.
+  a grant needs an exact bound in US dollars, so a call that bills by the hour is refused there and needs a person's yes;
+  the `jti` spend is a file created with `link(2)` under the ledger root. `boxd.drop` and a golden-image prune are
+  irreversible; `drop` keeps its whole guard in the commit it protects.
 
 ## Machine classes
 

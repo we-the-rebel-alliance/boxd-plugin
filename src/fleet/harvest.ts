@@ -20,6 +20,7 @@
 import { randomBytes } from "node:crypto"
 import { mkdir, stat, unlink } from "node:fs/promises"
 import { dirname, join } from "node:path"
+import { guardPaid, notePaid } from "../cost/spend.js"
 import { BoxdError, boxdError, inField } from "../errors.js"
 import type { GitState, MovedFile, SavedSession, WorkRecord } from "../ledger/types.js"
 import { replaceOnLaptop } from "../prover.js"
@@ -177,8 +178,12 @@ async function fetch(
   op: OpContext,
 ): Promise<Fetched> {
   if (asleep(status)) {
-    // A harvest is a change: it wakes the machine, and waits until boxd lists it running (L-5).
+    // A harvest is a change: the finite ceiling is revalidated before it wakes the machine and waits until boxd lists
+    // it running (L-5).
+    const wake = { kind: "machine.wake" as const, workId: record.workId, machine: target.name, region: target.region, size: record.size, ...(record.labels ? { labels: record.labels } : {}), hoursMax: null }
+    await guardPaid(services, op, wake)
     await services.boxd.wake(target, op)
+    notePaid(op.call.callId, wake)
     await untilRunning(services, target, op)
   }
   // A slot whose work slept has no server: a shared machine running for a neighbour slot, or one just woken, does not

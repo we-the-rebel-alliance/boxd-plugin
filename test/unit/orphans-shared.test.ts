@@ -5,7 +5,9 @@ import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { classifyMachines, machineSummary, workIdOf } from "../../src/fleet/orphans.js"
 import type { MachineRow } from "../../src/ports.js"
 import type { ListResult, OrphanResult } from "../../src/results.js"
-import { startKit, type Kit } from "../support/machines-kit.js"
+import { startKit as baseStartKit, type Kit } from "../support/machines-kit.js"
+const startKit = (input: Parameters<typeof baseStartKit>[0] = {}) =>
+  baseStartKit({ ...input, options: { spendCeiling: { machineHours: 1000 }, ...(input.options ?? {}) } })
 
 setDefaultTimeout(60_000)
 

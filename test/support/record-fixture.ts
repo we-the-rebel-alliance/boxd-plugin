@@ -87,7 +87,7 @@ export function statusRecording(): Record<string, unknown> {
   const answer = statusAnswer({
     manifest,
     version: VERSION,
-    hostVersion: String(manifest.plugin.host.tested[0]),
+    hostVersion: manifest.plugin.host.opencode,
     accounts: [],
     problems: [],
     unguardedAgents: { ok: true, agents: [] },

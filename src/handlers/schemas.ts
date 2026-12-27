@@ -39,7 +39,7 @@ export const ENV = {
     "The names of the machine's variables the work's OpenCode, and every command it runs, may inherit, such as [\"GH_TOKEN\"]. Names only, never values. The OpenCode server starts without every other variable the machine holds, the operator's among them; the machine's basics (PATH, HOME, locale, proxy and certificate settings) always pass. This is not a barrier: a session can still read boxd's variables file, source it in a login shell, or use sudo. Recorded; an empty list declares none, and omitting it keeps the recorded list.",
 } satisfies JsonSchema
 export const REPO = string("An https://github.com/owner/repo URL, cloned into the guest folder when it is not a checkout yet. Stored and returned without userinfo.")
-export const REF = string("A branch or tag for the clone.")
+export const REF = { type: "string", pattern: "^[A-Za-z0-9._/][A-Za-z0-9._/-]{0,119}$", description: "A branch or tag for the clone." }
 export const DIRECTORY = string("The folder here for the work, inside the project or an allowed root; the project by default. The guest always works in /home/boxd/work/<work id>.")
 export const TITLE = string("The guest session's title; the work id by default.")
 export const SHARED_MACHINE = {
@@ -212,7 +212,7 @@ const ENSURE_ITEM = {
   ref: REF,
   base: {
     type: "string",
-    pattern: "^[A-Za-z0-9._/-]{1,200}$",
+    pattern: "^[A-Za-z0-9._/][A-Za-z0-9._/-]{0,119}$",
     description:
       "The branch the work starts from and its pull request targets. On a new work it is the checkout's branch (the same as ref for a clone); on an existing work it moves the recorded checkout to that branch. The repository row's base in the factory's settings.",
   },
@@ -223,7 +223,7 @@ const ENSURE_ITEM = {
   adopt: boolean("Adopt an existing oc-<id> that lacks the plugin's labels."),
   egress: {
     type: "array",
-    items: { type: "string", pattern: "^[A-Za-z0-9*._:/-]{1,253}$" },
+    items: { type: "string", pattern: "^[A-Za-z0-9*][A-Za-z0-9*._:/-]{0,252}$" },
     maxItems: 32,
     description:
       "The hosts the work may reach, as a complete allowlist: hostnames, wildcards such as *.example.com, or public IPv4 addresses and CIDRs. The work's Memory origin is always admitted beside these. Omit to leave the machine's allowlist as boxd has it; an empty list sets `none`.",
@@ -233,7 +233,7 @@ const ENSURE_ITEM = {
     description:
       "The work's own Memory deployment: the gateway it reaches, the variable that carries its token, and the session space. The origin's host joins the work's egress, and the guest's OpenCode receives MEMORY_CONTROL_URL and MEMORY_SESSION_SPACE; the token variable is declared in env and its value reaches the work as a secret. Omit for the factory's own Memory.",
     properties: {
-      origin: { type: "string", pattern: "^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$", description: "The Memory gateway's https origin, with no path." },
+      origin: { type: "string", pattern: "^https://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?$", description: "The Memory gateway's https origin, with no path." },
       tokenVar: { type: "string", pattern: "^[A-Z_][A-Z0-9_]{0,63}$", description: 'The variable that carries the token, such as "MEMORY2_TOKEN".' },
       space: { type: "string", minLength: 1, maxLength: 200, description: 'The session space, such as "Memory 2".' },
     },

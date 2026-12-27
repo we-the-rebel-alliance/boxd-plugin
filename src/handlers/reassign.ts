@@ -7,7 +7,7 @@ import { callOf, guarded, method, nudge, settle } from "./run.js"
 import { REASSIGN_INPUT } from "./schemas.js"
 
 const DESCRIPTION =
-  "Move an unstarted work's machine to another work id, renaming and relabelling it by its machine id, so capacity at the limit is reused without a destroy and a create. Refused unless from has no session, no uploaded files and a clean tree, and to is not an open work. The rename reboots the machine."
+  "Move an unstarted work's machine to a new work id by renaming and relabelling it. Refused unless from has no session, no uploaded files and a clean tree, and to is not open. Wakes or reboots the machine, which bills by the hour."
 
 export function reassignHandler(runs: ToolRuns): MethodHandler {
   return commitHandler(

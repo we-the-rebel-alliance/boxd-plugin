@@ -129,6 +129,44 @@ describe("package tarball", () => {
     expect(JSON.parse(output.trim().split("\n").at(-1)!)).toEqual({ id: "boxd", setup: "function" })
   }, 300_000)
 
+  test("a clean install carries the v2 manifest, neutral presentation, assets and the skill", () => {
+    const installed = installedPackage()
+    const manifest = JSON.parse(readFileSync(join(installed, "package.json"), "utf8")) as {
+      version: string
+      capabilities: {
+        version: number
+        accounts?: unknown
+        plugin: { name: string; host: { opencode: string; tested: string[] } }
+        methods: Record<string, unknown>
+        sources: { id: string; category: string; private: boolean; signals?: string[]; operations: string[] }[]
+        actions: { id: string; title: string; description: string; reversible: boolean; effects: string[] }[]
+      }
+    }
+    expect(manifest.version).toBe("0.0.0-beta")
+    expect(manifest.capabilities.version).toBe(2)
+    expect(manifest.capabilities.accounts).toBeUndefined()
+    expect(manifest.capabilities.plugin.host).toEqual({ opencode: "2.6.7", tested: [] })
+    expect(Object.keys(manifest.capabilities.methods)).toHaveLength(23)
+    expect(manifest.capabilities.sources.map((source) => [source.id, source.category, source.private, source.operations])).toEqual([
+      ["boxd.works", "work", true, ["boxd.local.ledger.read"]],
+      ["boxd.works.list", "work", true, ["boxd.local.ledger.read", "boxd.machine.list"]],
+    ])
+    expect(manifest.capabilities.sources[0]?.signals).toEqual(["bus"])
+    expect(manifest.capabilities.actions).toHaveLength(9)
+    for (const action of manifest.capabilities.actions) {
+      expect(action.title.length).toBeGreaterThan(0)
+      expect(action.description.length).toBeGreaterThan(0)
+      expect(typeof action.reversible).toBe("boolean")
+      expect(action.effects.length).toBeGreaterThan(0)
+    }
+    const presentation = JSON.parse(readFileSync(join(installed, "presentation.v1.json"), "utf8")) as { schemaVersion: number; connection?: unknown; provider: { id: string; label: string } }
+    expect(presentation).toMatchObject({ schemaVersion: 1, provider: { id: "boxd", label: "boxd" } })
+    expect(presentation.connection).toBeUndefined()
+    for (const file of ["assets/icon.svg", "assets/icon-128.png", "assets/icon-256.png", "skills/boxd-sessions/SKILL.md", "guest/guest.py"]) {
+      expect(existsSync(join(installed, file))).toBe(true)
+    }
+  }, 300_000)
+
   test("dist holds only the one entry bundle, and it imports no sibling module", () => {
     const dist = join(installedPackage(), "dist")
     expect(tree(relative(root, dist), dist).sort()).toEqual(DIST.map((path) => basename(path)))

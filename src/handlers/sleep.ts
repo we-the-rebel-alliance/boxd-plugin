@@ -10,7 +10,7 @@ import { SLEEP_INPUT } from "./schemas.js"
 const SPEC = { id: "boxd_sleep", list: true, selects: ["idle", "finished"] } as const
 
 const DESCRIPTION =
-  'Hibernate the work\'s machine: it keeps its disk, memory and session, bills only for disk, and the next boxd_submit wakes it. Always works, saved or not, and records a warning when the last prompt is not saved. select: "finished" sleeps every idle work whose last run ended, and "idle" every running idle work.'
+  'Hibernate the work\'s machine: it keeps disk, memory and session, bills only for disk, and the next submit wakes it. Works saved or not, warning when unsaved. select: "finished" (idle works whose run ended) or "idle".'
 
 export function sleepHandler(runs: ToolRuns, selectors: Selectors): MethodHandler {
   return commitHandler(

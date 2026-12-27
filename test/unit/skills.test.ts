@@ -159,6 +159,11 @@ describe("the boxd-sessions skill", () => {
     const capabilities = readFileSync(join(ROOT, "docs", "capabilities.md"), "utf8")
     expect(capabilities).toContain("the refusal lists them")
     expect(capabilities).toContain("a copy that fails a digest writes nothing")
+    for (const doc of [text, capabilities]) {
+      expect(doc).toContain("already running")
+      expect(doc).toContain("MACHINE_ASLEEP")
+      expect(doc).toContain("MACHINE_STARTING")
+    }
     const schema = ENSURE_INPUT as unknown as CallSchema
     expect(accepts(schema, { select: "registry", dryRun: true })).toBe(true)
     expect(accepts(schema, { select: "registry", dryRun: "yes" })).toBe(false)

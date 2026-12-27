@@ -17,7 +17,9 @@ import { VERSION } from "../../src/manifest.js"
 import type { WorkEvent } from "../../src/ports.js"
 import { SpoolCostTelemetry, costLine, costLineEvent, defaultTelemetryPath } from "../../src/telemetry/cost.js"
 import { createWatch } from "../../src/watch.js"
-import { startWorld, type World } from "../support/fleet-world.js"
+import { startWorld as baseStartWorld, type World } from "../support/fleet-world.js"
+const startWorld = (input: Parameters<typeof baseStartWorld>[0] = {}) =>
+  baseStartWorld({ ...input, options: { spendCeiling: { machineHours: 1000 }, ...(input.options ?? {}) } })
 import { removeRoot, tempRoot } from "../support/temp.js"
 
 setDefaultTimeout(60_000)

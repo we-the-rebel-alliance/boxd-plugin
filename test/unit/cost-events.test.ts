@@ -5,7 +5,9 @@ import { createWatch } from "../../src/watch.js"
 import { eventOf, titleOf } from "../../src/handlers/events.js"
 import { PUBLIC_RATES } from "../../src/cost/rates.js"
 import type { WorkEvent } from "../../src/ports.js"
-import { startWorld, type World } from "../support/fleet-world.js"
+import { startWorld as baseStartWorld, type World } from "../support/fleet-world.js"
+const startWorld = (input: Parameters<typeof baseStartWorld>[0] = {}) =>
+  baseStartWorld({ ...input, options: { spendCeiling: { machineHours: 1000 }, ...(input.options ?? {}) } })
 
 setDefaultTimeout(30_000)
 

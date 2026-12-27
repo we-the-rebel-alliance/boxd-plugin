@@ -4,7 +4,7 @@ A work is one task with one id. Every write is a declared action: call the metho
 what it says it will change, then call the method itself with `{ planId }`, the id the plan answers. The plan writes
 nothing, and the commit runs only what the plan showed.
 
-Run these in an OpenCode session, where the plugin's `tools.boxd` calls are available:
+Run these in an OpenCode session, where the plugin's `tools.boxd.<method>` calls are available:
 
 ```js
 // 1. Make the work exist, set up and ready on its own machine.
@@ -50,8 +50,10 @@ rules and how the cost is counted.
 ## Cost
 
 A running machine costs money even when its session is idle, and a hibernated one costs almost nothing. Sleep what you
-are not using and drop what is finished and saved. `job({ cost: true })` and `/boxd` show the figures, and `budget` caps
-them. Read [Configuration](../configuration.md) before you run many works at once.
+are not using and drop what is finished and saved. `job({ cost: true })` and `/boxd` show the figures. Every call that makes a paid create,
+wake, resize, reboot, rename or golden build asks first; an optional `spendCeiling` (or a `budget` with
+`action: "refuse"` and `daily`/`machineHours`) refuses it once the cap is reached; previews show numeric bounds and commits show unsettled or charged usage.
+Read [Configuration](../configuration.md) before you run many works at once.
 
 ## What comes back
 

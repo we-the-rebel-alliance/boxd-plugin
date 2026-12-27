@@ -1,13 +1,12 @@
 import { createHash } from "node:crypto"
 import { boxdError } from "./errors.js"
-import { LABEL_VALUE, WORK_LABEL_KEYS, WORK_LABEL_PREFIX, type MachineName, type WorkLabelKey, type WorkLabels } from "./ports.js"
+import { LABEL_VALUE, REF_PATTERN, WORK_LABEL_KEYS, WORK_LABEL_PREFIX, type MachineName, type WorkLabelKey, type WorkLabels } from "./ports.js"
 
 const WORK = /^[a-z][a-z0-9-]{0,24}$/
 const SNAPSHOT = /^[a-z0-9][a-z0-9._-]{0,63}$/
 /** The prefix a shared machine's name carries: `oc-shared-<name>`, never `oc-<work id>`. */
 const SHARED_PREFIX = "oc-shared-"
 const REPO = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\.git)?$/
-const REF = /^[A-Za-z0-9._/-]{1,120}$/
 /** OpenCode's model reference: `provider/model`, and `#variant` when the model has one. */
 const MODEL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\/[A-Za-z0-9][A-Za-z0-9._:\/@-]{0,127}(?:#[A-Za-z0-9][A-Za-z0-9._-]{0,31})?$/
 
@@ -32,7 +31,7 @@ export function normaliseRepo(url: string): string {
 }
 
 export function assertRef(ref: string): string {
-  if (!REF.test(ref)) throw boxdError("NAME_INVALID", `ref "${ref}" is not a branch or tag name: up to 120 letters, digits, dots, underscores, slashes or hyphens.`)
+  if (!REF_PATTERN.test(ref)) throw boxdError("NAME_INVALID", `ref "${ref}" is not a branch or tag name: up to 120 letters, digits, dots, underscores, slashes or hyphens, not starting with "-".`)
   return ref
 }
 /** A repository's short name, lowercased and made a snapshot name's part: the last path segment. */
@@ -70,7 +69,7 @@ export function assertWorkLabels(value: unknown, field = "labels"): WorkLabels {
       throw boxdError("NAME_INVALID", `${name} is not a work label; use product, role, feature or task.`, { field: name })
     }
     if (typeof label !== "string" || !LABEL_VALUE.test(label)) {
-      throw boxdError("NAME_INVALID", `${name} must be a boxd label value: up to 63 letters, digits or . _ / @ : - with no spaces.`, { field: name })
+      throw boxdError("NAME_INVALID", `${name} must be a boxd label value: up to 63 letters, digits or . _ / @ : - with no spaces and not starting with "-".`, { field: name })
     }
     labels[key as WorkLabelKey] = label
   }

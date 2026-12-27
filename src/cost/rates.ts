@@ -10,10 +10,81 @@
 import { RUNNING_PHASES, type Phase } from "../ledger/types.js"
 import { SIZE_VCPU, type Rates, type Reading, type Size } from "../ports.js"
 
+/**
+ * Where a price claim came from and when it was recorded. A positive USD rate is converted to exact whole microdollars
+ * only when the decimal value is exactly representable; otherwise the price is treated as unknown.
+ */
+export interface RateProvenance {
+  readonly source: string
+  readonly date: string
+  readonly basis: string
+  readonly gap?: string
+}
+
+/** Provenance of the public rate table recorded in this plugin's source. */
+export const PUBLIC_RATE_PROVENANCE: RateProvenance = {
+  source: "https://boxd.sh/pricing",
+  date: "unknown",
+  basis: "published rate table recorded in this plugin's source",
+  gap: "the retrieval date of the recorded public rate table is unknown and the live pricing page was not re-fetched; verify it before relying on a long-lived estimate",
+}
+
 /** boxd's published rates (boxd.sh/pricing), for a member who cannot read the organisation's own. */
 export const PUBLIC_RATES: Readonly<Record<"EUR" | "USD", Rates>> = {
   EUR: { currency: "EUR", vcpuHour: 0.039, ramGiBHour: 0.012, diskGiBHour: 0.00008, source: "public" },
   USD: { currency: "USD", vcpuHour: 0.047, ramGiBHour: 0.014, diskGiBHour: 0.000096, source: "public" },
+}
+
+/** The provenance of a rate card: the provider's usage rate card with its read time, or the recorded public table. */
+export function provenanceOf(rates: Pick<Rates, "source">, asOf?: string): RateProvenance {
+  if (rates.source === "usage") {
+    return {
+      source: "boxd manage usage",
+      date: asOf && /^\d{4}-\d{2}-\d{2}/.test(asOf) ? asOf.slice(0, 10) : "unknown",
+      basis: "the organisation's own rate card as returned by boxd manage usage",
+      ...(asOf && /^\d{4}-\d{2}-\d{2}/.test(asOf) ? {} : { gap: "the provider read did not state when its rate card was current" }),
+    }
+  }
+  return PUBLIC_RATE_PROVENANCE
+}
+
+/**
+ * An exact conversion of a positive decimal USD amount to whole safe integer microdollars, or null when the value is
+ * not positive, finite, finite-precision representable at a whole microdollar, or exceeds the safe integer range.
+ */
+export function toUsdMicros(value: number): number | null {
+  if (!Number.isFinite(value) || value <= 0) return null
+  const text = value.toString().toLowerCase()
+  const [mantissa, exponentText] = text.split("e")
+  const exponent = exponentText === undefined ? 0 : Number(exponentText)
+  if (!Number.isInteger(exponent)) return null
+  if (mantissa === undefined || !/^\d+(?:\.\d+)?$/.test(mantissa)) return null
+  const [whole, fraction = ""] = mantissa.split(".")
+  const digits = `${whole}${fraction}`.replace(/^0+/, "") || "0"
+  const power = 6 - fraction.length + exponent
+  let micros: bigint
+  if (power >= 0) {
+    micros = BigInt(digits) * 10n ** BigInt(power)
+  } else {
+    const divisor = 10n ** BigInt(-power)
+    const numerator = BigInt(digits)
+    if (numerator % divisor !== 0n) return null
+    micros = numerator / divisor
+  }
+  if (micros <= 0n || micros > BigInt(Number.MAX_SAFE_INTEGER)) return null
+  return Number(micros)
+}
+
+/** Exact whole microdollars for a USD rate card, or why the positive rates are not exactly representable. */
+export function usdMicrosOf(rates: Rates): { readonly currency: string; readonly value: { readonly vcpuHour: number; readonly ramGiBHour: number; readonly diskGiBHour: number } | null; readonly problem?: string } {
+  if (rates.currency !== "USD") return { currency: rates.currency, value: null }
+  const vcpuHour = toUsdMicros(rates.vcpuHour)
+  const ramGiBHour = toUsdMicros(rates.ramGiBHour)
+  const diskGiBHour = toUsdMicros(rates.diskGiBHour)
+  if (vcpuHour === null || ramGiBHour === null || diskGiBHour === null) {
+    return { currency: rates.currency, value: null, problem: "A positive USD rate did not convert exactly to whole safe integer microdollars." }
+  }
+  return { currency: rates.currency, value: { vcpuHour, ramGiBHour, diskGiBHour } }
 }
 
 /** The disk a work is taken to have written: a checkout, its dependencies and OpenCode's data. */

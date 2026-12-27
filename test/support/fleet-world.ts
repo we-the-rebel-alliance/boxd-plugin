@@ -88,7 +88,7 @@ export async function startWorld(
   } = {},
 ): Promise<World> {
   const root = tempRoot("boxd-fleet-")
-  const guest = startFakeGuest({ version: "2.6.4" })
+  const guest = startFakeGuest({ version: "2.6.7" })
   const counter = await startSpawnCounter({ guestPort: guest.port, ...(options.latencyMs ? { latencyMs: options.latencyMs } : {}) })
   const runtime = createProvider({ boxdBin: counter.boxdBin, opencodeBin: counter.opencodeBin })
   const sessions = new FakeSessions()
@@ -96,7 +96,7 @@ export async function startWorld(
   const reports: Array<{ area: string; problem: string }> = []
   const host = {
     options: parseOptions(options.options ?? {}),
-    hostVersion: "2.6.4",
+    hostVersion: "2.6.7",
     projectDirectory: root,
     ledgerRoot: root,
     clock: { now: () => clock.now },
@@ -114,7 +114,10 @@ export async function startWorld(
     ...(options.changed ? { changed: options.changed } : {}),
     ...(options.telemetry ? { telemetry: options.telemetry } : {}),
   })
-  const cost = options.cost === "real" ? createCost({ ...core, watch: watcher.watch }) : (options.cost ?? notBuilt<CostPort>("cost"))
+  const cost =
+    options.cost === "real"
+      ? createCost({ ...core, watch: watcher.watch })
+      : (options.cost ?? { ...notBuilt<CostPort>("cost"), assertBudget: async () => {}, assertCreateBudget: async () => {} })
   if (options.cost === "real") ratesOf = internalsOf(cost).rates
   const services: FleetServices = { ...core, watch: watcher.watch, cost }
   const context = (callId: string, source: CallTag["source"] = "boxd_status"): OpContext => ({ call: { callId, source } })

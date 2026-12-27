@@ -20,7 +20,9 @@ reads a guest.
 
 ## The registry machine
 
-The registry machine holds the ledger's durable copy: every record, export, patch and untracked file, so the same
+The first confirmed `ensure` makes the registry machine, and its question names it. With `automation: "on"` the watcher may
+make it without a question; at `read-only` or with `automation: "off"` it is not made. At `ask-changes` without
+`automation: "on"` only that `ensure` copies to it. It holds the ledger's durable copy: every record, export, patch and untracked file, so the same
 transcripts and work data as the operator's machine. It is private to the operator: the plugin never shares it, and no
 other member of the organisation can reach it. Its scheduled disk backups hold the same data.
 
@@ -70,7 +72,15 @@ reviewed and nothing a caller changes after the confirmation reaches the write.
 An agent session confirms a commit with the host's `access` ask. An app with no agent confirms it with a host-signed,
 single-use grant bound to the commit method and the exact `{ planId }`: the plugin trusts the host's public keys the
 operator writes to the `actionKeys` file, and spends each `jti` once in a file created with `link(2)`, which no restart
-forgets. `drop` is still the only irreversible action, and its whole guard runs in the commit it protects.
+forgets. A grant needs an exact bound in US dollars, so a call that bills by the hour is refused under a grant and needs
+a person's yes in an agent session. `drop` and a golden-image prune are irreversible, and `drop`'s whole guard runs in the commit it protects.
+
+`register` keeps each preview and its result in `opencode/plugin-data/boxd/execution.sqlite` in the person's data folder
+(`$XDG_DATA_HOME`, otherwise `~/.local/share`), readable only by that person's account. It holds the whole preview, with
+message text and names and whatever the question shortens, and no sign-in token or key. A plan can be committed for 15
+minutes, including after a restart, and the commit asks as always. An uncommitted preview is deleted at the next preview
+after its 15 minutes, but a restart or a late commit attempt can keep it for seven more days, a finished one goes after
+seven days, and one whose outcome is unknown stays so nothing is sent twice.
 
 ## The drop guard
 

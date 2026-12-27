@@ -8,7 +8,7 @@
 import { unguardedAgents, type PermissionRule } from "@we-the-rebel-alliance/plugin-contract/access"
 import { redactReason } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { COMMAND_STEM, DISPLAY_NAME, SUPPORTED_HOST } from "./constants.js"
-import { isSupportedHost } from "./host-version.js"
+import { isSupportedHost, isTestedHost } from "./host-version.js"
 import type { Access, Options } from "./options.js"
 import { CAPS, type WorkLabelKey } from "./ports.js"
 import type { AttentionItem, AutomationState, CostBlock, MachineCounts, StatusResult } from "./results.js"
@@ -175,7 +175,7 @@ function budgetText(budget: StatusResult["budget"], currency: string): string | 
 
 /** The durable copy: its machine, when it was last complete, the works it holds, and any warning. */
 function registryText(registry: StatusResult["registry"]): string {
-  if (!registry) return "none yet; it appears after the first work"
+  if (!registry) return "none yet (nothing is kept elsewhere)"
   const works = registry.works.length === 1 ? "1 work" : `${registry.works.length} works`
   const copied = registry.lastCopyAt ? `last complete copy ${registry.lastCopyAt}` : "no complete copy yet"
   return `${registry.machine} (${registry.region}), ${copied}; holds ${works}${registry.warning ? `; ${registry.warning}` : ""}`
@@ -203,12 +203,13 @@ function reportText(input: ReportInput): string {
   const changing = sources.changes
   const posture =
     access === "all"
-      ? `every method is allowed without asking, including the ${changing} changes; option access is "all"`
+      ? `reads and sleep run without asking; every other change asks every time; option access is "all"`
       : access === "ask-changes"
         ? `reads run without asking; the ${changing} changes ask first; option access is "ask-changes"`
         : `reads run without asking; the ${changing} changes are denied; option access is "read-only"`
   const agents = unguarded.length ? `${unguarded.join(", ")}\n${sources.rules.map((rule) => `  ${JSON.stringify(rule)}`).join(",\n")}` : "none"
-  const host = `${sources.hostVersion ?? "unknown version"} (${isSupportedHost(sources.hostVersion ?? "") ? "tested" : "untested"}; supported range ${SUPPORTED_HOST})`
+  const hostLabel = isTestedHost(sources.hostVersion ?? "") ? "tested" : isSupportedHost(sources.hostVersion ?? "") ? "supported, awaiting stock binary evidence" : "untested"
+  const host = `${sources.hostVersion ?? "unknown version"} (${hostLabel}; supported host ${SUPPORTED_HOST})`
   const counts = value?.counts ?? {}
   const openWorks = Object.entries(counts).reduce((sum, [phase, count]) => (phase === "closed" ? sum : sum + (count ?? 0)), 0)
   const phases = Object.entries(counts)

@@ -21,6 +21,7 @@
  *   OpenCode is upgraded to this laptop's first, because a transcript moves only between matching versions.
  */
 import { join } from "node:path"
+import { guardPaid, notePaid } from "../cost/spend.js"
 import { BoxdError, boxdError } from "../errors.js"
 import { GUEST_HELPER_PATH, LIST_MAX_ITEMS, REGIONS, TIMEOUTS, type ChangeTarget, type Listing, type MachineInfo, type OpContext, type Owned, type Region } from "../ports.js"
 import type { WorkRecord } from "../ledger/types.js"
@@ -29,7 +30,6 @@ import type { ListResult, ResumeResult } from "../results.js"
 import type { CallContext } from "../call.js"
 import {
   adoptAt,
-  checkBudget,
   checkCreateBudget,
   claimRegion,
   createAt,
@@ -119,7 +119,10 @@ async function wakeHere(machines: Machines, record: WorkRecord, owned: Owned, co
     let woken = false
     if (sleeping(owned.status)) {
       roomFor(context, TIMEOUTS.helperChange, "starting", "there is not enough time left in this call to wake the machine")
+      const wake = { kind: "machine.wake" as const, workId: record.workId, machine: target.name, region: target.region, size: record.size, ...(record.labels ? { labels: record.labels } : {}), hoursMax: null }
+      await guardPaid(machines.services, op, wake)
       await boxd.wake(target, op)
+      notePaid(op.call.callId, wake)
       woken = true
     }
     return woken
@@ -217,7 +220,7 @@ async function rebuild(
           size: record.size,
         })
       }
-      const built = await context.waiting(() => machines.golden.build({ region, size: record.size, base: options.goldenBase, name: image }, { signal: context.signal, until: context.deadline }))
+      const built = await context.waiting(() => machines.golden.build({ region, size: record.size, base: options.goldenBase, name: image }, { signal: context.signal, until: context.deadline, callId: op.call.callId }))
       if (built === STILL_BUILDING) return { building: image }
     }
     landed = await createAt(
@@ -264,7 +267,7 @@ export async function resumeOne(machines: Machines, workId: string, context: Ite
   const op = opOf(call, "boxd_resume", context.signal)
   const record = await ledger.get(workId, op)
   if (record?.state !== "open") throw boxdError("NOT_OURS", `No open work has the id "${workId}".`)
-  await checkBudget(machines, op)
+  if (machines.services.options.budget) await machines.services.cost.assertBudget(op.call)
   const pending = (why: string): ResumeResult => ({
     state: "starting",
     workId,

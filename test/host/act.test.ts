@@ -1,4 +1,4 @@
-// The contract's own `act` against this plugin on a real 2.5.1 host: an app with no agent previews a write and commits
+// The contract's own `act` against this plugin on a real 2.6.7 host: an app with no agent previews a write and commits
 // it under a host-signed grant, which `register` verifies and spends once.
 //
 // This is the proof the review asked for and the fixture's shape cannot give: `act` runs the real preview method, mints
@@ -14,7 +14,9 @@ import { manifestHash } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import { signGrant } from "@we-the-rebel-alliance/plugin-contract/grant"
 import type { ReadHost } from "@we-the-rebel-alliance/plugin-contract/read"
 import { manifest, PACKAGE, VERSION } from "../../src/manifest.js"
-import { cleanup, startHost, until, type Host } from "./harness.js"
+import { change, cleanup, session, startHost as baseStartHost, until, type Host } from "./harness.js"
+const startHost = (input: Parameters<typeof baseStartHost>[0] = {}) =>
+  baseStartHost({ ...input, options: { spendCeiling: { machineHours: 100 }, ...(input.options ?? {}) } })
 
 setDefaultTimeout(120_000)
 afterAll(cleanup)
@@ -52,6 +54,7 @@ function hostOf(host: Host): ReadHost {
   // The status read runs in an opened session, as the contract's own host does it.
   let statusSession: string | undefined
   return {
+    policy: {} as never,
     /** The plugin's status, which `act` fences an account from: no accounts here, so the fence names none. */
     async status() {
       statusSession ??= (await host.client.sessions.create({ agent: "build", location: host.location })).id
@@ -62,12 +65,29 @@ function hostOf(host: Host): ReadHost {
       return { sessionID: await until("a session", async () => (await host.client.sessions.create({ agent: "build", location: host.location })).id), close: async () => undefined }
     },
     async call(request) {
-      const answer = await rpc.call({
+      const pending = rpc.call({
         rpcID: "boxd",
         method: request.method,
         input: { sessionID: request.sessionID, input: request.input, ...(request.grant === undefined ? {} : { grant: request.grant }), ...(request.consumer === undefined ? {} : { consumer: request.consumer }) },
         location: host.location,
       })
+      let settled = false
+      const poll = (async () => {
+        while (!settled) {
+          const listed = await host.client.permission.list({ sessionID: request.sessionID }).catch(() => [])
+          for (const item of listed) {
+            const id = (item as { id?: string }).id
+            if (typeof id === "string") {
+              await host.client.permission.reply({ sessionID: request.sessionID, requestID: id, decision: "reject" }).catch(() => undefined)
+            }
+          }
+          if (!settled) await Bun.sleep(10)
+        }
+      })()
+      const answer = await pending.finally(() => {
+        settled = true
+      })
+      await poll.catch(() => undefined)
       return answer.output
     },
   }
@@ -160,33 +180,61 @@ describe("the contract's act against this plugin", () => {
     }
   })
 
+  test("refuses a paid commit under a host-signed grant, because its price in euros is no exact USD bound", async () => {
+    const dir = mkdtempSync(join(realpathSync("/tmp"), "boxd-act-"))
+    const keys = hostKey(dir)
+    const host = await startHost({ options: { actionKeys: join(dir, "action-keys.json") } })
+    try {
+      const read = hostOf(host)
+      const action = "boxd.ensure"
+      const preview = await act(read, { installed: installed(), action, grant: grantFor(action), consumer: "example-app", phase: "preview", input: { workId: "review-api" } })
+      if (!preview.ok || preview.phase !== "preview") throw new Error(`${action} preview failed: ${JSON.stringify(preview)}`)
+      const commit = await act(read, {
+        installed: installed(),
+        action,
+        grant: grantFor(action),
+        consumer: "example-app",
+        phase: "commit",
+        planId: preview.preview.planId,
+        grantToken: tokenOf(keys, preview.preview.planId, action),
+      })
+      if (commit.ok) throw new Error("a paid commit without an exact USD bound should have been refused")
+      expect(commit.failure.message).toContain("cost bound is unknown")
+      expect(host.boxd.calls().some((call) => call.startsWith("machine new"))).toBe(false)
+    } finally {
+      await host.close()
+    }
+  })
+
   test("succeeds on the commit phase: an ensured work hibernates under a host-signed grant", async () => {
     const dir = mkdtempSync(join(realpathSync("/tmp"), "boxd-act-"))
     const keys = hostKey(dir)
     const host = await startHost({ options: { actionKeys: join(dir, "action-keys.json") } })
     try {
       const read = hostOf(host)
-      // Ensure the work first, so `sleep` has a machine to hibernate: the commit then succeeds, and `act` must check
-      // the commit's answer against the action's declared schema (`{ output: { input, receipt }, trust }`).
-      for (const action of ["boxd.ensure", "boxd.sleep"]) {
-        const preview = await act(read, { installed: installed(), action, grant: grantFor(action), consumer: "example-app", phase: "preview", input: { workId: "review-api" } })
-        if (!preview.ok || preview.phase !== "preview") throw new Error(`${action} preview failed: ${JSON.stringify(preview)}`)
-        const commit = await act(read, {
-          installed: installed(),
-          action,
-          grant: grantFor(action),
-          consumer: "example-app",
-          phase: "commit",
-          planId: preview.preview.planId,
-          grantToken: tokenOf(keys, preview.preview.planId, action),
-        })
-        if (!commit.ok) throw new Error(`${action} commit failed: ${commit.failure.code} ${commit.failure.message}`)
-        expect(commit.phase).toBe("commit")
-        if (commit.phase === "commit") {
-          expect(commit.result.trust).toBe("untrusted")
-          expect(commit.result.output).toBeDefined()
-        }
+      // A person's yes makes the work, so `sleep` has a machine to hibernate: the commit then succeeds, and `act` must
+      // check the commit's answer against the action's declared schema (`{ output: { input, receipt }, trust }`).
+      const made = await change(host, await session(host, "build"), "build", "boxd_ensure", "always", { workId: "review-api" })
+      expect(made.ok, String(made.error)).toBe(true)
+      const action = "boxd.sleep"
+      const preview = await act(read, { installed: installed(), action, grant: grantFor(action), consumer: "example-app", phase: "preview", input: { workId: "review-api" } })
+      if (!preview.ok || preview.phase !== "preview") throw new Error(`${action} preview failed: ${JSON.stringify(preview)}`)
+      const commit = await act(read, {
+        installed: installed(),
+        action,
+        grant: grantFor(action),
+        consumer: "example-app",
+        phase: "commit",
+        planId: preview.preview.planId,
+        grantToken: tokenOf(keys, preview.preview.planId, action),
+      })
+      if (!commit.ok) throw new Error(`${action} commit failed: ${commit.failure.code} ${commit.failure.message}`)
+      expect(commit.phase).toBe("commit")
+      if (commit.phase === "commit") {
+        expect(commit.result.trust).toBe("untrusted")
+        expect(commit.result.output).toBeDefined()
       }
+      expect(host.boxd.calls().some((call) => call.startsWith("machine hibernate"))).toBe(true)
     } finally {
       await host.close()
     }

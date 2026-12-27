@@ -17,9 +17,10 @@
  */
 import type { Plugin } from "@opencode/plugin"
 import type { Options } from "./options.js"
-import type { BoxdPort, CallTag, FleetWatch, GuestPort, LaptopPort, LedgerPort, Listing, Runner, WorkLabels } from "./ports.js"
+import type { BoxdPort, CallTag, FleetWatch, GuestPort, LaptopPort, LedgerPort, Listing, Rates, Runner, WorkLabels } from "./ports.js"
 import type { AutomationState, BudgetState, CleanupAction, CostBlock, HarvestResult, ListResult, Refusal, SleepResult, ToolResults } from "./results.js"
 import type { CallContext } from "./call.js"
+import type { SpendCeilingReceipt, SpendFacts } from "./cost/spend.js"
 
 export interface Clock {
   now(): Date
@@ -145,7 +146,7 @@ export interface CostPort {
   /** Only with the `budget` option. `listing` is the status call's own, so a machine count adds no boxd call. */
   budget(context: CallTag, facts?: { readonly listing?: Listing }): Promise<BudgetState | undefined>
   /**
-   * For a call that would make a machine run (ensure, resume, a submit to a hibernated work, exec with `wake`): throws
+   * For a call that would make a machine run (ensure, resume, a submit or harvest of a hibernated work, exec with `wake`): throws
    * `BUDGET_REACHED` when `budget.action` is `refuse` and any cap is reached. Machine-hours are from the ledger, and
    * the machine counts from the listing, so both refuse for a member too; an unmeasurable money cap alone acts as warn.
    */
@@ -166,4 +167,8 @@ export interface CostPort {
       readonly createsMachine?: boolean
     },
   ): Promise<void>
+  /** The current rate card and its read time, when this cost port knows them. */
+  spendInfo?(): { readonly rates: Rates; readonly asOf?: string }
+  /** Revalidate a finite spend ceiling and current price before a paid operation. */
+  assertSpend?(context: CallTag, facts: SpendFacts): Promise<SpendCeilingReceipt>
 }

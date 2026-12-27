@@ -28,8 +28,8 @@ export const CODES = {
   // Shared with every plugin of the family.
   HOST_UNTESTED: {
     state: null,
-    message: "This OpenCode version is outside the supported range.",
-    next: `Use OpenCode ${SUPPORTED_HOST}, or set the plugin option "allowUntestedHost": true to run anyway.`,
+    message: "This OpenCode version is not in the tested list; the plugin still starts when the required APIs exist.",
+    next: `Use OpenCode ${SUPPORTED_HOST} for the supported release; status reports other versions as untested.`,
   },
   OPTIONS_INVALID: { state: null, message: "The plugin options are not valid.", next: "Fix the plugin options in opencode.json, then restart OpenCode." },
   STATUS_UNAVAILABLE: { state: null, message: "boxd's status could not be read.", next: "Restart OpenCode, then run /boxd again." },
@@ -260,6 +260,22 @@ export const CODES = {
     message:
       "Today's machine cost, machine-hours, this ledger's machines or the organisation's machines have reached a budget cap, and budget.action is refuse; the figures are in the result. A call that would make a machine run or create one is refused.",
     next: 'Lower the use or count first: boxd_sleep({ select: "idle" }), then boxd_drop({ select: "saved-finished" }); or raise budget.daily, budget.machineHours, budget.machines or budget.orgMachines. The time caps reset at local midnight.',
+  },
+  SPEND_UNBOUNDED: {
+    state: "refused",
+    message:
+      "This call would create, wake, resize, reboot, rename or build a machine whose time is unbounded, and no finite spend ceiling is configured; nothing was charged.",
+    next: 'Set the plugin option "spendCeiling" with a positive "machineHours" or "daily" cap, or set "budget" with "action": "refuse" and a positive "machineHours" or "daily" cap, then restart OpenCode. Uncharged paths still work without one.',
+  },
+  SPEND_UNPRICED: {
+    state: "refused",
+    message: "The price for this paid machine operation could not be established exactly, so nothing was charged.",
+    next: "Read the rate provenance in the plan, verify the provider's pricing and rate card, then configure a finite spendCeiling and plan again.",
+  },
+  SPEND_CHANGED: {
+    state: "refused",
+    message: "The target or its branch changed after the preview, so the change is outside the cost bound the plan showed; nothing was charged.",
+    next: "Call the plan method again to see the new targets and cost bound, then confirm the new plan.",
   },
   SLOTS_FULL: {
     state: "refused",

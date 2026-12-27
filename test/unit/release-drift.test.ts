@@ -46,37 +46,35 @@ const commandNamesIn = (text: string): string[] => {
 
 describe("the docs name the tested OpenCode release", () => {
   test("the manifest, the constants and the dev dependencies agree", () => {
-    expect(TESTED.length).toBeGreaterThan(0)
-    // The constants are what the plugin runs from and the manifest is what the host reads: a bump edits both together.
-    expect(TESTED_HOSTS).toEqual(TESTED)
+    // The beta supports and recommends the exact host; tested stays empty until a stock binary proves it.
+    expect(HOST_RANGE).toBe("2.6.7")
+    expect(TESTED).toEqual(TESTED_HOSTS)
     expect(SUPPORTED_HOST).toBe(HOST_RANGE)
-    for (const version of TESTED) {
-      for (const dependency of ["@opencode/client", "@opencode/plugin", "@opencode/sdk"]) {
-        expect({ dependency, version: pkg.devDependencies[dependency] }).toEqual({ dependency, version })
-      }
+    for (const dependency of ["@opencode/client", "@opencode/plugin", "@opencode/sdk"]) {
+      expect({ dependency, version: pkg.devDependencies[dependency] }).toEqual({ dependency, version: "2.6.7" })
     }
   })
 
-  test("no page or the README names an OpenCode release the package does not test", () => {
+  test("no page or the README names an OpenCode release outside the supported host", () => {
     const stale: string[] = []
     for (const path of ["README.md", ...pagesIn(join(ROOT, "docs")).map((page) => relative(ROOT, page))]) {
       for (const release of releasesIn(read(path))) {
         // A boxd CLI version, a contract version or a plugin version is another number, and the changelog is the
         // release history: only a release inside the host's own minor range in a page is an OpenCode pin.
-        if (/^2\.\d+\.\d+$/.test(release) && !TESTED.includes(release)) stale.push(`${path}: ${release}`)
+        if (/^2\.\d+\.\d+$/.test(release) && release !== HOST_RANGE && !TESTED.includes(release)) stale.push(`${path}: ${release}`)
       }
     }
     expect(stale).toEqual([])
   })
 
-  test("the guest helper names the tested release where it pins one", () => {
+  test("the guest helper names the supported release where it pins one", () => {
     const helper = read("guest/guest.py")
     const pins = [/@opencode\/plugin (\d+\.\d+\.\d+)/g, /version must be a release such as (\d+\.\d+\.\d+)/g]
     // The `upgrade` refusal names an example release too, and an example a host may copy is as good as a pin.
     for (const pin of pins) {
       const named = [...helper.matchAll(pin)].map((match) => match[1]!)
       expect(named.length).toBeGreaterThan(0)
-      for (const release of named) expect(TESTED).toContain(release)
+      for (const release of named) expect(release).toBe(HOST_RANGE)
     }
   })
 })

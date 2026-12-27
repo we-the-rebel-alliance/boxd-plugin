@@ -7,7 +7,9 @@ import { jobRun } from "../../src/fleet/job.js"
 import { fleetStatus, statusInput } from "../../src/fleet/status.js"
 import type { JobResult, ListResult } from "../../src/results.js"
 import { watchHandle } from "../../src/watch.js"
-import { startWorld, type World } from "../support/fleet-world.js"
+import { startWorld as baseStartWorld, type World } from "../support/fleet-world.js"
+const startWorld = (input: Parameters<typeof baseStartWorld>[0] = {}) =>
+  baseStartWorld({ ...input, options: { spendCeiling: { machineHours: 1000 }, ...(input.options ?? {}) } })
 
 let world: World | undefined
 afterEach(async () => {

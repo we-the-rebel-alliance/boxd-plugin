@@ -74,13 +74,13 @@ fixtures/conformance.json   what the plugin's own handlers answered
 8. **Greenfield:** no compatibility code, legacy paths, deprecated aliases, dead code or app-specific code. Delete rather
    than deprecate.
 9. **One provider endpoint**, named once in `src/provider/`.
-10. **Public OpenCode API only** (`@opencode/plugin` 2.6.4); the kit's forbidden list is final.
+10. **Public OpenCode API only** (`@opencode/plugin` 2.6.7); the kit's forbidden list is final.
 
 ## Contract wiring
 
-- **Gate the host first.** Call `assertHost(ctx, manifest)` at the top of `setup`. It reads `ctx.app.version` against
-  `capabilities.plugin.host.opencode` and refuses an untested release with `HOST_UNTESTED`, unless
-  `options.allowUntestedHost` is true.
+- **Gate the host first.** Call `assertHost(ctx, manifest)` at the top of `setup`; it refuses only when a required API is
+  missing. `checkHost` starts on any host and reports whether the release is in `TESTED_HOSTS` (`options.allowUntestedHost`
+  is reserved).
 - **Emit through `call.bus`.** `register` builds the typed writer from its one RPC registration and gives every handler
   call `call.bus`. Do not call `ctx.rpc.register` a second time. Only the manifest's declared events are registered.
 - **Answer status with `statusAnswer`.** `statusAnswer` takes the manifest, the installed and host versions, an empty

@@ -19,6 +19,7 @@
  * The next `ensure` or `reassign` of either id finishes a rename that stopped between 1 and 3 (`finishRename`): it reads
  * the machine by its id, renames it if it still has the old name, labels it, and closes `from`.
  */
+import { guardPaid, notePaid } from "../cost/spend.js"
 import { BoxdError, boxdError } from "../errors.js"
 import type { MachineId, MachineName, OpContext, Region } from "../ports.js"
 import type { WorkRecord } from "../ledger/types.js"
@@ -59,12 +60,16 @@ async function completeRename(machines: Machines, region: Region, from: string, 
     const info = await boxd.get(region, machineId, op)
     if (info.name === fromName) {
       const { target } = await boxd.checkOwned(region, fromName, machineId, op)
+      const source = await ledger.get(from, op)
+      const rename = { kind: "machine.rename" as const, workId: from, machine: fromName, region, ...(source?.size ? { size: source.size } : {}), ...(source?.labels ? { labels: source.labels } : {}), hoursMax: null }
+      await guardPaid(machines.services, op, rename)
       try {
         await boxd.rename(target, toName, op)
       } catch (error) {
         if (error instanceof BoxdError && TAKEN.test(error.what)) return false
         throw error
       }
+      notePaid(op.call.callId, rename)
       // A rename reboots: the VM agent rule may reboot it once more if the agent stays silent.
       machines.changed.set(machineId, machines.now())
     } else if (info.name !== toName) {

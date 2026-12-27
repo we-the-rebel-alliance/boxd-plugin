@@ -57,10 +57,14 @@ export const REGISTRY_LABELS = { role: "registry", owner: "boxd" } as const
 export const REGISTRY_PREFIX = "oc-reg-"
 
 /**
- * boxd's label value grammar: up to 63 letters, digits or `.` `_` `/` `@` `:` `-`; empty is allowed. The plugin refuses
- * a value outside it before any CLI call.
+ * boxd's label value grammar: up to 63 letters, digits or `.` `_` `/` `@` `:` `-`, never starting with `-`; empty is
+ * allowed to clear a label. The plugin refuses a value outside it before any CLI call.
  */
-export const LABEL_VALUE = /^[A-Za-z0-9._/@:-]{0,63}$/
+export const LABEL_VALUE = /^(?:[A-Za-z0-9._/@:][A-Za-z0-9._/@:-]{0,62})?$/
+/** An egress allowlist entry: hostname, wildcard or IP/CIDR, never starting with `-`. */
+export const EGRESS_ENTRY = /^[A-Za-z0-9*][A-Za-z0-9*._:/-]{0,252}$/
+/** A git branch or tag name, never starting with `-`. */
+export const REF_PATTERN = /^[A-Za-z0-9._/][A-Za-z0-9._/-]{0,119}$/
 /** The labels a work carries for the fleet, in the order the docs and the machine's `work.*` keys name them. */
 export const WORK_LABEL_KEYS = ["product", "role", "feature", "task"] as const
 export type WorkLabelKey = (typeof WORK_LABEL_KEYS)[number]

@@ -88,7 +88,7 @@ beforeEach(async () => {
     },
   }
   services = {
-    options: parseOptions({}),
+    options: parseOptions({ spendCeiling: { machineHours: 1000 } }),
     hostVersion: VERSION,
     projectDirectory: project,
     ledgerRoot: join(root, "ledger"),

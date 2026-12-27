@@ -55,14 +55,16 @@ child sessions its subagents start. This machine is the source of truth; the wor
 - **Not for:** a helper on this machine (OpenCode's subagent tool), a general boxd client outside OpenCode sessions
   (the signed-in `boxd` CLI), or the plugin contract itself (`plugin-contract`, which sets the standard and the
   conformance suite). The plugin holds no account, credential or boxd API client of its own.
-- **Publishes:** the GitHub release `vX.Y.Z`, installed from the tag as
-  `github:we-the-rebel-alliance/boxd-plugin#vX.Y.Z`, with the packed tarball
-  `we-the-rebel-alliance-boxd-plugin-X.Y.Z.tgz` (the package `@we-the-rebel-alliance/boxd-plugin`, capability
-  manifest version 1, host range OpenCode `>=2.5.1 <2.7.0`), `conformance.json` (the plugin-contract conformance
-  report) and `SHA256SUMS`; and the docs site. It is not published to npm.
-- **Consumes:** `plugin-contract` 0.0.0-beta, pinned in `package-lock.json` at tag `v0.0.0-beta` (commit
-  `06404083bb6a9f201e05c95410afefcbee0ca570`); OpenCode's public plugin API 2.6.4 (`>=2.5.1 <2.7.0`); and the signed-in
-  `boxd` CLI (0.3.10) on the host's `PATH`, which the operator installs. The plugin has no runtime dependency.
+- **Publishes:** `v0.0.0-beta` is a beta release for OpenCode 2.6.7, installed from the tag as
+  `github:we-the-rebel-alliance/boxd-plugin#v0.0.0-beta`, with the packed tarball
+  `we-the-rebel-alliance-boxd-plugin-0.0.0-beta.tgz` (the package `@we-the-rebel-alliance/boxd-plugin`, capability
+  manifest version 2, host supported and recommended at OpenCode `2.6.7`, with the tested list empty and other versions
+  starting with untested status, refusing only when a required API is missing),
+  `conformance.json` (the plugin-contract conformance report) and `SHA256SUMS`; and the docs site. It is not published
+  to npm.
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.0.0-beta.1, at commit `db6f0b6c3d407022e0ec8527df9063589a33fc10` (`package-lock.json` resolves the same commit); OpenCode's public plugin API
+  2.6.7 (`2.6.7`); and the signed-in `boxd` CLI (0.3.10) on the host's `PATH`, which the operator installs. The plugin
+  has no runtime dependency.
 - **Run by:** the OpenCode hosts that install it: the managed host built from `app` and a person's own OpenCode.
   `deploy` does not run it.
 
@@ -70,7 +72,7 @@ child sessions its subagents start. This machine is the source of truth; the wor
 
 Hosts can load `./package.json` and `./presentation.v1.json` from the installed package without starting the plugin.
 Use `./icon.svg`, `./icon-128.png` or `./icon-256.png` for the plugin. Supply your own product name, logo and theme through
-[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.0.0-beta/docs/reference/presentation.md).
+[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.0.0-beta.1/docs/reference/presentation.md).
 This plugin declares no separate account flow. Check service and local prerequisites before showing it as ready.
 
 ## Highlights
@@ -81,18 +83,19 @@ This plugin declares no separate account flow. Check service and local prerequis
 - **Slots.** Small works share one machine, each with its own session, notices and harvest, and its cost is counted once.
 - **A local ledger.** Works, events and cost are recorded here, with a durable copy on a registry machine.
 - **Events, not polling.** Every change carries one `change:` label, so an automation reacts without reading status.
-- **Preview-then-commit actions.** All 9 write-capable methods are declared `boxd.<verb>` actions (`plan_<commit>` plus commit with `{ planId }`) with host-signed single-use action grants verified against `actionKeys`.
+- **Preview-then-commit actions.** All 9 write-capable methods are declared `boxd.<verb>` actions (`plan_<commit>` plus commit with `{ planId }`). On stock OpenCode, commits ask through `ctx.permission.assert` and run through the plugin-local single-use journal; an app with no agent commits with a host-signed grant verified against `actionKeys`. Spend previews return resolved targets, numeric bounds and rate provenance with any unknown retrieval date disclosed; every paid call asks first, an optional `spendCeiling` caps it, and commits report truthful uncharged or uncertain usage.
 - **Orphan inspection and batched adoption.** `status({ include: ["machines"] })` classifies every machine in the organisation, and `plan_ensure({ select: "orphans", workIds, limit })` adopts actionable orphans in bounded batches.
 - **A guarded drop.** Nothing automatic ever drops a work, and `drop` refuses commits that are not on a remote.
 - **No plugin-held account.** The signed-in `boxd` CLI on this machine does the work; the plugin holds no credential.
 
 ## 30-second start
 
-OpenCode `>=2.5.1 <2.7.0`, the boxd CLI signed in on the `PATH`, and a model key the works can reach.
+OpenCode `2.6.7` as the supported beta target (other versions start and report untested status, refusing only if a
+required API is missing), the boxd CLI signed in on the `PATH`, and a model key the works can reach.
 
 ```sh
 boxd auth login
-opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.1.7
+opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.0.0-beta
 opencode reload
 ```
 
@@ -125,12 +128,11 @@ and `.venv/bin/mkdocs build --strict`. [CONTRIBUTING.md](CONTRIBUTING.md) has th
 
 ## Release
 
-A release is prepared in one pull request, `chore(release): prepare vX.Y.Z`, with the version and the changelog section.
-Once it is merged and CI passed, the owner runs `npx plugin-kit release <version>` and pushes the tag. The Release
-workflow checks that the tag is on `master` and names the version in `package.json`, then publishes the non-draft GitHub
-release from the committed `dist/`, with the packed tarball, the conformance report and `SHA256SUMS`. It does not run the
-gate or rebuild `dist/`; `ci` on `master` already proved the committed bundle. A host installs it as
-`github:we-the-rebel-alliance/boxd-plugin#v<version>`. The steps are in [Release](docs/development/release.md).
+An annotated tag `v<version>` on a green commit of `master` starts `.github/workflows/release.yml`, which checks that the
+tag is on `master` and names the version in `package.json`, then publishes the non-draft GitHub release from the
+committed `dist/`, with the packed tarball, the conformance report and `SHA256SUMS`. It does not run the gate or rebuild
+`dist/`; `ci` on `master` already proved the committed bundle. A host installs it as
+`github:we-the-rebel-alliance/boxd-plugin#v0.0.0-beta`. The steps are in [Release](docs/development/release.md).
 
 ## Licence
 
@@ -171,23 +173,23 @@ The plugin's contract surface, generated from `package.json`.
 
 ### Sources
 
-| Source | Kind | Reads or output | Method | Cost |
-|---|---|---|---|---|
-| `boxd.works` | events | `x-boxd/work` | `events_list` | free |
-| `boxd.works.list` | snapshot | `list` | `status` | free |
+| Source | Kind | Reads or output | Method | Category | Private | Operations | Cost |
+|---|---|---|---|---|---|---|---|
+| `boxd.works` | events | `x-boxd/work` | `events_list` | work | true | `boxd.local.ledger.read` | free |
+| `boxd.works.list` | snapshot | `list` | `status` | work | true | `boxd.local.ledger.read`, `boxd.machine.list` | free |
 
 ### Actions
 
-| Action | Effect | Preview | Commit |
+| Action | Effects | Preview | Commit |
 |---|---|---|---|
 | `boxd.ensure` | spend | `plan_ensure` | `ensure` |
-| `boxd.submit` | local | `plan_submit` | `submit` |
-| `boxd.harvest` | local | `plan_harvest` | `harvest` |
+| `boxd.submit` | spend | `plan_submit` | `submit` |
+| `boxd.harvest` | spend | `plan_harvest` | `harvest` |
 | `boxd.sleep` | local | `plan_sleep` | `sleep` |
 | `boxd.resume` | spend | `plan_resume` | `resume` |
-| `boxd.reassign` | notify | `plan_reassign` | `reassign` |
-| `boxd.golden` | spend | `plan_golden` | `golden` |
-| `boxd.exec` | notify | `plan_exec` | `exec` |
+| `boxd.reassign` | spend | `plan_reassign` | `reassign` |
+| `boxd.golden` | spend, irreversible | `plan_golden` | `golden` |
+| `boxd.exec` | spend | `plan_exec` | `exec` |
 | `boxd.drop` | irreversible | `plan_drop` | `drop` |
 
 ### Bus events

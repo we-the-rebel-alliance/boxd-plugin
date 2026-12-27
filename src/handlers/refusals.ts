@@ -8,6 +8,7 @@
  */
 import type { ErrorCode } from "@we-the-rebel-alliance/plugin-contract/events"
 import { refusal, RegisterError } from "@we-the-rebel-alliance/plugin-contract/register"
+import type { SpendUsageReport } from "../cost/spend.js"
 import { BoxdError, type Code } from "../errors.js"
 import type { Refusal } from "../results.js"
 
@@ -82,6 +83,9 @@ export const CONTRACT_CODE: Readonly<Record<Code, ErrorCode>> = {
   LEDGER_LOCKED: "UNAVAILABLE",
   // Cost and cleanup.
   BUDGET_REACHED: "BUDGET_EXCEEDED",
+  SPEND_UNBOUNDED: "BUDGET_EXCEEDED",
+  SPEND_UNPRICED: "BUDGET_EXCEEDED",
+  SPEND_CHANGED: "BUDGET_EXCEEDED",
   SLOTS_FULL: "BUDGET_EXCEEDED",
   SLOT_UNSUPPORTED: "INPUT_INVALID",
 }
@@ -99,4 +103,18 @@ export function contractFailure(error: unknown): RegisterError {
   if (error instanceof RegisterError) return error
   if (error instanceof BoxdError) return new RegisterError(refusal(contractCodeOf(error.code), error.what, error.next))
   return new RegisterError(refusal("UNAVAILABLE", error instanceof Error ? error.message.split("\n", 1)[0] ?? "boxd failed" : String(error), "Try again; if it keeps failing, run /boxd and follow its next step."))
+}
+
+/**
+ * A failure after a paid provider operation was dispatched: keep the original contract code and sentence, say that
+ * usage is uncertain, attach the truthful usage report and make the next step the no-retry reconciliation guidance.
+ */
+export function contractUncertainFailure(error: unknown, usage: SpendUsageReport): RegisterError {
+  const original = contractFailure(error).refusal
+  const what = `${original.what}. A paid provider operation was dispatched before this failure, so usage is uncertain and a no-retry reservation is retained`
+  const step = usage.next ?? "Do not retry the paid operation."
+  const wrapped = new RegisterError(refusal(original.code, what, step))
+  Object.defineProperty(wrapped, "usage", { value: usage, enumerable: true, configurable: true })
+  Object.defineProperty(wrapped, "cost", { value: usage, enumerable: true, configurable: true })
+  return wrapped
 }

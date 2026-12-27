@@ -1,5 +1,4 @@
 import { SUPPORTED_HOST, TESTED_HOSTS } from "./constants.js"
-import { boxdError } from "./errors.js"
 
 /** OpenCode's version as status reports it: the `host` fields every plugin of this family shares. */
 export interface HostCheck {
@@ -19,25 +18,19 @@ export function parseVersion(version: string): readonly [number, number, number]
   return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : undefined
 }
 
-const [LOWEST, ABOVE] = SUPPORTED_HOST.split(" ").map((bound) => parseVersion(bound.replace(/^[<>]=?/, ""))!)
-const compare = (a: readonly number[], b: readonly number[]) => a[0]! - b[0]! || a[1]! - b[1]! || a[2]! - b[2]!
-
-/** True for a release inside the supported range. Prereleases, dev builds and unparsable versions are outside it. */
+/** True only for the exact supported beta host. Prereleases, dev builds and unparsable versions are outside it. */
 export function isSupportedHost(version: string) {
-  const parts = parseVersion(version)
-  return parts !== undefined && compare(parts, LOWEST!) >= 0 && compare(parts, ABOVE!) < 0
+  return version === SUPPORTED_HOST
 }
 
 /** True only for a release every check runs on. */
 export const isTestedHost = (version: string) => TESTED_HOSTS.includes(version)
 
 /**
- * Starts on any release inside the supported range; status calls only the tested ones "tested". Refuses a host outside
- * the range unless the user opted in, in which case status says so.
+ * Starts on any host and reports whether this release is tested; status calls only the tested ones "tested". Missing
+ * required APIs are refused by assertHost before this check, naming each missing API.
  */
-export function checkHost(version: string, allowUntestedHost: boolean): HostCheck {
-  if (!isSupportedHost(version) && !allowUntestedHost) {
-    throw boxdError("HOST_UNTESTED", `This plugin supports OpenCode ${SUPPORTED_HOST}, found ${version || "no version"}.`)
-  }
-  return { version: version === "" ? null : version, range: SUPPORTED_HOST, tested: isTestedHost(version) }
+export function checkHost(version: string, _allowUntestedHost = false): HostCheck {
+  const trimmed = version.trim()
+  return { version: trimmed === "" ? null : trimmed, range: SUPPORTED_HOST, tested: isTestedHost(trimmed) }
 }

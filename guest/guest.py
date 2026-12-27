@@ -90,7 +90,7 @@ DONE_MESSAGES = 200
 
 # The completion tool, written into the guest OpenCode's global plugins folder by setup. Its arguments are the work's
 # claim of completion and the pull requests it opened; they stay in the transcript, which is where the laptop reads
-# them. It uses only the public @opencode/plugin 2.6.4 API.
+# them. It uses only the public @opencode/plugin 2.6.7 API.
 DONE_PLUGIN = r'''// boxd_done: the work's completion tool, written by the guest helper.
 import { Plugin } from "@opencode/plugin"
 
@@ -1138,7 +1138,7 @@ def repo_url(value):
 
 
 def repo_ref(value):
-    if value is not None and (not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9._/-]{1,120}", value)):
+    if value is not None and (not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9._/][A-Za-z0-9._/-]{0,119}", value) or ".." in value.split("/")):
         fail("NAME_INVALID", "bad ref")
     return value
 
@@ -1172,7 +1172,7 @@ def refresh_warm(place, directory, state):
     ref = state.get("ref")
     fetch = ["timeout", str(CLONE_SECONDS), "git", "-C", directory, "fetch", "--quiet", "origin"]
     if ref:
-        fetch.append(ref)
+        fetch += ["--", ref]
     fetched = subprocess.run(fetch, capture_output=True, text=True)
     if fetched.returncode != 0:
         state.update(status="failed", detail=(fetched.stderr or "git fetch failed").strip()[-300:])
@@ -1522,7 +1522,7 @@ def action_upgrade(request):
     place = place_of(request)
     target = request.get("version")
     if not isinstance(target, str) or not VERSION.fullmatch(target):
-        fail("NAME_INVALID", "version must be a release such as 2.6.4")
+        fail("NAME_INVALID", "version must be a release such as 2.6.7")
     current = opencode_version()
     if current != target:
         if major(current) < major(target):

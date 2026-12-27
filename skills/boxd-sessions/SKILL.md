@@ -48,8 +48,9 @@ Also: `tools.boxd.read({ workId, path })` reads one file, or `log: "server"`, wi
 `tools.boxd.plan_exec` and its commit run one command with a timeout; `tools.boxd.plan_reassign({ from, to })` and its commit move an
 unstarted work's machine to a new id; `tools.boxd.plan_golden` and its commit build golden images (`ensure` builds a missing one by itself),
 and with `{ repo }`, a repository listed in the `warm` option, they build that repository's warm image from its version's
-image; the nightly automation rebuilds every warm image with `plan_golden` and its commit, so do not rebuild them by
-hand, and a region boxd says the organisation has not enabled is named in `skipped`, never in `failures`;
+image; a prune removes unused images for good. The nightly automation rebuilds every warm image with `plan_golden` and
+its commit, so do not rebuild them by hand, and a region boxd says the organisation has not enabled is named in
+`skipped`, never in `failures`;
 `tools.boxd.probe` says whose ledger this is. `saved` says whether this machine holds the work: `fresh`, `stale` or
 `none`.
 
@@ -86,8 +87,10 @@ recovers it in this order:
 1. Sign in with `boxd auth login`.
 2. Install the plugin from a release tag, as the README says, and load this skill.
 3. Run `tools.boxd.plan_ensure({ select: "registry", dryRun: true })`, then its commit: the commit's answer lists the
-   works it would restore from the registry and the newer works it would adopt. If the organisation has more than one registry, pass
-   `ledger: "<the ledger id>"`; an ambiguous choice is refused with the list.
+   works it would restore from the registry and the newer works it would adopt. A dry run reads only a registry that is
+   already running: if it is asleep or starting it refuses with `MACHINE_ASLEEP` or `MACHINE_STARTING` without waking or
+   waiting on the machine, and changes nothing; run step 4 without `dryRun` when the registry is not running. If the
+   organisation has more than one registry, pass `ledger: "<the ledger id>"`; an ambiguous choice is refused with the list.
 4. Run `tools.boxd.plan_ensure({ select: "registry" })` without `dryRun`, then its commit. It copies the records, exports, patches and
    untracked sets down, checks every file against the copy's digest, takes the copy's ledger id, and adopts the works
    made after the last copy. A ledger with records is refused: the restore only writes on an empty ledger.
@@ -131,7 +134,9 @@ turns changes off. `tools.boxd.exec` asks even at `all`, because it runs arbitra
 A running machine costs money even when its session is idle; a hibernated one costs almost nothing; a dropped one costs
 nothing. Sleep what you are not using: hibernation keeps the disk, the memory and the session, and the next submit wakes
 it. Drop only finished, saved work. The plugin's automation harvests and hibernates finished works by itself after
-`autoSleepMinutes` when `access` is `all` or `automation` is `"on"`; nothing automatic ever drops. Read the figures with
+`autoSleepMinutes` when `access` is `all` or `automation` is `"on"`; nothing automatic ever drops. Submit, harvest and
+exec with `wake` can wake a hibernated machine, so their previews show the billing consequence and a reached refuse
+budget refuses them before the wake. Read the figures with
 `tools.boxd.job({ cost: true })` or `/boxd`, never from a hook. Each answer also carries the work's machine-seconds and
 their estimate from the ledger, which need no owner's sign-in:
 `hours.seconds.{existed, running, asleep}` and `hours.estimate.{amount, currency, ratesSource}`.
@@ -154,6 +159,18 @@ machine run answers `BUDGET_EXCEEDED` when a cap is reached; with `"warn"`, the 
 current cost per hour times 24. The time caps reset at local midnight: sleep what is idle and drop what is finished and
 saved to make room, or the owner raises the cap.
 
+Every paid call asks the person first. A ceiling is optional: `spendCeiling` with `daily` or `machineHours`, or a
+`budget` with `action: "refuse"` and either cap. When one is set and reached, a create, wake, resize, reboot, rename or
+golden build is refused `BUDGET_EXCEEDED` in the preview, and the message names the option. Every spend preview carries a
+structured `cost` with real targets, numeric hourly estimate and maximum, the safe ceiling and what remains unknown.
+Public rates cite `https://boxd.sh/pricing`, whose retrieval date is unknown and whose live page was not re-fetched;
+the provenance gap says so. Organisation rates cite `boxd manage usage` with the read date. Each spend commit carries
+`cost` and `output.usage`: `uncharged` when nothing billable ran, otherwise a local uncertain reservation record keeps
+it `uncertain` until independently verified provider usage settles it, with no automatic retry and a reconciliation
+step through `tools.boxd.status({ include: ["cost"], day: "<closed day>" })`. A failure after a paid operation was
+dispatched still retains that uncertain reservation and returns no-retry guidance. The local ledger figures are an
+estimate, never a charge. Every spend commit asks even at `access: "all"`.
+
 ## Report the truth
 
 - Never report a work as done until `done` is true, and read `lastText` even then: a run can complete and still say its
@@ -167,9 +184,10 @@ saved to make room, or the owner raises the cap.
 A failed call is `CODE: What happened. Next step: What to do.` Read the next step and make that call. `INPUT_INVALID`
 means the input or the work id is not what the method describes; `UNAVAILABLE` means the machine, the CLI or the guest
 could not answer now, and the sentence says which; `NEEDS_SIGN_IN` means the boxd CLI needs `boxd auth login`;
-`BUDGET_EXCEEDED` means a budget cap (`daily`, `machineHours`, this ledger's `machines`, `orgMachines`, or a
-`budget.labels` entry), or a shared machine's slot cap, refused the call; sleep or drop unused works, use another machine
-name, or ask the owner to raise the cap. `PERMISSION_DENIED` means the access level or a rule refused it.
+`BUDGET_EXCEEDED` means a budget or spend ceiling cap (`daily`, `machineHours`, this ledger's `machines`,
+`orgMachines` or a `budget.labels` entry), or a shared machine's slot cap, refused the
+call; sleep or drop unused works, use another machine name, or ask the owner to raise the cap. `PERMISSION_DENIED` means
+the access level or a rule refused it.
 A drop refused for commits on no remote is `UNAVAILABLE` with a push-first next step: push, then drop again.
 
 ## Do not

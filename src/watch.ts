@@ -24,6 +24,7 @@
  */
 import { statSync } from "node:fs"
 import { join } from "node:path"
+import { allowed } from "./cost/shared.js"
 import { endedDays } from "./cost/days.js"
 import { PUBLIC_RATES } from "./cost/rates.js"
 import { hoursAt, localDay } from "./ledger/hours.js"
@@ -62,6 +63,8 @@ export interface WatchHandle {
   orphaned(workId: string): WorkSnapshot["orphaned"]
   /** The ledger's durable copy on its registry machine, once a copy was attempted. */
   registry(): ReturnType<Registry["status"]>
+  /** Ensures or syncs the ledger's durable copy; `create: true` permits creating the registry machine. */
+  syncRegistry(context: OpContext, options?: { readonly create?: boolean }): Promise<void>
 }
 
 const handles = new WeakMap<FleetWatch, WatchHandle>()
@@ -593,7 +596,10 @@ export function createWatch(core: CoreServices, options: WatchOptions = {}): Wat
           }
         }
         // A failed listing leaves the registry copy for the next sweep: one failure does not become two.
-        if (sweepSucceeded) await registry.sync(op)
+        // Never sync at read-only or without automation consent; only create when automation is explicitly "on".
+        if (sweepSucceeded && core.options.access !== "read-only" && allowed(core.options)) {
+          await registry.sync(op, { create: core.options.automation === "on" })
+        }
       } catch (error) {
         if (!abort.signal.aborted) core.report("watch", `The watcher's tick failed: ${reasonOf(error)}.`)
       } finally {
@@ -637,6 +643,7 @@ export function createWatch(core: CoreServices, options: WatchOptions = {}): Wat
     health: () => ({ notices: notices.dropped(), ...(problem ? { watcher: problem } : {}) }),
     orphaned: (workId) => orphans.get(workId),
     registry: () => registry.status(),
+    syncRegistry: (context, syncOptions) => registry.sync(context, syncOptions),
   }
 
   const watch: FleetWatch = {

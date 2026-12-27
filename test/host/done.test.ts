@@ -1,8 +1,8 @@
-// The completion tool the guest helper writes: OpenCode 2.6.4 discovers the file in the host's global plugins folder
+// The completion tool the guest helper writes: OpenCode 2.6.7 discovers the file in the host's global plugins folder
 // and lists boxd_done; a rewrite of the file leaves it listed. A valid call answers its one-line confirmation; an empty
 // or malformed call is refused.
 //
-// The second proof drives the real guest helper's `phase` and `export` against a stock 2.5.1 server whose model actually
+// The second proof drives the real guest helper's `phase` and `export` against a stock 2.6.7 server whose model actually
 // called boxd_done: the helper must read that call out of the server's own `/api/session/{id}/message` and
 // `/api/experimental/session/{id}/export` payloads, carry it as the work's done report, and drop it after a new prompt.
 // The plugin is written by the helper's `setup` while the server runs, so the same server proves the tool becomes
@@ -16,30 +16,32 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 // Imported before the harness, because it captures the stock binary and the CI flag before the suite replaces them: a
 // host test never inherits the machine's own variables.
-import { ORIGINAL_CI, STOCK_BIN_2_6_4 } from "./isolate.js"
+import { ORIGINAL_CI, STOCK_BIN_2_6_7 } from "./isolate.js"
 import { stockGate } from "../support/stock-gate.js"
 import { startFakeGuest } from "./fake-guest.js"
-import { attempt, cleanup, session, startHost } from "./harness.js"
+import { attempt, cleanup, session, startHost as baseStartHost } from "./harness.js"
+const startHost = (input: Parameters<typeof baseStartHost>[0] = {}) =>
+  baseStartHost({ ...input, options: { spendCeiling: { machineHours: 100 }, ...(input.options ?? {}) } })
 import { startMockModel } from "./mock.js"
 
 setDefaultTimeout(120_000)
 afterAll(cleanup)
 
 /** The stock binary only when it is the tested release: another version is no proof, and the gate says what to do. */
-const stockVersion = existsSync(STOCK_BIN_2_6_4) ? Bun.spawnSync([STOCK_BIN_2_6_4, "--version"]).stdout.toString().trim() : ""
-if (existsSync(STOCK_BIN_2_6_4) && stockVersion !== "opencode v2.6.4") console.log(`skip: ${STOCK_BIN_2_6_4} is ${stockVersion || "not runnable"}, not opencode v2.6.4`)
-const gate = stockGate("2.6.4", STOCK_BIN_2_6_4, stockVersion === "opencode v2.6.4", ORIGINAL_CI === undefined ? {} : { CI: ORIGINAL_CI })
+const stockVersion = existsSync(STOCK_BIN_2_6_7) ? Bun.spawnSync([STOCK_BIN_2_6_7, "--version"]).stdout.toString().trim() : ""
+if (existsSync(STOCK_BIN_2_6_7) && stockVersion !== "opencode v2.6.7") console.log(`skip: ${STOCK_BIN_2_6_7} is ${stockVersion || "not runnable"}, not opencode v2.6.7`)
+const gate = stockGate("2.6.7", STOCK_BIN_2_6_7, stockVersion === "opencode v2.6.7", ORIGINAL_CI === undefined ? {} : { CI: ORIGINAL_CI })
 
 /** Runs the guest helper's own setup on a stand-in disk, then answers the plugin file it wrote and the disk. */
 async function writtenPlugin(): Promise<{ disk: string; file: string }> {
-  const server = startFakeGuest({ version: "2.6.4" })
+  const server = startFakeGuest({ version: "2.6.7" })
   const disk = mkdtempSync("/tmp/boxd-guest-done-")
   const home = join(disk, "home", "boxd")
   mkdirSync(join(home, ".boxd-plugin"), { recursive: true })
   // A version-only stand-in for the guest's OpenCode: setup starts nothing here, and must not.
   const bin = join(disk, "bin")
   mkdirSync(bin)
-  writeFileSync(join(bin, "opencode"), '#!/bin/sh\n[ "$1" = "--version" ] && echo 2.6.4\nexit 0\n')
+  writeFileSync(join(bin, "opencode"), '#!/bin/sh\n[ "$1" = "--version" ] && echo 2.6.7\nexit 0\n')
   chmodSync(join(bin, "opencode"), 0o755)
   // The server stands in for one this helper started with no declared variables: setup must not restart it.
   writeFileSync(join(home, ".boxd-plugin", "env.json"), "[]")
@@ -64,7 +66,7 @@ async function writtenPlugin(): Promise<{ disk: string; file: string }> {
 }
 
 describe("the guest's completion tool", () => {
-  test("OpenCode 2.6.4 discovers it, lists boxd_done, confirms a valid call and refuses an invalid one", async () => {
+  test("OpenCode 2.6.7 discovers it, lists boxd_done, confirms a valid call and refuses an invalid one", async () => {
     const written = await writtenPlugin()
     try {
       // The helper's own file, in this host's global plugins folder: no in-process plugin is passed.
@@ -135,7 +137,7 @@ const freePort = async (): Promise<number> => {
   return port
 }
 
-/** A stock 2.5.1 server on its own root, and the guest's own JSON protocol against it over a loopback auth proxy. */
+/** A stock 2.6.7 server on its own root, and the guest's own JSON protocol against it over a loopback auth proxy. */
 interface StockServer {
   /** The proxy's base: the helper never holds the stock server's password. */
   readonly base: string
@@ -198,14 +200,14 @@ async function startStockServer(root: string): Promise<{ stock: StockServer; clo
       XDG_CACHE_HOME: join(root, "cache"),
       XDG_STATE_HOME: join(root, "state"),
       TMPDIR: join(root, "tmp"),
-      PATH: `${dirname(STOCK_BIN_2_6_4)}:/usr/bin:/bin`,
+      PATH: `${dirname(STOCK_BIN_2_6_7)}:/usr/bin:/bin`,
       LANG: "en_US.UTF-8",
       OPENCODE_PASSWORD: password,
       OPENCODE_DISABLE_MODELS_FETCH: "true",
       OPENCODE_DISABLE_AUTOUPDATE: "true",
       OPENCODE_DISABLE_FREE_MODELS: "true",
     }
-    server = spawn(STOCK_BIN_2_6_4, ["serve", "--hostname", "127.0.0.1", "--port", String(port)], { cwd: project, env, stdio: ["ignore", "pipe", "pipe"] })
+    server = spawn(STOCK_BIN_2_6_7, ["serve", "--hostname", "127.0.0.1", "--port", String(port)], { cwd: project, env, stdio: ["ignore", "pipe", "pipe"] })
     let log = ""
     server.stdout?.on("data", (chunk) => (log += chunk))
     server.stderr?.on("data", (chunk) => (log += chunk))
@@ -269,7 +271,7 @@ async function startStockServer(root: string): Promise<{ stock: StockServer; clo
         const child = spawn("python3", [GUEST], {
           // `setup` runs the helper's operator check, which reads `git credential fill`: no system config, so a
           // machine's own credential helper (boxd's `git` integration among them) is not what the helper sees.
-          env: { PATH: `${dirname(STOCK_BIN_2_6_4)}:/usr/bin:/bin`, HOME: home, BOXD_FAKE_ROOT: root, LANG: "C.UTF-8", GIT_CONFIG_NOSYSTEM: "1" },
+          env: { PATH: `${dirname(STOCK_BIN_2_6_7)}:/usr/bin:/bin`, HOME: home, BOXD_FAKE_ROOT: root, LANG: "C.UTF-8", GIT_CONFIG_NOSYSTEM: "1" },
         })
         child.stdin.end(JSON.stringify({ helper, ...request, base: request.base ?? stock.base }))
         let stdout = ""
@@ -294,7 +296,7 @@ async function startStockServer(root: string): Promise<{ stock: StockServer; clo
   }
 }
 
-describe.skipIf(gate === "skip")("the guest's done report on stock OpenCode 2.6.4", () => {
+describe.skipIf(gate === "skip")("the guest's done report on stock OpenCode 2.6.7", () => {
   test(
     "phase and export carry a real boxd_done call, drop it after a new prompt, and pick the tool up without a restart",
     async () => {
@@ -314,7 +316,7 @@ describe.skipIf(gate === "skip")("the guest's done report on stock OpenCode 2.6.
 
         // The helper's own setup writes the plugin while the server runs: the same process is still serving.
         const setup = await stock.guest({ action: "setup", directory: "/home/boxd/work/stock-done" })
-        expect(setup).toMatchObject({ server: "up", opencode: "2.6.4" })
+        expect(setup).toMatchObject({ server: "up", opencode: "2.6.7" })
         expect(await stock.pid()).toBe(pid)
 
         // The next turn calls the tool that did not exist a moment ago, on the server that was never restarted.

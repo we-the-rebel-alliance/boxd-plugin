@@ -1,6 +1,7 @@
 // `events_list`: one page at a time with a bound cursor, an expired log answers one gap, another source is refused,
 // and a title shaped like a secret is refused rather than listed. It reads only the ledger: no CLI, no guest.
 import { describe, expect, test } from "bun:test"
+import { manifest } from "../../src/manifest.js"
 import { eventOf, listWorks, probeWorks } from "../../src/handlers/events.js"
 import type { WorkEvent } from "../../src/ports.js"
 
@@ -54,6 +55,8 @@ describe("events_list", () => {
   test("pages oldest first with a cursor bound to the plugin, the source and the account", async () => {
     const first = await listWorks(deps([event(1), event(2), event(3)]), { source: "works", limit: 2, since: "2026-11-16T00:00:00Z" })
     expect(first.events.map((item) => item.external_id)).toEqual(["review-api:1", "review-api:2"])
+    expect(first.events[0]?.kind).toBe("x-boxd/work")
+    expect(first.events[0]?.ids).toEqual({ workId: "review-api", machine: "oc-review-api" })
     expect(first.more).toBe(true)
     const second = await listWorks(deps([event(1), event(2), event(3)]), { source: "works", cursor: first.cursor })
     expect(second.events.map((item) => item.external_id)).toEqual(["review-api:3"])
@@ -100,6 +103,18 @@ describe("events_list", () => {
     expect(new Set(seen).size).toBe(seen.length)
   })
 
+  test("replaying the same cursor returns the same continuation once, with no duplicate boundary event", async () => {
+    const same = at(5)
+    const events = [event(1, { at: same, workId: "one" }), event(2, { at: same, workId: "two" }), event(3, { at: same, workId: "three" })]
+    const first = await listWorks(deps(events), { source: "works", since: "2026-11-16T00:00:00Z", limit: 2 })
+    expect(first.events.map((item) => item.external_id)).toEqual(["one:1", "two:2"])
+    const replay = await listWorks(deps(events), { source: "works", cursor: first.cursor })
+    const again = await listWorks(deps(events), { source: "works", cursor: first.cursor })
+    expect(replay.events.map((item) => item.external_id)).toEqual(["three:3"])
+    expect(again.events.map((item) => item.external_id)).toEqual(["three:3"])
+    expect(new Set([...first.events, ...replay.events].map((item) => item.external_id)).size).toBe(3)
+  })
+
   test("a cursor from another source or plugin is CURSOR_INVALID", async () => {
     const page = await listWorks(deps([event(1)]), { source: "works", since: "2026-11-16T00:00:00Z" })
     const error = await listWorks(deps([event(1)]), { source: "works", cursor: `${page.cursor}x` }).catch((caught: unknown) => caught)
@@ -127,5 +142,35 @@ describe("events_list", () => {
 
   test("probe names the account and the machine identity, and reads no content", () => {
     expect(probeWorks(deps([]), { source: "works" })).toEqual({ source: "works", account: "default", owner, trust: "untrusted" })
+  })
+
+  test("emits x-boxd/work ids and maps every work action with valid input and promptField", () => {
+    const mapped = manifest.actions.filter((action) => action.appliesTo?.events !== undefined)
+    expect(mapped.map((action) => action.id).sort()).toEqual([
+      "boxd.drop",
+      "boxd.ensure",
+      "boxd.exec",
+      "boxd.harvest",
+      "boxd.reassign",
+      "boxd.resume",
+      "boxd.sleep",
+      "boxd.submit",
+    ])
+    for (const action of mapped) {
+      expect(action.appliesTo?.sources).toEqual(["boxd.works"])
+      const properties = (action.input as { properties?: Record<string, unknown> }).properties ?? {}
+      for (const binding of action.appliesTo?.events ?? []) {
+        expect(binding.kind).toBe("x-boxd/work")
+        for (const [field, source] of Object.entries(binding.input)) {
+          expect(properties[field], `${action.id}.${field}`).toBeDefined()
+          expect(source).toBe("ids.workId")
+        }
+        if (binding.promptField !== undefined) {
+          expect(properties[binding.promptField], `${action.id}.${binding.promptField}`).toMatchObject({ type: "string" })
+          expect(Object.hasOwn(binding.input, binding.promptField)).toBe(false)
+        }
+      }
+    }
+    expect(manifest.actions.find((action) => action.id === "boxd.golden")?.appliesTo?.events).toBeUndefined()
   })
 })

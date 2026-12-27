@@ -11,7 +11,7 @@ automation reads it with `tools.boxd.events_list`, keeps the cursor in its durab
 
 ## An automation is a CodeAction
 
-An OpenCode automation is one call, `tools.automation.create`, with a `name`, a `trigger` and an `action`. The trigger
+An OpenCode automation is one call, `tools["automation"].create`, with a `name`, a `trigger` and an `action`. The trigger
 is one of `{ type: "at", at }`, `{ type: "every", every }`, `{ type: "cron", cron }`, or `{ type: "event", server,
 event }` for a connected server's event. The action is a `prompt`, a `shell` command, or a `code` string: a Code Mode
 program that runs with no model, so nothing about it costs tokens.
@@ -27,7 +27,7 @@ names is authorised once, at creation, to run unattended. The program returns no
   child of that session instead. It sends at most one prompt per run, and a rejected prompt keeps neither the state nor
   `done`.
 
-The recipes below are `tools.automation.create` calls, so each is one Code Mode call in a session. Its `code` is a
+The recipes below are `tools["automation"].create` calls, so each is one Code Mode call in a session. Its `code` is a
 `String.raw` template, so the escapes inside it reach the program as written.
 
 ## The timer recipe
@@ -36,7 +36,7 @@ An OpenCode automation runs on a schedule and gets its state back on the next ru
 last run and reports them in one line:
 
 ```js
-await tools.automation.create({
+await tools["automation"].create({
   name: "boxd-works",
   trigger: { type: "every", every: "5 minutes" },
   action: {
@@ -122,7 +122,7 @@ an automation should do the same work, it runs the same cursor check on its own 
 send: { prompt } }` only when it acted:
 
 ```js
-await tools.automation.create({
+await tools["automation"].create({
   name: "boxd-events",
   trigger: { type: "every", every: "1 minute" },
   action: {
@@ -159,7 +159,7 @@ record holds them. Keep the cursor and add each day's `amount` to its product, s
 events alone:
 
 ```js
-await tools.automation.create({
+await tools["automation"].create({
   name: "boxd-cost",
   trigger: { type: "every", every: "1 hour" },
   action: {
@@ -228,7 +228,7 @@ checkout. The nightly automation rebuilds every warm image in every allowed regi
 reports each failure in one line; a region the organisation has not enabled is skipped, not failed:
 
 ```js
-await tools.automation.create({
+await tools["automation"].create({
   name: "boxd-warm-images",
   trigger: { type: "every", every: "24 hours" },
   action: {
