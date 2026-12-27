@@ -55,14 +55,14 @@ child sessions its subagents start. This machine is the source of truth; the wor
 - **Not for:** a helper on this machine (OpenCode's subagent tool), a general boxd client outside OpenCode sessions
   (the signed-in `boxd` CLI), or the plugin contract itself (`plugin-contract`, which sets the standard and the
   conformance suite). The plugin holds no account, credential or boxd API client of its own.
-- **Publishes:** `v0.0.0-beta` is a beta release for OpenCode 2.6.7, installed from the tag as
-  `github:we-the-rebel-alliance/boxd-plugin#v0.0.0-beta`, with the packed tarball
-  `we-the-rebel-alliance-boxd-plugin-0.0.0-beta.tgz` (the package `@we-the-rebel-alliance/boxd-plugin`, capability
+- **Publishes:** `v0.0.0-beta.1` is a beta release for OpenCode 2.6.7, installed from the tag as
+  `github:we-the-rebel-alliance/boxd-plugin#v0.0.0-beta.1`, with the packed tarball
+  `we-the-rebel-alliance-boxd-plugin-0.0.0-beta.1.tgz` (the package `@we-the-rebel-alliance/boxd-plugin`, capability
   manifest version 2, host supported and recommended at OpenCode `2.6.7`, with the tested list empty and other versions
   starting with untested status, refusing only when a required API is missing),
   `conformance.json` (the plugin-contract conformance report) and `SHA256SUMS`; and the docs site. It is not published
   to npm.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.0.0-beta.1, at commit `db6f0b6c3d407022e0ec8527df9063589a33fc10` (`package-lock.json` resolves the same commit); OpenCode's public plugin API
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.0.0-beta.2, at commit `e6eb2d0715665d27fbe5f921171c5de224d2c3bd` (`package-lock.json` resolves the same commit); OpenCode's public plugin API
   2.6.7 (`2.6.7`); and the signed-in `boxd` CLI (0.3.10) on the host's `PATH`, which the operator installs. The plugin
   has no runtime dependency.
 - **Run by:** the OpenCode hosts that install it: the managed host built from `app` and a person's own OpenCode.
@@ -72,7 +72,7 @@ child sessions its subagents start. This machine is the source of truth; the wor
 
 Hosts can load `./package.json` and `./presentation.v1.json` from the installed package without starting the plugin.
 Use `./icon.svg`, `./icon-128.png` or `./icon-256.png` for the plugin. Supply your own product name, logo and theme through
-[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.0.0-beta.1/docs/reference/presentation.md).
+[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.0.0-beta.2/docs/reference/presentation.md).
 This plugin declares no separate account flow. Check service and local prerequisites before showing it as ready.
 
 ## Highlights
@@ -95,7 +95,7 @@ required API is missing), the boxd CLI signed in on the `PATH`, and a model key 
 
 ```sh
 boxd auth login
-opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.0.0-beta
+opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.0.0-beta.1
 opencode reload
 ```
 
@@ -132,7 +132,7 @@ An annotated tag `v<version>` on a green commit of `master` starts `.github/work
 tag is on `master` and names the version in `package.json`, then publishes the non-draft GitHub release from the
 committed `dist/`, with the packed tarball, the conformance report and `SHA256SUMS`. It does not run the gate or rebuild
 `dist/`; `ci` on `master` already proved the committed bundle. A host installs it as
-`github:we-the-rebel-alliance/boxd-plugin#v0.0.0-beta`. The steps are in [Release](docs/development/release.md).
+`github:we-the-rebel-alliance/boxd-plugin#v0.0.0-beta.1`. The steps are in [Release](docs/development/release.md).
 
 ## Licence
 

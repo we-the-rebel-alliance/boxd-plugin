@@ -22,8 +22,8 @@ You need Node 24 and Bun, which the tests use.
 
 ## Releases
 
-Releases are tags on `master`, not npm packages. `v0.0.0-beta` is a beta release for OpenCode 2.6.7, installed as
-`github:we-the-rebel-alliance/boxd-plugin#v0.0.0-beta`. Prepare a release in one pull request with the version in
+Releases are tags on `master`, not npm packages. `v0.0.0-beta.1` is a beta release for OpenCode 2.6.7, installed as
+`github:we-the-rebel-alliance/boxd-plugin#v0.0.0-beta.1`. Prepare a release in one pull request with the version in
 `package.json` and `package-lock.json`, the `CHANGELOG.md` section, and `npx plugin-kit docs` if the manifest changed.
 An annotated tag `v<version>` on a green commit of `master` starts `.github/workflows/release.yml`, which checks that
 the tag is on `master` and names the version in `package.json`, then publishes the GitHub release from the committed

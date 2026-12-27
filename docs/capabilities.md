@@ -248,7 +248,7 @@ Every method, source, action and bus event the manifest declares.
   input schema carries a `title` on every property, at every depth, and every action has a title, description, explicit
   reversibility (none has a tested undo action) and its combined effects. An app with no agent confirms a commit with a
   host-signed, single-use grant, which `register` verifies against the host's public keys in the `actionKeys` option;
-  a grant needs an exact bound in US dollars, so a call that bills by the hour is refused there and needs a person's yes;
+  a grant needs an exact bound in US dollars, while creating or running a machine bills by the hour with no hour cap and default or euro rate cards are never converted to dollars, so a call that creates or runs a paid machine is refused there with `UNAVAILABLE` and needs a person's yes;
   the `jti` spend is a file created with `link(2)` under the ledger root. `boxd.drop` and a golden-image prune are
   irreversible; `drop` keeps its whole guard in the commit it protects.
 

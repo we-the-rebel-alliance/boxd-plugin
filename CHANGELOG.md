@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.0-beta.1 (2026-12-27)
+
+- **Contract:** moves to `plugin-contract` v0.0.0-beta.2, commit `e6eb2d0715665d27fbe5f921171c5de224d2c3bd`.
+- **Storage of previews:** the content of a preview is deleted from the local file when its commit ends, or at the next
+  preview or start after its 15 minutes if nobody commits it. The answer of a successful commit stays for at least seven
+  days, so a repeated commit gets the same answer and nothing runs twice.
+
 ## 0.0.0-beta (2026-12-27)
 
 - **Contract:** moves to `plugin-contract` v0.0.0-beta.1, commit `db6f0b6c3d407022e0ec8527df9063589a33fc10`.
