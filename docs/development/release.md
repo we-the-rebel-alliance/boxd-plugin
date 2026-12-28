@@ -1,7 +1,7 @@
 # Release
 
-Releases are tags on `master`, not npm packages. `v0.0.0-beta.2` is a beta release for OpenCode 2.6.7, installed as
-`github:we-the-rebel-alliance/boxd-plugin#v0.0.0-beta.2`.
+Releases are tags on `master`, not npm packages. `v0.0.0-beta.3` is a beta release for OpenCode 2.6.7, installed as
+`github:we-the-rebel-alliance/boxd-plugin#v0.0.0-beta.3`.
 
 ## Cut a release
 

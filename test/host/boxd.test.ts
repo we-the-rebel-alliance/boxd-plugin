@@ -7,8 +7,10 @@ import { createHash } from "node:crypto"
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { evaluate, rulesFor } from "@we-the-rebel-alliance/plugin-contract/access"
 import { warmImageName } from "../../src/fleet/warm.js"
 import { DEFAULT_LIMIT } from "../../src/fleet/status.js"
+import { manifest } from "../../src/manifest.js"
 import { agentRules, attempt, change, cleanup, effect, HOST_VERSION, session, startHost as baseStartHost, statusInputThroughRpc, statusThroughRpc, until } from "./harness.js"
 const startHost = (input: Parameters<typeof baseStartHost>[0] = {}) =>
   baseStartHost({ ...input, options: { spendCeiling: { machineHours: 100 }, ...(input.options ?? {}) } })
@@ -415,13 +417,51 @@ describe("the plugin on OpenCode 2.6.7", () => {
           await inside.close()
         }
       }
-      // The generated rules give each method the level's effect for every real agent.
+      // The generated rules give each method the level's effect for every real agent; plugin-contract beta.6 omits
+      // redundant allow rules behind a base `*` allow only when the action is not explicit-only and no earlier
+      // overlapping non-allow rule exists. Check non-allow rules are explicit, and elided allow rules satisfy that
+      // exact condition and evaluate to allow in the full list (unless the agent ends with a global `*`/`*` deny
+      // such as explore/title/summary).
       const rules = await agentRules(host)
+      const expected = rulesFor(manifest, "all")
+      const globMatch = (pattern: string, value: string) =>
+        new RegExp(`^${pattern.replace(/\*+/g, "*").replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")}$`, "isu").test(value)
+      const matchesAny = (pattern: string, value: string) =>
+        globMatch(pattern, value) || (pattern.endsWith(" *") && globMatch(pattern.slice(0, -2), value))
+      const patternsOverlap = (left: string, right: string) => {
+        if (left === "*" || right === "*") return true
+        const lw = /[*?]/.test(left)
+        const rw = /[*?]/.test(right)
+        if (!lw && !rw) return left.toLowerCase() === right.toLowerCase() || globMatch(left, right)
+        if (lw && !rw) return matchesAny(left, right)
+        if (!lw && rw) return matchesAny(right, left)
+        return true
+      }
       for (const [, list] of rules) {
-        for (const method of METHODS) {
-          const item = MANIFEST.capabilities.methods[method]!
-          expect(list.some((rule) => rule.action === `boxd.${method}`)).toBe(true)
-          void item
+        const base = list.findIndex((rule) => rule.action === "*" && rule.resource === "*" && rule.effect === "allow")
+        const prior = base === -1 ? [] : list.slice(0, base)
+        const after = base === -1 ? [] : list.slice(base + 1)
+        const hasGlobalDenyAfterBase = after.some((later) => later.action === "*" && later.resource === "*" && later.effect === "deny")
+        for (const rule of expected) {
+          const explicit = list.some((held) => held.action === rule.action && held.resource === rule.resource && held.effect === rule.effect)
+          if (rule.effect !== "allow") {
+            expect(explicit).toBe(true)
+            continue
+          }
+          if (explicit) continue
+          expect(base).not.toBe(-1)
+          expect(rule.action.toLowerCase() === "artifact_publish" || matchesAny(rule.action, "artifact_publish")).toBe(false)
+          expect(prior.some((earlier) => earlier.effect !== "allow" && patternsOverlap(earlier.action, rule.action) && patternsOverlap(earlier.resource, rule.resource))).toBe(false)
+          expect(
+            after.some(
+              (later) =>
+                later.effect !== "allow" &&
+                !(later.action === "*" && later.resource === "*" && later.effect === "deny") &&
+                patternsOverlap(later.action, rule.action) &&
+                patternsOverlap(later.resource, rule.resource),
+            ),
+          ).toBe(false)
+          expect(evaluate(list, rule.action, rule.resource)).toBe(hasGlobalDenyAfterBase ? "deny" : "allow")
         }
       }
       // Every spend commit asks even at all; sleep stays local and allowed.
