@@ -5,7 +5,7 @@ Every option is optional. Set them under the plugin entry in `opencode.json`.
 <!-- generated:configuration -->
 | Option | Type | Default | Description |
 |---|---|---|---|
-| `access` | `all` \| `ask-changes` \| `read-only` | `"all"` | How much the plugin's methods may do: every method, changes ask first, or reads only. |
+| `access` | `all` \| `ask-changes` \| `read-only` | `"all"` | How much the plugin's methods may do: "all" runs every non-denied method without asking, "ask-changes" prompts for mutating methods, and "read-only" denies mutating methods. User OpenCode rules and a method's effect "deny" always apply. |
 | `allowUntestedHost` | boolean | `false` | Accepted and has no effect. The plugin starts on other OpenCode versions, and status reports them as untested. |
 | `allowedRoots` | array | `[]` | Absolute folders here, besides the project, that work files may read or write. |
 | `regions` | array | `["fra","nyc"]` | The regions a new work's machine or a golden image may be placed in. |
@@ -30,7 +30,7 @@ Every option is optional. Set them under the plugin entry in `opencode.json`.
 | `orphanHours` | integer | `12` | A running, not-busy work no plugin call touched for this long is harvested and hibernated. |
 | `leaseDays` | integer | `0` | A delete-after lease renewed on activity, in days; 0 is off. |
 | `budget` | object | none | Machine cost per day, machine-hours and machine caps, warned about or refused at: daily in the organisation's billing currency, machine-hours this ledger's works may run per local day, machines this ledger may hold, the organisation's machine count, and caps by work label. |
-| `spendCeiling` | object | none | A hard finite ceiling for paid machine work: at least one positive cap, "daily" in the organisation's billing currency or "machineHours" in this ledger's running hours per local day. A budget with action "refuse" and daily or machineHours also qualifies. Optional: every paid call asks first, with or without one. |
+| `spendCeiling` | object | none | A hard finite ceiling for paid machine work: at least one positive cap, "daily" in the organisation's billing currency or "machineHours" in this ledger's running hours per local day. A budget with action "refuse" and daily or machineHours also qualifies. Optional: a reached cap refuses a paid operation; user OpenCode rules and the access option decide whether a call asks. |
 <!-- /generated:configuration -->
 
 ## Telemetry
@@ -118,7 +118,7 @@ A small project that may place machines only in Frankfurt, at 2 vCPU and 8 GiB:
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.0.0-beta.3",
+      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.1.8",
       "options": {
         "access": "ask-changes",
         "regions": ["fra"],

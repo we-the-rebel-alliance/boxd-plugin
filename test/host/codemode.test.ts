@@ -50,25 +50,22 @@ async function code(
 }
 
 describe("the Code Mode path", () => {
-  test("a read runs inside a program by default, a changed action asks even under all and runs when answered, and a change asks under an agent that asks", async () => {
+  test("a read runs inside a program by default, a changed action runs under all without asking, and a change asks under an agent that asks", async () => {
     const host = await startHost({ model: true })
     try {
       const read = await code(host, 'const r = await tools.boxd.status({}); return "status:" + r.state', "status:ready")
       expect(read.text).toContain("after-tool:")
       expect(await host.probe().permission.list({ sessionID: read.sessionID })).toEqual([])
 
-      // An action that changes the machine asks even under access all; answering once lets the commit run.
+      // Under allow-by-default permissions the plan and its commit run without asking.
       const wrote = await code(
         host,
         // A commit answers §8's `{ output: { input, receipt }, trust }`, so the receipt is under `output.receipt`.
         `const plan = await tools.boxd.plan_ensure({ workId: "review-api" }); const r = await tools.boxd.ensure({ planId: plan.planId }); if (r.trust !== "untrusted") return "no trust"; return "ensure:" + r.output.receipt.state`,
         "ensure:ready",
-        undefined,
-        "once",
       )
       expect(wrote.text).toContain("after-tool:")
-      expect(wrote.asked).not.toContain("boxd.plan_ensure")
-      expect(wrote.asked).toContain("boxd.ensure")
+      expect(wrote.asked).toEqual([])
       expect(await host.probe().permission.list({ sessionID: wrote.sessionID })).toEqual([])
 
       // An agent that asks for the tool still asks, and a decline runs nothing.
@@ -85,6 +82,16 @@ describe("the Code Mode path", () => {
       // The declined drop ran nothing. The watcher's own reads of the work ensure made are its, tagged as such.
       const ran = host.boxd.fake.spawns().filter((spawn) => spawn.startedAt >= since && spawn.bin === "boxd" && spawn.argv[0] !== "--help" && !(spawn.call ?? "").startsWith("watcher-"))
       expect(ran.map((spawn) => spawn.argv.join(" "))).toEqual([])
+
+      // A person's explicit OpenCode deny rule still applies under access all.
+      const denied = await code(
+        host,
+        'try { await tools.boxd.status({}); return "ran" } catch (error) { return "refused: " + String(error.message).slice(0, 120) }',
+        "refused",
+        [{ action: "boxd.status", resource: "*", effect: "deny" }],
+      )
+      expect(denied.text).toContain("after-tool: refused")
+      expect(denied.text).not.toContain("after-tool: ran")
     } finally {
       await host.close()
     }

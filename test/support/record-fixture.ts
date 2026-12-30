@@ -16,9 +16,10 @@ import { previewHandler } from "../../src/handlers/plan.js"
 import { manifest, PACKAGE, VERSION } from "../../src/manifest.js"
 import type { WorkBrief } from "../../src/results.js"
 import type { WorkEvent } from "../../src/ports.js"
-import { worksSnapshot } from "../../src/status.js"
+import { machinesSnapshot, worksSnapshot } from "../../src/status.js"
 import { grantCases, hostKey, PREVIEW_INPUTS } from "./actions-fixture.js"
 import { checkServices } from "./check-services.js"
+import { fleet as fleetFixture } from "./fleet.js"
 
 const ROOT = new URL("../..", import.meta.url).pathname
 const FIXTURE = join(ROOT, "fixtures", "conformance.json")
@@ -66,11 +67,31 @@ export const recordedDeps = {
 /** The input the recorded page was asked for: the works source from that day's start, ten at a time. */
 export const RECORDED_PAGE_INPUT = { source: "works", since: "2026-11-16T00:00:00Z", limit: 10 }
 
-/** The page, both probes and the works snapshot, as the handlers answer them now. */
+/** The machine summary the recorded machines snapshot holds: one open work and one actionable orphan. */
+const RECORDED_MACHINES = fleetFixture({
+  asOf: RECORDED_AS_OF,
+  machines: {
+    counts: { work: 1, registry: 0, "other-ledger": 0, kept: 0, golden: 0, orphan: 1 },
+    orphans: [{ machine: "oc-stray", region: "nyc", status: "hibernated", why: "legacy-labels", actionable: true, next: 'boxd_ensure({ workId: "stray" }) adopts it' }],
+    more: 0,
+    limit: 600,
+    inUse: 2,
+    free: 598,
+    byState: { running: 1, starting: 0, standby: 0, hibernated: 1, stopped: 0, other: 0 },
+    works: 1,
+    perRegion: [
+      { region: "fra", limit: 300, inUse: 1, free: 299, byState: { running: 1, starting: 0, standby: 0, hibernated: 0, stopped: 0, other: 0 }, works: 1 },
+      { region: "nyc", limit: 300, inUse: 1, free: 299, byState: { running: 0, starting: 0, standby: 0, hibernated: 1, stopped: 0, other: 0 }, works: 0 },
+    ],
+  },
+})
+
+/** The page, both probes, the works and machines snapshots, as the handlers answer them now. */
 export async function sourceRecordings(): Promise<Record<string, unknown>> {
   const page = await listWorks(recordedDeps, RECORDED_PAGE_INPUT)
   const probe = probeWorks(recordedDeps, { source: "works" })
   const snapshot = worksSnapshot({ asOf: RECORDED_AS_OF, works: RECORDED_WORKS } as never)
+  const machines = machinesSnapshot(RECORDED_MACHINES)
   return {
     // A case carries no `name`: the key is redacted as personal data by the kit's recorder, so the recording keeps only
     // what the kit would not change, and the file it writes is the file the test compares.
@@ -79,6 +100,7 @@ export async function sourceRecordings(): Promise<Record<string, unknown>> {
       probe: { answer: probe },
     },
     "boxd.works.list": { probe: { answer: probe }, snapshot: { answer: snapshot } },
+    "boxd.machines.list": { snapshot: { answer: machines } },
   }
 }
 
@@ -128,8 +150,8 @@ export function rpcInputs(): Record<string, Record<string, unknown>> {
 
 /** What the recording is, in one sentence: the fixture's own `$comment`. */
 export const RECORDED_COMMENT = [
-  "Recorded from the plugin's own handlers: one local account, the works source's page and probe, the works list",
-  "snapshot, the status answer, the declared actions' plans and receipts, the grant cases and the inputs each non-read",
+  "Recorded from the plugin's own handlers: one local account, the works source's page and probe, the works and",
+  "machines snapshots, the status answer, the declared actions' plans and receipts, the grant cases and the inputs each non-read",
   "method is refused with over RPC.",
 ].join(" ")
 

@@ -7,7 +7,7 @@ import { callOf, guarded, method, nudge, settle } from "./run.js"
 import { EXEC_INPUT } from "./schemas.js"
 
 const DESCRIPTION =
-  "Run one command on a work's machine with a timeout; each argument is passed exactly as given. Returns exit code and the last 32 KiB stdout and 8 KiB stderr, redacted; an unbound secret can be printed. Refuses a hibernated machine unless wake is true; asks even at access all."
+  "Run one command on a work's machine with a timeout; each argument is passed exactly as given. Returns exit code and the last 32 KiB stdout and 8 KiB stderr, redacted; an unbound secret can be printed. Refuses a hibernated machine unless wake is true; ask-changes confirms it."
 
 export function execHandler(runs: ToolRuns): MethodHandler {
   return commitHandler(

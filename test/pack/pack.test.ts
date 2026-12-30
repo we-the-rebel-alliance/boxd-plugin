@@ -142,7 +142,7 @@ describe("package tarball", () => {
         actions: { id: string; title: string; description: string; reversible: boolean; effects: string[] }[]
       }
     }
-    expect(manifest.version).toBe("0.0.0-beta.3")
+    expect(manifest.version).toBe("0.1.8")
     expect(manifest.capabilities.version).toBe(2)
     expect(manifest.capabilities.accounts).toBeUndefined()
     expect(manifest.capabilities.plugin.host).toEqual({ opencode: "2.6.7", tested: [] })
@@ -150,6 +150,7 @@ describe("package tarball", () => {
     expect(manifest.capabilities.sources.map((source) => [source.id, source.category, source.private, source.operations])).toEqual([
       ["boxd.works", "work", true, ["boxd.local.ledger.read"]],
       ["boxd.works.list", "work", true, ["boxd.local.ledger.read", "boxd.machine.list"]],
+      ["boxd.machines.list", "work", true, ["boxd.local.ledger.read", "boxd.machine.list", "boxd.manage.machine-limit"]],
     ])
     expect(manifest.capabilities.sources[0]?.signals).toEqual(["bus"])
     expect(manifest.capabilities.actions).toHaveLength(9)

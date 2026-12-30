@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.8] - 2026-12-30
+
+- **Contract:** moves to plain `plugin-contract` v0.8.3, commit `cccf84a31421717b335bde9f7d06bf86e5a863ec`, and adopts
+  allow-by-default permissions: under `options.access: "all"` every non-denied method runs without asking,
+  `ask-changes` prompts for mutating methods, `read-only` denies them, and `effect: "deny"` and user OpenCode rules
+  always apply.
+- **Release:** plain `0.1.8` version with tag `v0.1.8`, refreshed NOTICE for `plugin-contract` 0.8.3 and the released
+  docs and fixtures.
+- **Sources audit:** adds the `boxd.machines.list` snapshot source (`status` with `{ list: "machines" }`, output
+  `x-boxd/machines`) backed by the existing machine classes, orphans and limit figures, with handler, ledger, fixture
+  and schema tests. Keeps `boxd.works`, `boxd.works.list` and all nine declared actions; the remaining reads `job` and
+  `read` are live per-work reads rather than collection snapshots, and every write-capable method is already an action.
+
 ## 0.0.0-beta.3 (2026-12-28)
 
 - **Contract:** moves to `plugin-contract` v0.0.0-beta.6, commit `c8fbd1b6d9af4bdb8459ef82f6979051c16aed23`.

@@ -23,14 +23,14 @@ const readJson = (path: string) => JSON.parse(readFileSync(join(ROOT, path), "ut
 const call = { unguardedAgents: async () => ({ ok: true, agents: [] }) } as never
 
 describe("the v2 manifest", () => {
-  test("declares version 2, the exact beta host, no accounts and the reviewed method, source and action counts", () => {
+  test("declares version 2, the exact host, no accounts and the reviewed method, source and action counts", () => {
     expect(manifest.version).toBe(2)
     expect(manifest.plugin.host).toEqual({ opencode: "2.6.7", tested: [] })
     expect(manifest.accounts).toBeUndefined()
     expect(Object.hasOwn(manifest.options, "properties")).toBe(true)
     expect((manifest.options as { properties: Record<string, unknown> }).properties).not.toHaveProperty("accounts")
     expect(Object.keys(manifest.methods)).toHaveLength(23)
-    expect(manifest.sources).toHaveLength(2)
+    expect(manifest.sources).toHaveLength(3)
     expect(manifest.actions).toHaveLength(9)
     expect(Object.keys(manifest.events)).toEqual(["changed"])
     const parsed = parseOptions({})
@@ -51,7 +51,7 @@ describe("the v2 manifest", () => {
     }
   })
 
-  test("classifies both sources as personal work data, with least-privilege operations and one real bus signal", () => {
+  test("classifies every source as personal work data, with least-privilege operations and one real bus signal", () => {
     expect(manifest.sources).toEqual([
       expect.objectContaining({
         id: "boxd.works",
@@ -74,9 +74,23 @@ describe("the v2 manifest", () => {
         method: "status",
         input: { list: "works" },
       }),
+      expect.objectContaining({
+        id: "boxd.machines.list",
+        kind: "snapshot",
+        category: "work",
+        private: true,
+        cost: { class: "free" },
+        operations: ["boxd.local.ledger.read", "boxd.machine.list", "boxd.manage.machine-limit"],
+        method: "status",
+        input: { list: "machines" },
+      }),
     ])
     const snapshot = manifest.sources.find((source) => source.id === "boxd.works.list")
     expect(snapshot?.kind === "snapshot" ? snapshot.params : undefined).toBeUndefined()
+    const machines = manifest.sources.find((source) => source.id === "boxd.machines.list")
+    expect(machines?.kind === "snapshot" ? machines.params : undefined).toBeUndefined()
+    expect(machines?.kind === "snapshot" ? machines.output : undefined).toBe("x-boxd/machines")
+    expect(machines?.signals).toBeUndefined()
     expect(snapshot?.signals).toBeUndefined()
     const feed = manifest.sources[0]
     expect(feed?.signals).toEqual(["bus"])
@@ -173,7 +187,10 @@ describe("least-privilege source reads under the v2 contract", () => {
   const context = { now: Date.UTC(2026, 11, 22, 12, 0, 0), timeZone: "UTC" }
   const grant = (source: string, over: Record<string, unknown> = {}) => ({ consumer: "notes", source, account: "default", manifestHash: installed().hash, ...over })
 
-  function fakeHost(answer: unknown = { data: { items: [], editable: false }, asOf: "2026-12-23T12:00:00.000Z", trust: "untrusted" }) {
+  function fakeHost(
+    answer: unknown = { data: { items: [], editable: false }, asOf: "2026-12-23T12:00:00.000Z", trust: "untrusted" },
+    byMethod: Readonly<Record<string, unknown>> = {},
+  ) {
     const calls: Array<{ method: string; input: Record<string, unknown>; rules: readonly unknown[] }> = []
     let closed = 0
     let opened = 0
@@ -229,7 +246,7 @@ describe("least-privilege source reads under the v2 contract", () => {
         },
         async call(request: { method: string; input: Record<string, unknown> }) {
           calls.push({ method: request.method, input: request.input, rules: [] })
-          return answer
+          return Object.hasOwn(byMethod, request.method) ? byMethod[request.method] : answer
         },
       },
     }
@@ -290,6 +307,40 @@ describe("least-privilege source reads under the v2 contract", () => {
       { action: "boxd.status", resource: "*", effect: "allow" },
       { action: "boxd.read", resource: "default:boxd.local.ledger.read", effect: "allow" },
       { action: "boxd.read", resource: "default:boxd.machine.list", effect: "allow" },
+    ])
+  })
+
+  test("sends the fixed machines input and checks the machine summary against its inline schema", async () => {
+    const summary = {
+      counts: { work: 1, registry: 0, "other-ledger": 0, kept: 0, golden: 0, orphan: 0 },
+      orphans: [],
+      more: 0,
+      limit: 600,
+      inUse: 1,
+      free: 599,
+      byState: { running: 1, starting: 0, standby: 0, hibernated: 0, stopped: 0, other: 0 },
+      works: 1,
+      perRegion: [{ region: "fra", limit: 300, inUse: 1, free: 299, byState: { running: 1, starting: 0, standby: 0, hibernated: 0, stopped: 0, other: 0 }, works: 1 }],
+    }
+    const machinesAnswer = { data: summary, asOf: "2026-12-23T12:00:00.000Z", trust: "untrusted" }
+    const fake = fakeHost(undefined, { status: machinesAnswer })
+    const allowed = await read(fake.host as never, {
+      installed: installed(),
+      source: "boxd.machines.list",
+      grant: grant("boxd.machines.list"),
+      consumer: "notes",
+      policy: { grantId: "grn_machines" },
+      pick: ["counts"],
+      context,
+    })
+    expect(allowed).toMatchObject({ ok: true, kind: "snapshot", snapshot: { data: { counts: summary.counts }, trust: "untrusted" } })
+    expect(fake.calls).toEqual([{ method: "status", input: { list: "machines" }, rules: [] }])
+    expect(fake.rules()).toEqual([
+      { action: "*", resource: "*", effect: "deny" },
+      { action: "boxd.status", resource: "*", effect: "allow" },
+      { action: "boxd.read", resource: "default:boxd.local.ledger.read", effect: "allow" },
+      { action: "boxd.read", resource: "default:boxd.machine.list", effect: "allow" },
+      { action: "boxd.read", resource: "default:boxd.manage.machine-limit", effect: "allow" },
     ])
   })
 })

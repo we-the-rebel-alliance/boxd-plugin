@@ -95,7 +95,7 @@ export const CHANGES: Readonly<Record<string, (input: Readonly<Record<string, un
     const wake = input.wake === true ? " (wake if asleep)" : ""
     return [
       `EXEC ${named(input, context)}${wake}: ${formatCommand(input.command)}`,
-      `Asks even at access all; refuses a hibernated machine unless wake is true${priceSuffix(context?.cost)}.`,
+      `Refuses a hibernated machine unless wake is true; ask-changes confirms every change${priceSuffix(context?.cost)}.`,
     ]
   },
   drop: (input, context) => describeDrop(input, context),

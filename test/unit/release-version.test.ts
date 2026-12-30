@@ -32,7 +32,7 @@ describe("the release version", () => {
     const tag = `v${pkg.version}`
     const stale: string[] = []
     for (const path of ["README.md", ...pagesIn(join(ROOT, "docs")).map((page) => relative(ROOT, page))]) {
-      for (const match of read(path).matchAll(/github:we-the-rebel-alliance\/boxd-plugin#((?:beta-)?v\d+\.\d+\.\d+(?:-beta(?:\.\d+)?)?)/g)) {
+      for (const match of read(path).matchAll(/github:we-the-rebel-alliance\/boxd-plugin#(v\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?)/g)) {
         if (match[1] !== tag) stale.push(`${path}: ${match[0]}`)
       }
     }

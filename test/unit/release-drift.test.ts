@@ -46,7 +46,7 @@ const commandNamesIn = (text: string): string[] => {
 
 describe("the docs name the tested OpenCode release", () => {
   test("the manifest, the constants and the dev dependencies agree", () => {
-    // The beta supports and recommends the exact host; tested stays empty until a stock binary proves it.
+    // The release supports and recommends the exact host; tested stays empty until a stock binary proves it.
     expect(HOST_RANGE).toBe("2.6.7")
     expect(TESTED).toEqual(TESTED_HOSTS)
     expect(SUPPORTED_HOST).toBe(HOST_RANGE)

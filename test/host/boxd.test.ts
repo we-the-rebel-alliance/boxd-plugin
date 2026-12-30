@@ -1,6 +1,7 @@
 // The plugin on the public @opencode/sdk host: it loads, registers every manifest method as a tool and one RPC id, the
 // contract's status and probe answers validate, the access rules are generated for each level, a read runs at every
-// level, a change asks at ask-changes and is denied at read-only, and the one RPC id carries every method.
+// level, every non-denied method runs at all, a change asks at ask-changes and is denied at read-only, and the one RPC
+// id carries every method.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { Database } from "bun:sqlite"
 import { createHash } from "node:crypto"
@@ -363,7 +364,7 @@ describe("the plugin on OpenCode 2.6.7", () => {
       expect(MANIFEST.capabilities).not.toHaveProperty("accounts")
       expect(MANIFEST.capabilities.options.properties).not.toHaveProperty("accounts")
       expect(JSON.stringify(MANIFEST.capabilities)).not.toContain('"mcp"')
-      expect(MANIFEST.capabilities.sources.map((source) => source.id).sort()).toEqual(["boxd.works", "boxd.works.list"])
+      expect(MANIFEST.capabilities.sources.map((source) => source.id).sort()).toEqual(["boxd.machines.list", "boxd.works", "boxd.works.list"])
 
       const skills = await until("the boxd-sessions skill is registered", async () => {
         const { data } = await host.client.skill.list({ location: host.location })
@@ -417,7 +418,7 @@ describe("the plugin on OpenCode 2.6.7", () => {
           await inside.close()
         }
       }
-      // The generated rules give each method the level's effect for every real agent; plugin-contract beta.6 omits
+      // The generated rules give each method the level's effect for every real agent; plugin-contract omits
       // redundant allow rules behind a base `*` allow only when the action is not explicit-only and no earlier
       // overlapping non-allow rule exists. Check non-allow rules are explicit, and elided allow rules satisfy that
       // exact condition and evaluate to allow in the full list (unless the agent ends with a global `*`/`*` deny
@@ -464,11 +465,11 @@ describe("the plugin on OpenCode 2.6.7", () => {
           expect(evaluate(list, rule.action, rule.resource)).toBe(hasGlobalDenyAfterBase ? "deny" : "allow")
         }
       }
-      // Every spend commit asks even at all; sleep stays local and allowed.
-      for (const method of ["boxd.ensure", "boxd.submit", "boxd.harvest", "boxd.resume", "boxd.reassign", "boxd.golden", "boxd.exec"]) {
-        expect(await effect(host, "build", method)).toBe("ask")
+      // Under access all every non-denied method is allowed without a forced prompt; the person's own OpenCode rules
+      // or ask-changes add prompts, and read-only denies changes.
+      for (const method of Object.keys(manifest.methods)) {
+        expect({ method, effect: await effect(host, "build", `boxd.${method}`) }).toEqual({ method, effect: "allow" })
       }
-      expect(await effect(host, "build", "boxd.sleep")).toBe("allow")
     } finally {
       await host.close()
     }
