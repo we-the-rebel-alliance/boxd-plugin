@@ -22,12 +22,12 @@ and has the signed-in boxd CLI on its `PATH`.
 
 ## Publishes
 
-`v0.1.8` is a release for OpenCode 2.6.7. A host installs it from the tag as
-`github:we-the-rebel-alliance/boxd-plugin#v0.1.8`. The release holds:
+`v0.1.9` is a release for OpenCode 2.6.7. A host installs it from the tag as
+`github:we-the-rebel-alliance/boxd-plugin#v0.1.9`. The release holds:
 
 | Artefact | What it is | Schema or API version |
 |---|---|---|
-| `we-the-rebel-alliance-boxd-plugin-0.1.8.tgz` | the packed package `@we-the-rebel-alliance/boxd-plugin`, built by `npm pack` from the tagged commit | capability manifest version 2; host supported and recommended OpenCode `2.6.7`, with the tested list empty pending stock binary evidence |
+| `we-the-rebel-alliance-boxd-plugin-0.1.9.tgz` | the packed package `@we-the-rebel-alliance/boxd-plugin`, built by `npm pack` from the tagged commit | capability manifest version 2; host supported and recommended OpenCode `2.6.7`, with the tested list empty pending stock binary evidence |
 | `conformance.json` | the plugin-contract conformance report, from `npx plugin-kit check --json` | plugin-contract 0.8.3 (v2) |
 | `SHA256SUMS` | the SHA-256 digests of the tarball and the conformance report | not versioned |
 

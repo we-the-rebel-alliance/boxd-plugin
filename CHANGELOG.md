@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.1.9] - 2026-12-30
+
+- **Docs:** unifies the README to the canonical ten sections with generated capabilities and errors before Development;
+  removes stale `effect: "ask"` prose from the `boxd-sessions` skill, install, capabilities and configuration pages so
+  every page states the v0.8.3 access rules (allow-by-default under `options.access: "all"`, `ask-changes` prompts
+  mutating calls, `read-only` denies them, explicit user OpenCode rules and `effect: "deny"` always apply); and lists
+  all three sources and all nine actions in the skill.
+- **Release:** bumps the version to plain `0.1.9` with tag `v0.1.9`, refreshes the conformance fixture and bundle, and renames one bundled contract local variable in `scripts/build.mjs` so the release scanner reads the minified `dist/index.js` cleanly.
+
 ## [0.1.8] - 2026-12-30
 
 - **Contract:** moves to plain `plugin-contract` v0.8.3, commit `cccf84a31421717b335bde9f7d06bf86e5a863ec`, and adopts

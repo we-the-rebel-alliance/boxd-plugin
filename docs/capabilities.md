@@ -217,9 +217,11 @@ Every method, source, action and bus event the manifest declares.
   adopted orphan is never selected. A work whose machine matches a `keep` selector is left out, even after this ledger
   adopted it: `keep` names machines owned elsewhere, so only the rule leaves it alone. One that fails the guard stays,
   with its refusal and the next step in the drop answer, and the fleet status lists it in `attention`.
-- **`exec`** is class `admin` with `effect: "ask"`: under `ask-changes` or a person's own OpenCode ask rule it confirms, while `access: "all"` allows every non-denied method without asking; `effect: "deny"` and the person's rules still apply. It runs one command on the guest and
-  can print a secret that is not host-bound. All seven spend commits (`ensure`, `submit`, `harvest`, `resume`,
-  `reassign`, `golden` and `exec`) carry `effect: "ask"`; read previews stay `class: read` and unsolicited.
+- **`exec`** is class `admin`: under `access: "all"` every non-denied method runs without asking, `ask-changes`
+  prompts for mutating methods, and `read-only` denies them; explicit user OpenCode rules and a method's
+  `effect: "deny"` always apply. It runs one command on the guest and can print a secret that is not host-bound. The
+  seven spend commits (`ensure`, `submit`, `harvest`, `resume`, `reassign`, `golden` and `exec`) follow the same access
+  rules; read previews stay `class: read` and unsolicited.
 - **`drop`** is class `delete` and is irreversible, as is a golden-image prune. `drop` refuses unless the work is
   saved, its git tree is known, every untracked or ignored path was harvested, and every commit on a local branch, tag,
   stash or detached HEAD is on a remote ref.
@@ -251,7 +253,7 @@ Every method, source, action and bus event the manifest declares.
   input schema carries a `title` on every property, at every depth, and every action has a title, description, explicit
   reversibility (none has a tested undo action) and its combined effects. An app with no agent confirms a commit with a
   host-signed, single-use grant, which `register` verifies against the host's public keys in the `actionKeys` option;
-  a grant needs an exact bound in US dollars, while creating or running a machine bills by the hour with no hour cap and default or euro rate cards are never converted to dollars, so a call that creates or runs a paid machine is refused there with `UNAVAILABLE` and needs a person's yes;
+  a grant needs an exact bound in US dollars, while creating or running a machine bills by the hour with no hour cap and default or euro rate cards are never converted to dollars, so a call that creates or runs a paid machine is refused there with `UNAVAILABLE`; in an agent session the commit follows `options.access` and the person's OpenCode rules, so `access: "all"` runs it unless a rule denies it and `ask-changes` prompts;
   the `jti` spend is a file created with `link(2)` under the ledger root. `boxd.drop` and a golden-image prune are
   irreversible; `drop` keeps its whole guard in the commit it protects.
 

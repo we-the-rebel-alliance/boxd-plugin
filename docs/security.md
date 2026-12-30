@@ -20,8 +20,8 @@ reads a guest.
 
 ## The registry machine
 
-The first confirmed `ensure` makes the registry machine, and its question names it. With `automation: "on"` the watcher may
-make it without a question; at `read-only` or with `automation: "off"` it is not made. At `ask-changes` without
+The first `ensure` commit that creates it makes the registry machine, and its preview names it. With `automation: "on"` the watcher may
+make it without a preview; at `read-only` or with `automation: "off"` it is not made. At `ask-changes` without
 `automation: "on"` only that `ensure` copies to it. It holds the ledger's durable copy: every record, export, patch and untracked file, so the same
 transcripts and work data as the operator's machine. It is private to the operator: the plugin never shares it, and no
 other member of the organisation can reach it. Its scheduled disk backups hold the same data.
@@ -74,7 +74,7 @@ person's own OpenCode ask rule prompts, `read-only` denies mutating methods, and
 apply. An app with no agent confirms a commit with a host-signed, single-use grant bound to the commit method and the
 exact `{ planId }` when it presents one: the plugin trusts the host's public keys the operator writes to the
 `actionKeys` file, and spends each `jti` once in a file created with `link(2)`, which no restart forgets. Without a
-grant the same access rules decide whether the commit runs or asks. A grant needs an exact bound in US dollars, while creating or running a machine bills by the hour with no hour cap and default or euro rate cards are never converted to dollars, so a call that creates or runs a paid machine is refused under a grant with `UNAVAILABLE` and needs a person's yes in an agent session. `drop` and a golden-image prune are irreversible, and `drop`'s whole guard runs in the commit it protects.
+grant the same access rules decide whether the commit runs or asks. A grant needs an exact bound in US dollars, while creating or running a machine bills by the hour with no hour cap and default or euro rate cards are never converted to dollars, so a call that creates or runs a paid machine is refused under a grant with `UNAVAILABLE`; in an agent session the commit follows `options.access` and the person's OpenCode rules, so `access: "all"` runs it unless a rule denies it and `ask-changes` prompts. `drop` and a golden-image prune are irreversible, and `drop`'s whole guard runs in the commit it protects.
 
 `register` keeps each preview and its result in `opencode/plugin-data/boxd/execution.sqlite` in the person's data folder
 (`$XDG_DATA_HOME`, otherwise `~/.local/share`), readable only by that person's account. It holds the whole preview, with

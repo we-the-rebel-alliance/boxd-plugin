@@ -1,10 +1,10 @@
 {
   "name": "@we-the-rebel-alliance/boxd-plugin",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "private": true,
   "release": {
     "channel": "release",
-    "candidate": "v0.1.8"
+    "candidate": "v0.1.9"
   },
   "description": "Run OpenCode sessions on private boxd machines, one work per machine, and bring the transcripts and git back here",
   "keywords": [
