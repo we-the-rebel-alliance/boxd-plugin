@@ -2,17 +2,17 @@
 
 ## Requirements
 
-- OpenCode `2.6.7`, the supported and recommended beta host.
+- OpenCode `2.6.7`, the supported and recommended host.
 - The boxd CLI, signed in, on the `PATH` of the machine that runs OpenCode.
 - A model key the works can reach: a sealed, host-bound `boxd env` secret, or `opencode auth login` on one machine.
 - Linux or macOS where OpenCode runs.
 
 ## Install a release
 
-`v0.0.0-beta.3` is a beta release for OpenCode 2.6.7. Install its tag:
+`v0.1.8` is a release for OpenCode 2.6.7. Install its tag:
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.0.0-beta.3
+opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.1.8
 opencode reload
 ```
 
@@ -28,8 +28,10 @@ which is `os-user:<user>@<host>`, and `/boxd` says whether the CLI answered.
 
 ## Access
 
-`access` is `all` (the default), `ask-changes` or `read-only`. Reads always run; `all` runs every change, `ask-changes`
-asks first, and `read-only` turns changes off. `exec` asks even at `all`, because it runs arbitrary argv on the guest.
+`access` is `all` (the default), `ask-changes` or `read-only`. Reads always run; `all` runs every non-denied method
+without asking, `ask-changes` prompts for mutating methods, and `read-only` denies mutating methods. Your own OpenCode
+permission rules and a method's `effect: "deny"` always apply. `exec` runs arbitrary argv on the guest and is classified
+`effect: "ask"`, so `ask-changes` or your own rule confirms it.
 
 The plugin's methods, their classes and their operations are in [Capabilities](../capabilities.md). Every option and its
 default is in [Configuration](../configuration.md).

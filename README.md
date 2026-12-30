@@ -55,14 +55,14 @@ child sessions its subagents start. This machine is the source of truth; the wor
 - **Not for:** a helper on this machine (OpenCode's subagent tool), a general boxd client outside OpenCode sessions
   (the signed-in `boxd` CLI), or the plugin contract itself (`plugin-contract`, which sets the standard and the
   conformance suite). The plugin holds no account, credential or boxd API client of its own.
-- **Publishes:** `v0.0.0-beta.3` is a beta release for OpenCode 2.6.7, installed from the tag as
-  `github:we-the-rebel-alliance/boxd-plugin#v0.0.0-beta.3`, with the packed tarball
-  `we-the-rebel-alliance-boxd-plugin-0.0.0-beta.3.tgz` (the package `@we-the-rebel-alliance/boxd-plugin`, capability
+- **Publishes:** `v0.1.8` is a release for OpenCode 2.6.7, installed from the tag as
+  `github:we-the-rebel-alliance/boxd-plugin#v0.1.8`, with the packed tarball
+  `we-the-rebel-alliance-boxd-plugin-0.1.8.tgz` (the package `@we-the-rebel-alliance/boxd-plugin`, capability
   manifest version 2, host supported and recommended at OpenCode `2.6.7`, with the tested list empty and other versions
   starting with untested status, refusing only when a required API is missing),
   `conformance.json` (the plugin-contract conformance report) and `SHA256SUMS`; and the docs site. It is not published
   to npm.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.0.0-beta.6, at commit `c8fbd1b6d9af4bdb8459ef82f6979051c16aed23` (`package-lock.json` resolves the same commit); OpenCode's public plugin API
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.8.3, at commit `cccf84a31421717b335bde9f7d06bf86e5a863ec` (`package-lock.json` resolves the same commit); OpenCode's public plugin API
   2.6.7 (`2.6.7`); and the signed-in `boxd` CLI (0.3.10) on the host's `PATH`, which the operator installs. The plugin
   has no runtime dependency.
 - **Run by:** the OpenCode hosts that install it: the managed host built from `app` and a person's own OpenCode.
@@ -72,7 +72,7 @@ child sessions its subagents start. This machine is the source of truth; the wor
 
 Hosts can load `./package.json` and `./presentation.v1.json` from the installed package without starting the plugin.
 Use `./icon.svg`, `./icon-128.png` or `./icon-256.png` for the plugin. Supply your own product name, logo and theme through
-[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.0.0-beta.6/docs/reference/presentation.md).
+[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.8.3/docs/reference/presentation.md).
 This plugin declares no separate account flow. Check service and local prerequisites before showing it as ready.
 
 ## Highlights
@@ -83,19 +83,19 @@ This plugin declares no separate account flow. Check service and local prerequis
 - **Slots.** Small works share one machine, each with its own session, notices and harvest, and its cost is counted once.
 - **A local ledger.** Works, events and cost are recorded here, with a durable copy on a registry machine.
 - **Events, not polling.** Every change carries one `change:` label, so an automation reacts without reading status.
-- **Preview-then-commit actions.** All 9 write-capable methods are declared `boxd.<verb>` actions (`plan_<commit>` plus commit with `{ planId }`). On stock OpenCode, commits ask through `ctx.permission.assert` and run through the plugin-local single-use journal; an app with no agent commits with a host-signed grant verified against `actionKeys`. Spend previews return resolved targets, numeric bounds and rate provenance with any unknown retrieval date disclosed; every paid call asks first, an optional `spendCeiling` caps it, and commits report truthful uncharged or uncertain usage.
-- **Orphan inspection and batched adoption.** `status({ include: ["machines"] })` classifies every machine in the organisation, and `plan_ensure({ select: "orphans", workIds, limit })` adopts actionable orphans in bounded batches.
+- **Preview-then-commit actions.** All 9 write-capable methods are declared `boxd.<verb>` actions (`plan_<commit>` plus commit with `{ planId }`). On stock OpenCode, a commit runs only through its plan and the person's OpenCode permission rules: `access: "all"` allows every non-denied method without asking, `ask-changes` prompts for mutating methods, and `read-only` denies them. An app with no agent confirms a commit with a host-signed grant verified against `actionKeys`; without one the same access rules decide whether it runs or asks. Spend previews return resolved targets, numeric bounds and rate provenance with any unknown retrieval date disclosed; an optional `spendCeiling` caps it, and commits report truthful uncharged or uncertain usage.
+- **Orphan inspection and batched adoption.** `status({ include: ["machines"] })` classifies every machine in the organisation, the `boxd.machines.list` snapshot answers the same classes, orphans and limit figures, and `plan_ensure({ select: "orphans", workIds, limit })` adopts actionable orphans in bounded batches.
 - **A guarded drop.** Nothing automatic ever drops a work, and `drop` refuses commits that are not on a remote.
 - **No plugin-held account.** The signed-in `boxd` CLI on this machine does the work; the plugin holds no credential.
 
 ## 30-second start
 
-OpenCode `2.6.7` as the supported beta target (other versions start and report untested status, refusing only if a
+OpenCode `2.6.7` as the supported target (other versions start and report untested status, refusing only if a
 required API is missing), the boxd CLI signed in on the `PATH`, and a model key the works can reach.
 
 ```sh
 boxd auth login
-opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.0.0-beta.3
+opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.1.8
 opencode reload
 ```
 
@@ -132,7 +132,7 @@ An annotated tag `v<version>` on a green commit of `master` starts `.github/work
 tag is on `master` and names the version in `package.json`, then publishes the non-draft GitHub release from the
 committed `dist/`, with the packed tarball, the conformance report and `SHA256SUMS`. It does not run the gate or rebuild
 `dist/`; `ci` on `master` already proved the committed bundle. A host installs it as
-`github:we-the-rebel-alliance/boxd-plugin#v0.0.0-beta.3`. The steps are in [Release](docs/development/release.md).
+`github:we-the-rebel-alliance/boxd-plugin#v0.1.8`. The steps are in [Release](docs/development/release.md).
 
 ## Licence
 
@@ -177,6 +177,7 @@ The plugin's contract surface, generated from `package.json`.
 |---|---|---|---|---|---|---|---|
 | `boxd.works` | events | `x-boxd/work` | `events_list` | work | true | `boxd.local.ledger.read` | free |
 | `boxd.works.list` | snapshot | `list` | `status` | work | true | `boxd.local.ledger.read`, `boxd.machine.list` | free |
+| `boxd.machines.list` | snapshot | `x-boxd/machines` | `status` | work | true | `boxd.local.ledger.read`, `boxd.machine.list`, `boxd.manage.machine-limit` | free |
 
 ### Actions
 
@@ -217,6 +218,7 @@ The contract's codes, generated from the contract.
 | `TOO_LARGE` | the answer is larger than the source's maxBytes |
 | `INPUT_INVALID` | the input does not match the method's schema |
 | `SOURCE_UNKNOWN` | the plugin declares no such source |
+| `NOT_FOUND` | the requested item does not exist |
 | `SCHEMA_VIOLATION` | an answer does not keep the contract's shape |
 | `PERMISSION_DENIED` | the person's grant does not cover the call, or the person declined the change |
 | `PLAN_INVALID` | the plan is missing, or belongs to another method |

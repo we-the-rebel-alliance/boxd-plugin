@@ -11,6 +11,7 @@ import { fleetStatus, statusInput, statusReads } from "../../src/fleet/status.js
 import { statusHandler, type StatusDeps } from "../../src/handlers/status.js"
 import { STATUS_INPUT } from "../../src/handlers/schemas.js"
 import { LIST_MAX_ITEMS } from "../../src/ports.js"
+import { fleet as fleetFixture } from "../support/fleet.js"
 import { startWorld as baseStartWorld, type World } from "../support/fleet-world.js"
 const startWorld = (input: Parameters<typeof baseStartWorld>[0] = {}) =>
   baseStartWorld({ ...input, options: { spendCeiling: { machineHours: 1000 }, ...(input.options ?? {}) } })
@@ -104,6 +105,40 @@ describe("status's view and limit", () => {
     expect(answer.data.items.map((item) => item.id).sort()).toEqual(["alpha", "beta"])
     const verbs = world.counter.spawns().map((spawn) => spawn.verb).filter((verb) => verb !== "help")
     expect(verbs).toEqual(["machine list"])
+  })
+
+  test("the machines list snapshot answers the machine summary as data, bounded and with the listing failure refused", async () => {
+    world = await startWorld({ cost: "real" })
+    await world.bulk([{ workId: "alpha" }])
+    world.counter.reset()
+    const answer = (await statusHandler(handler(world)).run({ list: "machines" }, call)) as {
+      readonly data: {
+        readonly counts: Record<string, number>
+        readonly limit: number | null
+        readonly inUse: number
+        readonly works: number
+        readonly perRegion: ReadonlyArray<{ region: string }>
+      }
+      readonly asOf: string
+      readonly trust: string
+    }
+    expect(answer).toMatchObject({ trust: "untrusted", data: { limit: 600, inUse: 1, works: 1 } })
+    expect(answer.data.counts.work).toBeGreaterThanOrEqual(1)
+    expect(answer.data.perRegion.map((entry) => entry.region)).toEqual(["fra", "nyc"])
+    expect(Number.isNaN(Date.parse(answer.asOf))).toBe(false)
+    const verbs = world.counter.spawns().map((spawn) => spawn.verb).filter((verb) => verb !== "help")
+    expect(verbs).toEqual(expect.arrayContaining(["machine list", "manage machine-limit"]))
+
+    const refused = await statusHandler({
+      hostVersion: "2.6.7",
+      problems: () => [],
+      fleet: async () => fleetFixture({ cli: { signedIn: false, version: null, code: "BOXD_MISSING", error: "not signed in" } }),
+      works: async () => fleetFixture(),
+    }).run({ list: "machines" }, call).then(
+      () => "answered",
+      (error: unknown) => String(error),
+    )
+    expect(refused).toContain("NEEDS_SIGN_IN")
   })
 
   test("order activity alone is not a works-only snapshot: it still reads limits, cost, credentials and images", async () => {

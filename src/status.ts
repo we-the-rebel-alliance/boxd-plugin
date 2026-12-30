@@ -45,6 +45,16 @@ export interface WorksSnapshot {
 /** The snapshot for a fleet read, or an empty list when the fleet could not be read. */
 export const worksSnapshot = (fleet: StatusResult | null): WorksSnapshot => workList(fleet?.works ?? [], undefined, fleet?.asOf ?? new Date().toISOString()) as WorksSnapshot
 
+/** The `x-boxd/machines` snapshot the `boxd.machines.list` source reads from `status` with `{ list: "machines" }`. */
+export interface MachinesSnapshot {
+  readonly data: StatusResult["machines"]
+  readonly asOf: string
+  readonly trust: "untrusted"
+}
+
+/** The machine snapshot for a fleet read: the classes, orphans and limit figures. */
+export const machinesSnapshot = (fleet: StatusResult): MachinesSnapshot => ({ data: fleet.machines, asOf: fleet.asOf, trust: "untrusted" })
+
 const NOTHING_TO_DO = "Nothing to do."
 const SIGN_IN_NEXT_STEP = "Run boxd auth login in a terminal, check that the boxd CLI is on OpenCode's PATH here, then run /boxd again."
 const AGENTS_NEXT_STEP = "Put the default rules shown by /boxd first in each listed agent's own permissions, in opencode.json or the agent's Markdown file, followed by your top-level rules for boxd tools."
@@ -203,7 +213,7 @@ function reportText(input: ReportInput): string {
   const changing = sources.changes
   const posture =
     access === "all"
-      ? `reads and sleep run without asking; every other change asks every time; option access is "all"`
+      ? `every method is allowed without asking, including the ${changing} changes; option access is "all"`
       : access === "ask-changes"
         ? `reads run without asking; the ${changing} changes ask first; option access is "ask-changes"`
         : `reads run without asking; the ${changing} changes are denied; option access is "read-only"`
@@ -223,7 +233,7 @@ function reportText(input: ReportInput): string {
     `${DISPLAY_NAME} status`,
     `- boxd CLI: ${signedIn === true ? "signed in (it answered the machine listing; the plugin never reads your account or credentials)" : signedIn === false ? "not signed in, or not reachable (the machine listing failed)" : "not checked"}`,
     `- Connection: ${failure ? `failed (${failure.reason})` : `connected (${openWorks} open ${openWorks === 1 ? "work" : "works"})`}`,
-    `- Access: ${posture}; ${unguarded.length ? "the default rules are missing in the agents listed below" : "no agent runs a boxd tool unasked"}`,
+    `- Access: ${posture}; ${unguarded.length ? "the default rules are missing in the agents listed below" : "every agent carries the default rules"}`,
     `- Image: ${sources.options.goldenPrefix}-${sources.hostVersion ?? "unknown"}-${sources.options.size}`,
     `- Guest: OpenCode ${sources.hostVersion ?? "unknown"}, the version here, to move a transcript`,
     `- Works: ${openWorks === 0 ? "no open work" : `${openWorks} open: ${phases.join(", ")}`}`,

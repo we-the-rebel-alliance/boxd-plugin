@@ -6,7 +6,7 @@ import { boxdError } from "../errors.js"
 import { manifest, VERSION } from "../manifest.js"
 import { REGIONS, WORK_LABEL_KEYS } from "../ports.js"
 import type { StatusResult } from "../results.js"
-import { worksSnapshot } from "../status.js"
+import { machinesSnapshot, worksSnapshot } from "../status.js"
 import { guarded } from "./run.js"
 import { STATUS_INPUT } from "./schemas.js"
 
@@ -425,7 +425,19 @@ const MACHINES_OUTPUT: JsonSchema = {
   additionalProperties: false,
 }
 
-const OUTPUT: JsonSchema = { anyOf: [STATUS_SCHEMA, LIST, LABEL_GROUPS, COST_OUTPUT, WORKS_OUTPUT, MACHINES_OUTPUT] }
+/** The machine snapshot a consumer binds through the `boxd.machines.list` source: the machine summary as `data`. */
+const MACHINES_SNAPSHOT: JsonSchema = {
+  type: "object",
+  properties: {
+    data: MACHINE_SUMMARY,
+    asOf: { type: "string", minLength: 1 },
+    trust: { type: "string", enum: ["untrusted"] },
+  },
+  required: ["data", "asOf", "trust"],
+  additionalProperties: false,
+}
+
+const OUTPUT: JsonSchema = { anyOf: [STATUS_SCHEMA, LIST, LABEL_GROUPS, COST_OUTPUT, WORKS_OUTPUT, MACHINES_OUTPUT, MACHINES_SNAPSHOT] }
 
 /**
  * The works answer: the fleet read's own `works` or `attention` items and `more`, with the counts, for the views that
@@ -446,7 +458,7 @@ function worksAnswer(fleet: StatusResult): Record<string, unknown> {
 }
 
 const DESCRIPTION =
-  "Plugin state: version, problems, agents lacking access rules and next step; no account, credential or guest read, so it never wakes a machine. Takes view (attention|all|counts), limit, by and where, include cost or machines (with day to reconcile a past local day) or list: \"works\"."
+  "Plugin state: version, problems, agents lacking access rules and next step; no account, credential or guest read, so it never wakes a machine. Takes view (attention|all|counts), limit, by and where, include cost or machines (with day to reconcile a past local day), or list: \"works\" or \"machines\"."
 
 /** The status handler. */
 export function statusHandler(deps: StatusDeps): MethodHandler {
@@ -462,6 +474,16 @@ export function statusHandler(deps: StatusDeps): MethodHandler {
             () => ({ error: true }) as const,
           )
           return worksSnapshot("value" in works ? works.value : null)
+        }
+        if (input.list === "machines") {
+          const machines = await deps.fleet({ include: ["machines"] })
+          if (!machines.cli.signedIn) {
+            throw boxdError(
+              machines.cli.code ?? "BOXD_FAILED",
+              `boxd's machine listing failed (${machines.cli.error ?? "no reason given"}), so no machine is listed.`,
+            )
+          }
+          return machinesSnapshot(machines)
         }
         const includes = Array.isArray(input.include) ? input.include : []
         const wantsCost = includes.includes("cost")

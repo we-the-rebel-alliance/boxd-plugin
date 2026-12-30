@@ -81,7 +81,7 @@ export interface WorkSecret {
 
 /** The plugin options (design §9.2). Every option is optional; each default is below. */
 export interface Options {
-  /** What the plugin's own tools may do without asking: everything, ask for changes, or reads only. */
+  /** What the plugin's own tools may do: every non-denied method, ask for mutating methods, or deny mutating methods. */
   readonly access: Access
   /** Laptop roots a work may name or write besides the project: paths outside both are refused. */
   readonly allowedRoots: readonly string[]
@@ -178,7 +178,7 @@ const quoted = (values: readonly string[]) => values.map((value) => `"${value}"`
 const USD_PER_EUR_MIN = 0.1
 const USD_PER_EUR_MAX = 10
 const ACCEPTED = {
-  access: '"all" (the default), "ask-changes" or "read-only"',
+  access: '"all" (the default: every non-denied method runs), "ask-changes" (prompt for mutating methods) or "read-only" (deny mutating methods); user OpenCode rules and effect "deny" always apply',
   allowedRoots: "an array of absolute folders here that work files may use besides the project (empty by default)",
   allowUntestedHost: "true or false (the default)",
   regions: `a non-empty array of unique regions from ${quoted(REGIONS)}, where new works and golden images may be placed (${quoted(REGIONS)} by default)`,

@@ -118,7 +118,7 @@ const failureOf = (promise: Promise<unknown>): Promise<SpendFailure> => promise.
 const reservationFile = (k: Kit, callId: string) => join(k.services.ledgerRoot, "v1", "spend-reservations", `${encodeURIComponent(callId)}.json`)
 
 describe("F-07 contract surface", () => {
-  test("all seven spend commits ask even at access all, as do the metal declarations", () => {
+  test("all seven spend commits carry effect ask, as do the metal declarations", () => {
     for (const name of ["ensure", "submit", "harvest", "resume", "reassign", "golden", "exec"]) {
       expect(manifest.methods[name]?.effect).toBe("ask")
     }

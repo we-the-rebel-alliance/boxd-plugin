@@ -166,7 +166,7 @@ export const STATUS_INPUT: JsonSchema = object({
     pattern: "^\\d{4}-\\d{2}-\\d{2}$",
     description: 'With include: ["cost"], a past local day, YYYY-MM-DD, to reconcile against boxd\'s metered usage and billing activity. Today or a later day is refused.',
   },
-  list: { type: "string", enum: ["works"], description: 'For a consumer binding the boxd.works.list snapshot: "works" answers the contract\'s list output instead of the plugin status.' },
+  list: { type: "string", enum: ["works", "machines"], description: 'For a consumer binding a snapshot source: "works" answers the contract\'s list output for boxd.works.list, and "machines" answers the machine classes, orphans and limit figures for boxd.machines.list.' },
 })
 
 export const JOB_INPUT: JsonSchema = object({

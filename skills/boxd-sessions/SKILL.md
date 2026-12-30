@@ -126,8 +126,10 @@ ledger.
 
 There is no plugin-held account: sign in with the boxd CLI, and `probe` reports this machine's local identity. No `account`
 input. `access` is `all`,
-`ask-changes` or `read-only`: reads always run; `all` runs every change, `ask-changes` asks first, and `read-only`
-turns changes off. `tools.boxd.exec` asks even at `all`, because it runs arbitrary argv on the guest.
+`ask-changes` or `read-only`: reads always run; `all` runs every non-denied method without asking, `ask-changes`
+prompts for mutating methods, and `read-only` denies them. Your own OpenCode permission rules and a method's
+`effect: "deny"` always apply. `tools.boxd.exec` is classified `effect: "ask"` because it runs arbitrary argv on the
+guest, so `ask-changes` or your own rule confirms it.
 
 ## Cost
 
@@ -146,7 +148,8 @@ work closes. Pass the labels `product`, `role`, `feature` and `task` to `ensure`
 event also says `product:<value>` and the rest; an automation can then sum a product's day from `events_list` alone,
 without reading status on a timer.
 
-`tools.boxd.status({ by: "product" })` groups the open works by product, role, feature or task: `groups` has each
+The `boxd.machines.list` snapshot answers the machine classes, orphans and limit figures from
+`tools.boxd.status({ list: "machines" })`. `tools.boxd.status({ by: "product" })` groups the open works by product, role, feature or task: `groups` has each
 value's awake, busy, asleep and open count, its cost per hour, today's running machine-hours and today's estimated
 machine cost in `todayCost`. A work closed today still adds its cost. Add `where` to count only works that carry
 labels, for example `{ by: "product", where: { role: "lane" } }`; works without the label are `unlabelled`.
@@ -169,7 +172,8 @@ the provenance gap says so. Organisation rates cite `boxd manage usage` with the
 it `uncertain` until independently verified provider usage settles it, with no automatic retry and a reconciliation
 step through `tools.boxd.status({ include: ["cost"], day: "<closed day>" })`. A failure after a paid operation was
 dispatched still retains that uncertain reservation and returns no-retry guidance. The local ledger figures are an
-estimate, never a charge. Every spend commit asks even at `access: "all"`.
+estimate, never a charge. Under `access: "all"` every non-denied method runs without asking; `ask-changes` or the
+person's own OpenCode rules confirm a change, and `spendCeiling` still refuses a reached paid cap.
 
 ## Report the truth
 

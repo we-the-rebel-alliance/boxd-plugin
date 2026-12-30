@@ -353,7 +353,7 @@ export const ACTIONS: readonly ActionSpec[] = [
   {
     id: "boxd.exec",
     title: "Run a command on a work",
-    description: "Run one command with a timeout on a work's machine and return its exit code and redacted output; it asks even at access all, and waking a hibernated machine bills by the hour.",
+    description: "Run one command with a timeout on a work's machine and return its exit code and redacted output; waking a hibernated machine bills by the hour.",
     reversible: false,
     effects: ["spend"],
     preview: "plan_exec",

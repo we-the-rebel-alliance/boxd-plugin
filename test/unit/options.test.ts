@@ -217,7 +217,7 @@ describe("plugin options", () => {
 })
 
 describe("the host", () => {
-  test("supports exactly the beta host 2.6.7", () => {
+  test("supports exactly the host 2.6.7", () => {
     expect(SUPPORTED_HOST).toBe("2.6.7")
     expect(isSupportedHost("2.6.7")).toBe(true)
     expect(isSupportedHost("2.6.4")).toBe(false)

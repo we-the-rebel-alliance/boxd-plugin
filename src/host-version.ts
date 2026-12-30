@@ -18,7 +18,7 @@ export function parseVersion(version: string): readonly [number, number, number]
   return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : undefined
 }
 
-/** True only for the exact supported beta host. Prereleases, dev builds and unparsable versions are outside it. */
+/** True only for the exact supported host. Prereleases, dev builds and unparsable versions are outside it. */
 export function isSupportedHost(version: string) {
   return version === SUPPORTED_HOST
 }

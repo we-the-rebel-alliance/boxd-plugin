@@ -63,6 +63,7 @@ describe("a declared action on OpenCode 2.6.7", () => {
       expect(refused.error ?? "").toMatch(/planId/)
       // The plan's work does not exist, so the commit refuses before changing anything with its definite code.
       const committed = await attempt(host, sessionID, "build", "boxd_sleep", "always", { planId })
+      expect(committed.asked).toBeUndefined()
       expect(committed.ok).toBe(false)
       expect(committed.error ?? "").toContain("INPUT_INVALID")
     } finally {
@@ -71,7 +72,7 @@ describe("a declared action on OpenCode 2.6.7", () => {
   })
 
   test("one change through plan_submit and submit: declined has no effect, approved happens once", async () => {
-    const host = await startHost()
+    const host = await startHost({ options: { access: "ask-changes" } })
     try {
       const sessionID = await session(host, "build")
       const ensured = await change(host, sessionID, "build", "boxd_ensure", "always", { workId: "submit-check" })

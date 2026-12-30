@@ -1,10 +1,10 @@
 {
   "name": "@we-the-rebel-alliance/boxd-plugin",
-  "version": "0.0.0-beta.3",
+  "version": "0.1.8",
   "private": true,
   "release": {
-    "beta": "released by .github/workflows/release.yml from the tag v<version>",
-    "candidate": "v0.0.0-beta.3"
+    "channel": "release",
+    "candidate": "v0.1.8"
   },
   "description": "Run OpenCode sessions on private boxd machines, one work per machine, and bring the transcripts and git back here",
   "keywords": [
@@ -82,7 +82,7 @@
             "read-only"
           ],
           "default": "all",
-          "description": "How much the plugin's methods may do: every method, changes ask first, or reads only."
+          "description": "How much the plugin's methods may do: \"all\" runs every non-denied method without asking, \"ask-changes\" prompts for mutating methods, and \"read-only\" denies mutating methods. User OpenCode rules and a method's effect \"deny\" always apply."
         },
         "allowUntestedHost": {
           "type": "boolean",
@@ -434,7 +434,7 @@
             }
           ],
           "additionalProperties": false,
-          "description": "A hard finite ceiling for paid machine work: at least one positive cap, \"daily\" in the organisation's billing currency or \"machineHours\" in this ledger's running hours per local day. A budget with action \"refuse\" and daily or machineHours also qualifies. Optional: every paid call asks first, with or without one."
+          "description": "A hard finite ceiling for paid machine work: at least one positive cap, \"daily\" in the organisation's billing currency or \"machineHours\" in this ledger's running hours per local day. A budget with action \"refuse\" and daily or machineHours also qualifies. Optional: a reached cap refuses a paid operation; user OpenCode rules and the access option decide whether a call asks."
         }
       },
       "additionalProperties": false
@@ -698,6 +698,296 @@
         "operations": [
           "boxd.local.ledger.read",
           "boxd.machine.list"
+        ],
+        "cost": {
+          "class": "free"
+        },
+        "maxBytes": 65536,
+        "category": "work",
+        "private": true
+      },
+      {
+        "id": "boxd.machines.list",
+        "kind": "snapshot",
+        "output": "x-boxd/machines",
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "counts": {
+              "type": "object",
+              "properties": {
+                "work": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "registry": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "other-ledger": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "kept": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "golden": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "orphan": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "work",
+                "registry",
+                "other-ledger",
+                "kept",
+                "golden",
+                "orphan"
+              ],
+              "additionalProperties": false
+            },
+            "orphans": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "machine": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "region": {
+                    "type": "string",
+                    "enum": [
+                      "fra",
+                      "nyc"
+                    ]
+                  },
+                  "status": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "why": {
+                    "type": "string",
+                    "enum": [
+                      "no-ledger",
+                      "no-record",
+                      "legacy-labels"
+                    ]
+                  },
+                  "actionable": {
+                    "type": "boolean"
+                  },
+                  "next": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "machine",
+                  "region",
+                  "status",
+                  "why",
+                  "actionable",
+                  "next"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "more": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "limit": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "inUse": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "free": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "byState": {
+              "type": "object",
+              "properties": {
+                "running": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "starting": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "standby": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "hibernated": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "stopped": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "other": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "running",
+                "starting",
+                "standby",
+                "hibernated",
+                "stopped",
+                "other"
+              ],
+              "additionalProperties": false
+            },
+            "works": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "perRegion": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "region": {
+                    "type": "string",
+                    "enum": [
+                      "fra",
+                      "nyc"
+                    ]
+                  },
+                  "limit": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "inUse": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "free": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "byState": {
+                    "type": "object",
+                    "properties": {
+                      "running": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "starting": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "standby": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "hibernated": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "stopped": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "other": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "running",
+                      "starting",
+                      "standby",
+                      "hibernated",
+                      "stopped",
+                      "other"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "works": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "region",
+                  "limit",
+                  "inUse",
+                  "free",
+                  "byState",
+                  "works"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "counts",
+            "orphans",
+            "more",
+            "limit",
+            "inUse",
+            "free",
+            "byState",
+            "works",
+            "perRegion"
+          ],
+          "additionalProperties": false
+        },
+        "method": "status",
+        "input": {
+          "list": "machines"
+        },
+        "service": {
+          "id": "boxd.machines",
+          "label": "Machines"
+        },
+        "operations": [
+          "boxd.local.ledger.read",
+          "boxd.machine.list",
+          "boxd.manage.machine-limit"
         ],
         "cost": {
           "class": "free"
@@ -1979,7 +2269,7 @@
       {
         "id": "boxd.exec",
         "title": "Run a command on a work",
-        "description": "Run one command with a timeout on a work's machine and return its exit code and redacted output; it asks even at access all, and waking a hibernated machine bills by the hour.",
+        "description": "Run one command with a timeout on a work's machine and return its exit code and redacted output; waking a hibernated machine bills by the hour.",
         "reversible": false,
         "effects": [
           "spend"
@@ -2207,7 +2497,7 @@
     "@opencode/sdk": "2.6.7",
     "@types/bun": "1.4.4",
     "@types/node": "24.19.2",
-    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.0.0-beta.6",
+    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.8.3",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "yaml": "2.9.1"

@@ -12,7 +12,7 @@ import { startWorld } from "../support/fleet-world.js"
 // An invented credential, never a real one: a token the report and status redaction must cut.
 const token = ["ghp", "abcdefghijklmnop123456"].join("_")
 const sources = (over: Partial<Parameters<typeof readReport>[0]> = {}) => ({
-  version: "0.0.0-beta.2",
+  version: "0.1.8",
   hostVersion: "2.6.7",
   access: "all" as const,
   options: {
@@ -67,7 +67,7 @@ describe("the /boxd report", () => {
   test("a connected fleet renders its works, cost and posture", async () => {
     const model = await readReport(sources())
     expect(model.report).toContain("- Connection: connected")
-    expect(model.report).toContain("- Access: reads and sleep run without asking; every other change asks every time")
+    expect(model.report).toContain("- Access: every method is allowed without asking, including the 12 changes; option access is \"all\"")
     expect(model.report).toContain("- Cost:")
     expect(model.report).toContain('- Regions: default "auto"; allowed "fra", "nyc"')
     expect(model.report).toContain("- Machine classes: 0 works, 0 registries, 0 works in another ledger, 0 kept machines, 0 golden builders, 0 orphans")
@@ -215,7 +215,7 @@ describe("the works list snapshot", () => {
 
 describe("the contract status answer", () => {
   test("redacts a problem and reports the host version with no account profiles", () => {
-    const answer = statusAnswer({ manifest, version: "0.0.0-beta.2", hostVersion: "2.6.7", accounts: [], problems: [`the CLI said ${token}`], unguardedAgents: { ok: true, agents: [] } })
+    const answer = statusAnswer({ manifest, version: "0.1.8", hostVersion: "2.6.7", accounts: [], problems: [`the CLI said ${token}`], unguardedAgents: { ok: true, agents: [] } })
     expect(answer.state).toBe("error")
     expect(answer.nextStep).not.toContain(token)
     expect(answer.host).toEqual({

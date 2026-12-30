@@ -37,6 +37,7 @@ Every method, source, action and bus event the manifest declares.
 |---|---|---|---|---|---|---|---|
 | `boxd.works` | events | `x-boxd/work` | `events_list` | work | true | `boxd.local.ledger.read` | free |
 | `boxd.works.list` | snapshot | `list` | `status` | work | true | `boxd.local.ledger.read`, `boxd.machine.list` | free |
+| `boxd.machines.list` | snapshot | `x-boxd/machines` | `status` | work | true | `boxd.local.ledger.read`, `boxd.machine.list`, `boxd.manage.machine-limit` | free |
 
 ### Actions
 
@@ -81,6 +82,9 @@ Every method, source, action and bus event the manifest declares.
   the snapshot below.
 - **The works list.** `status` with `{ list: "works" }` answers the `boxd.works.list` snapshot: at most 50 works, newest
   activity first, as the contract's `list` output.
+- **The machines list.** `status` with `{ list: "machines" }` answers the `boxd.machines.list` snapshot: the organisation's
+  machine classes, orphans and limit figures as `data`, under the inline `x-boxd/machines` schema. It reads the ledger,
+  the all-region machine listing and the machine limit, and refuses with the listing's reason when boxd cannot answer.
 - **By label.** `status` with `{ by: "product" }` groups the open works by one of `product`, `role`, `feature` or `task`,
   and answers `groups`: for each value, `awake`, `busy`, `asleep` and `open`, the estimated `perHour`, today's running
   machine-hours in `hours`, and today's estimated machine cost in `todayCost`, in the cost block's currency to two
@@ -213,10 +217,9 @@ Every method, source, action and bus event the manifest declares.
   adopted orphan is never selected. A work whose machine matches a `keep` selector is left out, even after this ledger
   adopted it: `keep` names machines owned elsewhere, so only the rule leaves it alone. One that fails the guard stays,
   with its refusal and the next step in the drop answer, and the fleet status lists it in `attention`.
-- **`exec`** is class `admin` with `effect: "ask"`: it asks even at `access: "all"`. It runs one command on the guest and
+- **`exec`** is class `admin` with `effect: "ask"`: under `ask-changes` or a person's own OpenCode ask rule it confirms, while `access: "all"` allows every non-denied method without asking; `effect: "deny"` and the person's rules still apply. It runs one command on the guest and
   can print a secret that is not host-bound. All seven spend commits (`ensure`, `submit`, `harvest`, `resume`,
-  `reassign`, `golden` and `exec`) carry `effect: "ask"`, so they confirm even at `access: "all"`; read previews stay
-  `class: read` and unsolicited.
+  `reassign`, `golden` and `exec`) carry `effect: "ask"`; read previews stay `class: read` and unsolicited.
 - **`drop`** is class `delete` and is irreversible, as is a golden-image prune. `drop` refuses unless the work is
   saved, its git tree is known, every untracked or ignored path was harvested, and every commit on a local branch, tag,
   stash or detached HEAD is on a remote ref.
@@ -233,7 +236,7 @@ Every method, source, action and bus event the manifest declares.
   machine another ledger registered is not counted, even when it carries the same work label. A slot work joining a
   shared machine adds none. A finite time or cost ceiling (`spendCeiling` with `daily` or `machineHours`, or `budget`
   with `action: "refuse"` and either cap) is optional and refuses a paid create, wake, resize, reboot, rename
-  or golden builder build once its cap is reached. Without one, a call that needs one of these still asks first. The spend previews return real resolved targets, numeric hourly estimates and maximums,
+  or golden builder build once its cap is reached. Without one, the access level and the person's own OpenCode rules decide whether a call asks. The spend previews return real resolved targets, numeric hourly estimates and maximums,
   finite ceiling bounds, rate provenance and what stays unknown; commits return truthful usage: `uncharged` when no
   paid op ran, otherwise a local uncertain reservation record keeps the cost `uncertain` until independently verified
   provider usage settles it, never retried automatically. Exact USD rates are whole microdollars; public rates cite

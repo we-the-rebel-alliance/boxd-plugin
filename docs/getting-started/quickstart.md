@@ -51,7 +51,7 @@ rules and how the cost is counted.
 
 A running machine costs money even when its session is idle, and a hibernated one costs almost nothing. Sleep what you
 are not using and drop what is finished and saved. `job({ cost: true })` and `/boxd` show the figures. Every call that makes a paid create,
-wake, resize, reboot, rename or golden build asks first; an optional `spendCeiling` (or a `budget` with
+wake, resize, reboot, rename or golden build prompts under `ask-changes` or the person's own rule; an optional `spendCeiling` (or a `budget` with
 `action: "refuse"` and `daily`/`machineHours`) refuses it once the cap is reached; previews show numeric bounds and commits show unsettled or charged usage.
 Read [Configuration](../configuration.md) before you run many works at once.
 

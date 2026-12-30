@@ -240,7 +240,7 @@ describe("the contract's act against this plugin", () => {
     }
   })
 
-  test("refuses a commit with no grant, and a grant signed for another plan's digest", async () => {
+  test("runs a commit without a grant under allow-by-default access, and refuses a grant signed for another plan's digest", async () => {
     const dir = mkdtempSync(join(realpathSync("/tmp"), "boxd-act-"))
     const keys = hostKey(dir)
     const host = await startHost({ options: { actionKeys: join(dir, "action-keys.json") } })
@@ -250,16 +250,21 @@ describe("the contract's act against this plugin", () => {
       const preview = await act(read, { installed: installed(), action, grant: grantFor(action), consumer: "example-app", phase: "preview", input: { workId: "review-api" } })
       if (!preview.ok || preview.phase !== "preview") throw new Error("the preview did not answer")
       const request = { installed: installed(), action, grant: grantFor(action), consumer: "example-app", phase: "commit" as const, planId: preview.preview.planId }
+      // Under access all the commit session's allow rules let the commit run without a grant; the handler's own
+      // missing-work refusal proves it reached the write.
       const noGrant = await act(read, request)
       expect(noGrant.ok).toBe(false)
-      if (!noGrant.ok) expect(noGrant.failure.code).toBe("PERMISSION_DENIED")
-      // The first commit runs under its own grant; the work does not exist, so its own guard refuses it, which is not a
+      if (!noGrant.ok) expect(noGrant.failure.code).toBe("INPUT_INVALID")
+      // A fresh plan commits under its own grant; the work does not exist, so its own guard refuses it, which is not a
       // grant failure. The store's single use is proved by its own test below, where the verifier's code is visible.
-      const first = await act(read, { ...request, grantToken: tokenOf(keys, preview.preview.planId, action) })
+      const own = await act(read, { installed: installed(), action, grant: grantFor(action), consumer: "example-app", phase: "preview", input: { workId: "review-api" } })
+      if (!own.ok || own.phase !== "preview") throw new Error("the own preview did not answer")
+      const ownRequest = { ...request, planId: own.preview.planId }
+      const first = await act(read, { ...ownRequest, grantToken: tokenOf(keys, own.preview.planId, action) })
       if (!first.ok) expect(first.failure.code).toBe("INPUT_INVALID")
       const again = await act(read, { installed: installed(), action, grant: grantFor(action), consumer: "example-app", phase: "preview", input: { workId: "review-api" } })
       if (!again.ok || again.phase !== "preview") throw new Error("the second preview did not answer")
-      const second = await act(read, { ...request, planId: again.preview.planId, grantToken: tokenOf(keys, preview.preview.planId, action) })
+      const second = await act(read, { ...request, planId: again.preview.planId, grantToken: tokenOf(keys, own.preview.planId, action) })
       expect(second.ok).toBe(false)
       // A token signed for another plan's digest is refused, because a grant binds the exact input: the contract maps
       // every grant refusal to GRANT_INVALID and the sentence says the input differs. The store's single use is proved
