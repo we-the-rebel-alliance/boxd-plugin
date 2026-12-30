@@ -118,7 +118,7 @@ A small project that may place machines only in Frankfurt, at 2 vCPU and 8 GiB:
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.1.8",
+      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.1.9",
       "options": {
         "access": "ask-changes",
         "regions": ["fra"],
@@ -171,7 +171,7 @@ A project with a git identity and a machine budget that refuses rather than warn
   `action: "refuse"` and a `daily` or `machineHours` cap also serves as the ceiling, including a matching
   `budget.labels` time or cost cap. Every create, wake, resize, reboot, rename and golden builder build is revalidated
   against the ceiling and its current price immediately before dispatch; without a ceiling
-  they run after the person's yes. A daily ceiling that cannot be measured
+  the access level and the person's own OpenCode rules decide whether they run or ask. A daily ceiling that cannot be measured
   (for example, a member sign-in without an owner or admin usage read) refuses rather than guessing. An unpriced or
   inexact USD rate refuses with `SPEND_UNPRICED`.
 - Each spend action's preview returns a structured `cost`: the real resolved operations and targets, numeric hourly

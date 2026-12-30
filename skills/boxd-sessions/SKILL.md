@@ -54,6 +54,14 @@ its commit, so do not rebuild them by hand, and a region boxd says the organisat
 `tools.boxd.probe` says whose ledger this is. `saved` says whether this machine holds the work: `fresh`, `stale` or
 `none`.
 
+## Sources and actions
+
+Three sources carry this ledger's state: `boxd.works` events through `tools.boxd.events_list`, the `boxd.works.list`
+snapshot from `tools.boxd.status({ list: "works" })`, and the `boxd.machines.list` snapshot from
+`tools.boxd.status({ list: "machines" })`. All nine write-capable methods are declared actions with a `plan_` preview and
+a commit: `boxd.ensure`, `boxd.submit`, `boxd.harvest`, `boxd.sleep`, `boxd.resume`, `boxd.reassign`, `boxd.golden`,
+`boxd.exec` and `boxd.drop`.
+
 ## Labels
 
 A work carries four labels for the fleet. `product` is the product it serves; `role` is what it does for the feature, such as `lane` or `review`; `feature` is the feature it serves, as a tracker reference such as `boxd-plugin/59`; and `task` is the task it does, such as `boxd-plugin/130`. When you start a lane, pass all four to `ensure`:
@@ -125,11 +133,10 @@ ledger.
 ## Account and access
 
 There is no plugin-held account: sign in with the boxd CLI, and `probe` reports this machine's local identity. No `account`
-input. `access` is `all`,
-`ask-changes` or `read-only`: reads always run; `all` runs every non-denied method without asking, `ask-changes`
-prompts for mutating methods, and `read-only` denies them. Your own OpenCode permission rules and a method's
-`effect: "deny"` always apply. `tools.boxd.exec` is classified `effect: "ask"` because it runs arbitrary argv on the
-guest, so `ask-changes` or your own rule confirms it.
+input. `access` is `all`, `ask-changes` or `read-only`: reads always run; `all` runs every non-denied method without
+asking, `ask-changes` prompts for mutating methods, and `read-only` denies them. Your own OpenCode permission rules and a
+method's `effect: "deny"` always apply. `tools.boxd.exec` runs arbitrary argv on the guest: `access: "all"` allows it
+unless a rule denies it, `ask-changes` prompts for it with the other mutating methods, and `read-only` denies it.
 
 ## Cost
 
@@ -162,9 +169,11 @@ machine run answers `BUDGET_EXCEEDED` when a cap is reached; with `"warn"`, the 
 current cost per hour times 24. The time caps reset at local midnight: sleep what is idle and drop what is finished and
 saved to make room, or the owner raises the cap.
 
-Every paid call asks the person first. A ceiling is optional: `spendCeiling` with `daily` or `machineHours`, or a
-`budget` with `action: "refuse"` and either cap. When one is set and reached, a create, wake, resize, reboot, rename or
-golden build is refused `BUDGET_EXCEEDED` in the preview, and the message names the option. Every spend preview carries a
+Under `access: "all"` every non-denied call runs without asking; `ask-changes` prompts for mutating calls, and
+`read-only` denies them. Your own OpenCode rules and a method's `effect: "deny"` always apply. A ceiling is optional:
+`spendCeiling` with `daily` or `machineHours`, or a `budget` with `action: "refuse"` and either cap. When one is set and
+reached, a create, wake, resize, reboot, rename or golden build is refused `BUDGET_EXCEEDED` in the preview, and the
+message names the option. Every spend preview carries a
 structured `cost` with real targets, numeric hourly estimate and maximum, the safe ceiling and what remains unknown.
 Public rates cite `https://boxd.sh/pricing`, whose retrieval date is unknown and whose live page was not re-fetched;
 the provenance gap says so. Organisation rates cite `boxd manage usage` with the read date. Each spend commit carries
@@ -172,8 +181,9 @@ the provenance gap says so. Organisation rates cite `boxd manage usage` with the
 it `uncertain` until independently verified provider usage settles it, with no automatic retry and a reconciliation
 step through `tools.boxd.status({ include: ["cost"], day: "<closed day>" })`. A failure after a paid operation was
 dispatched still retains that uncertain reservation and returns no-retry guidance. The local ledger figures are an
-estimate, never a charge. Under `access: "all"` every non-denied method runs without asking; `ask-changes` or the
-person's own OpenCode rules confirm a change, and `spendCeiling` still refuses a reached paid cap.
+estimate, never a charge. Under `access: "all"` every non-denied method runs without asking; `ask-changes` prompts
+for mutating methods, `read-only` denies them, explicit user OpenCode rules always apply, and `spendCeiling` still
+refuses a reached paid cap.
 
 ## Report the truth
 

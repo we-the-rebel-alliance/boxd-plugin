@@ -55,9 +55,9 @@ child sessions its subagents start. This machine is the source of truth; the wor
 - **Not for:** a helper on this machine (OpenCode's subagent tool), a general boxd client outside OpenCode sessions
   (the signed-in `boxd` CLI), or the plugin contract itself (`plugin-contract`, which sets the standard and the
   conformance suite). The plugin holds no account, credential or boxd API client of its own.
-- **Publishes:** `v0.1.8` is a release for OpenCode 2.6.7, installed from the tag as
-  `github:we-the-rebel-alliance/boxd-plugin#v0.1.8`, with the packed tarball
-  `we-the-rebel-alliance-boxd-plugin-0.1.8.tgz` (the package `@we-the-rebel-alliance/boxd-plugin`, capability
+- **Publishes:** `v0.1.9` is a release for OpenCode 2.6.7, installed from the tag as
+  `github:we-the-rebel-alliance/boxd-plugin#v0.1.9`, with the packed tarball
+  `we-the-rebel-alliance-boxd-plugin-0.1.9.tgz` (the package `@we-the-rebel-alliance/boxd-plugin`, capability
   manifest version 2, host supported and recommended at OpenCode `2.6.7`, with the tested list empty and other versions
   starting with untested status, refusing only when a required API is missing),
   `conformance.json` (the plugin-contract conformance report) and `SHA256SUMS`; and the docs site. It is not published
@@ -95,7 +95,7 @@ required API is missing), the boxd CLI signed in on the `PATH`, and a model key 
 
 ```sh
 boxd auth login
-opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.1.8
+opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.1.9
 opencode reload
 ```
 
@@ -112,31 +112,6 @@ The site is at **https://we-the-rebel-alliance.github.io/boxd-plugin/**.
 | Guides | [Automations](docs/automations.md), [Upgrading](docs/guides/upgrading.md), [Switchover](docs/guides/switchover.md) |
 | Reference | [Contract](docs/reference/contract.md), [Capabilities](docs/capabilities.md), [Configuration](docs/configuration.md), [Accounts](docs/accounts.md), [Security](docs/security.md) |
 | Development | [Architecture](docs/development/architecture.md), [Testing](docs/development/testing.md), [CI](docs/development/ci.md), [Release](docs/development/release.md) |
-
-## Development
-
-Node 24 and Bun, and Python 3 for the docs site.
-
-```sh
-npm ci --ignore-scripts
-npm run check
-```
-
-`npm run check` runs what CI runs: lint, brand, typecheck, the bundle, the unit, conformance, host and pack tests, actionlint
-and `plugin-kit check`. The docs site builds with `python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt`
-and `.venv/bin/mkdocs build --strict`. [CONTRIBUTING.md](CONTRIBUTING.md) has the layout and the rules.
-
-## Release
-
-An annotated tag `v<version>` on a green commit of `master` starts `.github/workflows/release.yml`, which checks that the
-tag is on `master` and names the version in `package.json`, then publishes the non-draft GitHub release from the
-committed `dist/`, with the packed tarball, the conformance report and `SHA256SUMS`. It does not run the gate or rebuild
-`dist/`; `ci` on `master` already proved the committed bundle. A host installs it as
-`github:we-the-rebel-alliance/boxd-plugin#v0.1.8`. The steps are in [Release](docs/development/release.md).
-
-## Licence
-
-MIT. See [LICENSE](LICENSE).
 
 ## Capabilities
 
@@ -228,3 +203,29 @@ The contract's codes, generated from the contract.
 | `OPTIONS_INVALID` | the plugin's options do not match their schema |
 | `UNAVAILABLE` | the provider could not be reached |
 <!-- /generated:errors -->
+
+## Development
+
+Node 24 and Bun, and Python 3 for the docs site.
+
+```sh
+npm ci --ignore-scripts
+npm run check
+```
+
+`npm run check` runs what CI runs: lint, brand, typecheck, the bundle, the unit, conformance, host and pack tests, actionlint
+and `plugin-kit check`. The docs site builds with `python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt`
+and `.venv/bin/mkdocs build --strict`. [CONTRIBUTING.md](CONTRIBUTING.md) has the layout and the rules.
+
+## Release
+
+An annotated tag `v<version>` on a green commit of `master` starts `.github/workflows/release.yml`, which checks that the
+tag is on `master` and names the version in `package.json`, then publishes the non-draft GitHub release from the
+committed `dist/`, with the packed tarball, the conformance report and `SHA256SUMS`. It does not run the gate or rebuild
+`dist/`; `ci` on `master` already proved the committed bundle. A host installs it as
+`github:we-the-rebel-alliance/boxd-plugin#v0.1.9`. The steps are in [Release](docs/development/release.md).
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
+

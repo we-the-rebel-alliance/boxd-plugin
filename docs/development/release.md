@@ -1,7 +1,7 @@
 # Release
 
-Releases are tags on `master`, not npm packages. `v0.1.8` is a release for OpenCode 2.6.7, installed as
-`github:we-the-rebel-alliance/boxd-plugin#v0.1.8`.
+Releases are tags on `master`, not npm packages. `v0.1.9` is a release for OpenCode 2.6.7, installed as
+`github:we-the-rebel-alliance/boxd-plugin#v0.1.9`.
 
 ## Cut a release
 

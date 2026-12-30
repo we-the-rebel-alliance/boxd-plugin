@@ -51,7 +51,7 @@ In `opencode.json`, replace the old entry's package:
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.1.8",
+      "package": "github:we-the-rebel-alliance/boxd-plugin#v0.1.9",
       "options": {}
     }
   ]
@@ -59,7 +59,7 @@ In `opencode.json`, replace the old entry's package:
 ```
 
 That is, `"package": "github:joe-broadhead/opencode-boxd#v0.1.2"` becomes
-`"package": "github:we-the-rebel-alliance/boxd-plugin#v0.1.8"`. A Git install does not update by itself, so remove the
+`"package": "github:we-the-rebel-alliance/boxd-plugin#v0.1.9"`. A Git install does not update by itself, so remove the
 old entry rather than adding a second one beside it. Then run `opencode reload`, or restart OpenCode, and run `/boxd`.
 
 ### 4. Keep the options, with these notes
@@ -107,7 +107,7 @@ Golden images are named for the OpenCode version, so the first `plan_ensure` and
 stock, running `goldenSetup`, which takes a few minutes; set `buildGolden` to `never` to be told instead. The old
 build's `oc-golden-2.3.*` images are not used; remove them with `boxd snapshots rm <name>` when you are sure.
 
-The first confirmed `ensure` creates this ledger's registry machine, `oc-reg-<ledger id>`, labelled `role=registry`,
+The first `ensure` commit that creates it makes this ledger's registry machine, `oc-reg-<ledger id>`, labelled `role=registry`,
 with daily disk backups, and keeps a copy of the ledger there. Leave it in place.
 
 ### 8. Check

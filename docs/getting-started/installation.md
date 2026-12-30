@@ -9,10 +9,10 @@
 
 ## Install a release
 
-`v0.1.8` is a release for OpenCode 2.6.7. Install its tag:
+`v0.1.9` is a release for OpenCode 2.6.7. Install its tag:
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.1.8
+opencode plugin add github:we-the-rebel-alliance/boxd-plugin#v0.1.9
 opencode reload
 ```
 
@@ -30,8 +30,9 @@ which is `os-user:<user>@<host>`, and `/boxd` says whether the CLI answered.
 
 `access` is `all` (the default), `ask-changes` or `read-only`. Reads always run; `all` runs every non-denied method
 without asking, `ask-changes` prompts for mutating methods, and `read-only` denies mutating methods. Your own OpenCode
-permission rules and a method's `effect: "deny"` always apply. `exec` runs arbitrary argv on the guest and is classified
-`effect: "ask"`, so `ask-changes` or your own rule confirms it.
+permission rules and a method's `effect: "deny"` always apply. `exec` runs arbitrary argv on the guest: `access: "all"`
+allows it unless a rule denies it, `ask-changes` prompts for it with the other mutating methods, and `read-only` denies
+it.
 
 The plugin's methods, their classes and their operations are in [Capabilities](../capabilities.md). Every option and its
 default is in [Configuration](../configuration.md).

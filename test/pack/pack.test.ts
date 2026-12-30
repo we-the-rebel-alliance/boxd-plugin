@@ -142,7 +142,7 @@ describe("package tarball", () => {
         actions: { id: string; title: string; description: string; reversible: boolean; effects: string[] }[]
       }
     }
-    expect(manifest.version).toBe("0.1.8")
+    expect(manifest.version).toBe("0.1.9")
     expect(manifest.capabilities.version).toBe(2)
     expect(manifest.capabilities.accounts).toBeUndefined()
     expect(manifest.capabilities.plugin.host).toEqual({ opencode: "2.6.7", tested: [] })

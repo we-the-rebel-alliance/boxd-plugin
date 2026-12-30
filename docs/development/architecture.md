@@ -44,7 +44,7 @@ machine that no work owns, because a ledger lives on its operator's machine.
 ## The registry copy
 
 The ledger keeps a durable copy of itself on a registry machine, `oc-reg-<ledgerId>`, labelled `owner=boxd`,
-`role=registry` and `ledger=<id>`. The first confirmed `ensure`, whose question names it, makes it (with `automation: "on"` the watcher's sweep may too) in the region of the ledger's oldest work
+`role=registry` and `ledger=<id>`. The first `ensure` commit, whose preview names it, makes it (with `automation: "on"` the watcher's sweep may too) in the region of the ledger's oldest work
 that boxd has not refused, or in the first region the option `regions` allows that the organisation has enabled, sets
 `backups.period` to `24h`, and leaves boxd's own auto-hibernate on. It copies the `ledger-id` file, every work
 record, every stored export, every patch and each `untracked/` set whose digest changed, and never a lock, a temp file,
