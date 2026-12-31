@@ -270,6 +270,7 @@ export async function rpcAttempt(
   method: string,
   input: Record<string, unknown>,
   decision: "once" | "always" | "reject" = "reject",
+  options: { readonly loseReply?: () => boolean } = {},
 ) {
   const rpc = host.client.rpc as unknown as { call: (request: object) => Promise<{ output: Record<string, unknown> }> }
   let settled = false
@@ -287,19 +288,44 @@ export async function rpcAttempt(
       settled = true
     })
   let asked: string | undefined
-  while (!settled) {
+  for (;;) {
+    if (options.loseReply?.() === true) {
+      // The caller sees only transport loss from here on; the host still finishes in the background.
+      return {
+        asked,
+        ok: false as const,
+        lost: true as const,
+        error: "UNAVAILABLE: the host reply was lost after the independent guest accepted the operation.",
+        completion: run.then(
+          () => undefined,
+          () => undefined,
+        ),
+      }
+    }
+    if (settled) break
     const pending = await host.client.permission.list({ sessionID })
     const action = `boxd.${method}`
     const request = pending.find((item) => item.action === action || item.action === method)
     if (request) {
       asked = request.action
       await host.client.permission.reply({ sessionID, requestID: request.id, decision })
-      break
+      await Promise.race([run, Bun.sleep(25)])
+      continue
     }
     await Promise.race([run, Bun.sleep(25)])
   }
   const outcome = await run
-  return outcome.ok ? { asked, ok: true as const, output: outcome.output } : { asked, ok: false as const, error: outcome.error, data: outcome.data }
+  if (!outcome.ok) return { asked, ok: false as const, lost: false as const, error: outcome.error, data: outcome.data }
+  if (options.loseReply !== undefined) {
+    return {
+      asked,
+      ok: false as const,
+      lost: true as const,
+      error: "UNAVAILABLE: the host reply was lost after the independent guest accepted the operation.",
+      completion: Promise.resolve(),
+    }
+  }
+  return { asked, ok: true as const, lost: false as const, output: outcome.output }
 }
 
 /**

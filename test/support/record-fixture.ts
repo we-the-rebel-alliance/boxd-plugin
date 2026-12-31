@@ -134,9 +134,9 @@ export async function actionRecordings(): Promise<readonly ActionRecording[]> {
     recorded.push({
       id: action.id,
       preview: { answer },
-      // The commit's answer is its own receipt in §8's shape: the handler's answer under `output`, marked untrusted.
-      // It carries the plan's input, the one thing a fixture can know without a machine, so `act`'s commit phase checks
-      // the same two fields the real commit answers.
+      // A constructed §8 commit answer: it carries only the plan's input, the one thing a fixture can know without a
+      // machine, and is not a handler answer or host replay result. The other eight actions have no host replay proof
+      // here; submit has its host RPC proof in test/host/submit-replay.test.ts.
       commit: { answer: { output: { input: (answer["output"] as { readonly input?: unknown }).input }, trust: "untrusted" } },
     })
   }

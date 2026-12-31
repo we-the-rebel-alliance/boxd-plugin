@@ -83,32 +83,36 @@ describe("a submit change through the host RPC", () => {
       expect(callsSince(host).filter((line) => BILLABLE.test(line))).toEqual([])
       expect(liveMachines(host)).toBe(baseline.machines)
 
-      // Approve once: the guest accepts one prompt, whose machine, text and delivery match the reviewed plan.
-      const approved = await rpcAttempt(host, sessionID, "submit", { planId: preview.planId }, "once")
+      // Approve once, but drop the successful host reply as soon as the independent fake guest accepts the prompt:
+      // the caller sees only a lost reply, never the outcome, while the accepted operation is recorded at the guest.
+      const firstHost = host
+      const approved = await rpcAttempt(host, sessionID, "submit", { planId: preview.planId }, "once", {
+        loseReply: () => firstHost.guest.promptRequests.length > baseline.prompts,
+      })
       expect(approved.asked).toBe("boxd.submit")
-      expect(approved.ok, approved.ok ? "" : approved.error).toBe(true)
-      if (!approved.ok) throw new Error(approved.error)
-      const original = approved.output as unknown as CommitOutput
-      expect(original.trust).toBe("untrusted")
-      expect(original.output.input).toEqual({ workId: WORK, text: PROMPT, mode: "queue" })
-      expect(original.output.receipt).toMatchObject({ state: "admitted", workId: WORK, delivery: "started" })
+      expect(approved.ok).toBe(false)
+      expect(approved.lost).toBe(true)
+      if (!approved.ok) expect(approved.error).toContain("reply was lost")
       expect(host.guest.promptRequests).toHaveLength(baseline.prompts + 1)
+      if (approved.lost) await approved.completion
       const accepted = host.guest.promptRequests.at(baseline.prompts)
       if (!accepted) throw new Error("the guest did not accept the planned prompt")
       expect(accepted).toEqual({ sessionID: expect.any(String), text: PROMPT, delivery: "queue" })
-      expect(original.output.receipt.sessionId).toBe(accepted.sessionID)
       const promptExecs = callsSince(host).filter((line) => /^machine exec\b/.test(line))
       expect(promptExecs.length).toBeGreaterThan(0)
       expect(promptExecs.every((line) => line.includes(` oc-${WORK} `) || line.endsWith(` oc-${WORK}`))).toBe(true)
       expect(callsSince(host).filter((line) => BILLABLE.test(line))).toEqual([])
       expect(liveMachines(host)).toBe(baseline.machines)
 
-      // The successful reply is dropped here: the retry below carries only the planId from the preview.
-      const originalOutcome: Record<string, unknown> = structuredClone(approved.output)
+      // Repeating the same plan recovers the completed outcome from the journal without another submission.
       const replay = await rpcAttempt(host, sessionID, "submit", { planId: preview.planId }, "once")
       expect(replay.ok, replay.ok ? "" : replay.error).toBe(true)
       if (!replay.ok) throw new Error(replay.error)
-      expect(replay.output).toEqual(originalOutcome)
+      const recovered = replay.output as unknown as CommitOutput
+      expect(recovered.trust).toBe("untrusted")
+      expect(recovered.output.input).toEqual({ workId: WORK, text: PROMPT, mode: "queue" })
+      expect(recovered.output.receipt).toMatchObject({ state: "admitted", workId: WORK, sessionId: accepted.sessionID, delivery: "started" })
+      const originalOutcome: Record<string, unknown> = structuredClone(replay.output)
       expect(host.guest.promptRequests).toHaveLength(baseline.prompts + 1)
       expect(callsSince(host).filter((line) => BILLABLE.test(line))).toEqual([])
       expect(liveMachines(host)).toBe(baseline.machines)
