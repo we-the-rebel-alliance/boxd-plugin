@@ -43,6 +43,8 @@ export interface FakeGuest {
   readonly port: number
   readonly sessions: Map<string, FakeSession>
   readonly prompts: Array<{ sessionID: string; text: string }>
+  /** Every accepted prompt request with the delivery the guest sent, for a host proof of the planned payload. */
+  readonly promptRequests: Array<{ sessionID: string; text: string; delivery: string }>
   readonly imports: Array<{ id: string; parentID?: string }>
   /** Every model switch, in order: the session and the reference the request carried. */
   readonly switches: Array<{ sessionID: string; model: unknown }>
@@ -79,6 +81,7 @@ export function startFakeGuest(options: { readonly version?: string } = {}): Fak
   const pending = new Map<string, "permission" | "form">()
   let version = options.version ?? "2.6.7"
   const prompts: Array<{ sessionID: string; text: string }> = []
+  const promptRequests: Array<{ sessionID: string; text: string; delivery: string }> = []
   const imports: Array<{ id: string; parentID?: string }> = []
   const switches: Array<{ sessionID: string; model: unknown }> = []
   let created = 0
@@ -180,6 +183,7 @@ export function startFakeGuest(options: { readonly version?: string } = {}): Fak
         const session = sessions.get(prompt[1]!)
         if (!session) return json({ error: "not found" }, 404)
         prompts.push({ sessionID: session.id, text: String(body.text ?? "") })
+        promptRequests.push({ sessionID: session.id, text: String(body.text ?? ""), delivery: String(body.delivery ?? "") })
         // A running session keeps the prompt in its inbox until the run takes it.
         if (session.busy) {
           const id = `msg_inbox_${session.inbox.length}`
@@ -231,6 +235,7 @@ export function startFakeGuest(options: { readonly version?: string } = {}): Fak
     pending,
     setVersion: (next: string) => { version = next },
     prompts,
+    promptRequests,
     imports,
     switches,
     next: (id: string) => {
