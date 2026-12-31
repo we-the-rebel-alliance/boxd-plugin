@@ -43,8 +43,7 @@ export interface FakeBoxd {
 }
 
 /** The fake CLI in the temp root, on the PATH, with the fake guest server as every machine's OpenCode. */
-export function startFakeBoxd(guest: FakeGuest, version = HOST_VERSION): FakeBoxd {
-  const dir = join(root, "fake-boxd")
+export function startFakeBoxd(guest: FakeGuest, version = HOST_VERSION, dir = join(root, "fake-boxd")): FakeBoxd {
   mkdirSync(dir, { recursive: true })
   const fake = startFakeCli({ dir, version, guestPort: guest.port })
   // Every golden image this laptop's OpenCode would pick, in both regions, so a create needs no build.
@@ -58,6 +57,17 @@ export function startFakeBoxd(guest: FakeGuest, version = HOST_VERSION): FakeBox
     machines: () => fake.read().machines,
     seed: (name, machine) => fake.machine({ ...machine, name }),
   }
+}
+
+/** The temp roots, fake control plane and ledger a host runs against; reused to simulate a host restart. */
+export interface HostState {
+  readonly base: string
+  readonly configDir: string
+  readonly work: string
+  readonly ledger: string
+  readonly guest: FakeGuest
+  readonly boxd: FakeBoxd
+  close(): Promise<void>
 }
 
 export interface HostInput {
@@ -75,6 +85,8 @@ export interface HostInput {
   readonly model?: boolean
   /** Wraps the context the boxd plugin gets, so a test can watch what it registers. */
   readonly wrap?: (ctx: Plugin.Context) => Plugin.Context
+  /** A persisted control plane and ledger to mount another host over, as after a restart. */
+  readonly state?: HostState
 }
 
 /** A git repository inside the temp root: the guest's work directory and the path a harvest imports into. */
@@ -93,16 +105,36 @@ export function workDirectory(name: string): string {
 
 let hosts = 0
 
-export async function startHost(input: HostInput = {}) {
+export async function createHostState(options: { readonly guestVersion?: string; readonly configDir?: string } = {}): Promise<HostState> {
   const base = join(root, `host-${++hosts}`)
   mkdirSync(base, { recursive: true })
-  const configDir = input.configDir ?? join(base, "config")
+  const configDir = options.configDir ?? join(base, "config")
   mkdirSync(configDir, { recursive: true })
   const guest = startFakeGuest()
   const work = workDirectory(`host-${hosts}`)
-  const boxd = startFakeBoxd(guest, input.guestVersion ?? HOST_VERSION)
+  const boxd = startFakeBoxd(guest, options.guestVersion ?? HOST_VERSION, join(base, "fake-boxd"))
+  return {
+    base,
+    configDir,
+    work,
+    ledger: join(base, "ledger"),
+    guest,
+    boxd,
+    close: () => guest.close(),
+  }
+}
+
+export async function startHost(input: HostInput = {}) {
+  const state =
+    input.state ??
+    (await createHostState({
+      ...(input.guestVersion === undefined ? {} : { guestVersion: input.guestVersion }),
+      ...(input.configDir === undefined ? {} : { configDir: input.configDir }),
+    }))
+  const ownsState = input.state === undefined
+  const { base, configDir, work, guest, boxd } = state
   const model = input.model ? startMockModel() : undefined
-  const plugin = createBoxdPlugin({ boxdBin: boxd.bin, ledger: join(base, "ledger") })
+  const plugin = createBoxdPlugin({ boxdBin: boxd.bin, ledger: state.ledger })
   const withOptions = Plugin.define({ id: plugin.id, setup: (ctx) => plugin.setup({ ...(input.wrap ? input.wrap(ctx) : ctx), options: input.options ?? {} }) })
   const probes = new Map<string, Plugin.Context>()
   const probe = Plugin.define({
@@ -143,7 +175,8 @@ export async function startHost(input: HostInput = {}) {
     client,
     location,
     /** The plugin's ledger root, for a test that seeds or reads records. */
-    ledger: join(base, "ledger"),
+    ledger: state.ledger,
+    state,
     guest,
     boxd,
     model,
@@ -154,8 +187,8 @@ export async function startHost(input: HostInput = {}) {
     },
     async close() {
       await client.close()
-      await guest.close()
       model?.stop()
+      if (ownsState) await state.close()
     },
   }
   try {
@@ -225,6 +258,48 @@ export async function attempt(host: Host, sessionID: string, agent: string, tool
     content: outcome.ok ? outcome.result.content : undefined,
     error: outcome.ok ? undefined : outcome.error,
   }
+}
+
+/**
+ * Runs one boxd method over the host's RPC door, answering any permission ask with `decision`.
+ * Returns the RPC answer's output on success, or the error text and its structured data on refusal.
+ */
+export async function rpcAttempt(
+  host: Host,
+  sessionID: string,
+  method: string,
+  input: Record<string, unknown>,
+  decision: "once" | "always" | "reject" = "reject",
+) {
+  const rpc = host.client.rpc as unknown as { call: (request: object) => Promise<{ output: Record<string, unknown> }> }
+  let settled = false
+  const run = rpc
+    .call({ rpcID: "boxd", method, input: { sessionID, input }, location: host.location })
+    .then(
+      (answer) => ({ ok: true as const, output: answer.output }),
+      (error: unknown) => ({
+        ok: false as const,
+        error: error instanceof Error ? error.message : String(error),
+        data: (error as { data?: unknown } | undefined)?.data,
+      }),
+    )
+    .finally(() => {
+      settled = true
+    })
+  let asked: string | undefined
+  while (!settled) {
+    const pending = await host.client.permission.list({ sessionID })
+    const action = `boxd.${method}`
+    const request = pending.find((item) => item.action === action || item.action === method)
+    if (request) {
+      asked = request.action
+      await host.client.permission.reply({ sessionID, requestID: request.id, decision })
+      break
+    }
+    await Promise.race([run, Bun.sleep(25)])
+  }
+  const outcome = await run
+  return outcome.ok ? { asked, ok: true as const, output: outcome.output } : { asked, ok: false as const, error: outcome.error, data: outcome.data }
 }
 
 /**
