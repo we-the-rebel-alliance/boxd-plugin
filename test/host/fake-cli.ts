@@ -100,8 +100,12 @@ export interface FakeSpawn {
   readonly argv: readonly string[]
   /** For an exec of the guest helper: the action its request asked for (`prompt`, `phase`…). */
   readonly action?: string
+  /** For an exec of the guest helper: the complete raw stdin request as logged before any base injection. */
+  readonly stdin?: string
   readonly startedAt: number
   readonly endedAt: number
+  /** The fake process's exit code when its end was logged. */
+  readonly code?: number | undefined
 }
 
 export interface FakeCli {
@@ -239,13 +243,16 @@ export function startFakeCli(options: { readonly dir?: string; readonly version?
     spawns() {
       const lines = readFileSync(`${statePath}.spawns.jsonl`, "utf8").split("\n").filter(Boolean)
       const starts = new Map<string, { id: string; pid: number; call: string | null; bin: "boxd" | "opencode"; argv: string[]; at: number }>()
-      const ends = new Map<string, number>()
+      const ends = new Map<string, { readonly at: number; readonly code?: number }>()
       const actions = new Map<string, string>()
+      const stdins = new Map<string, string>()
       for (const line of lines) {
-        const entry = JSON.parse(line) as { phase: "start" | "end" | "action"; id: string; pid: number; call: string | null; bin: "boxd" | "opencode"; argv: string[]; at: number; action?: string }
+        const entry = JSON.parse(line) as { phase: "start" | "end" | "action"; id: string; pid: number; call: string | null; bin: "boxd" | "opencode"; argv: string[]; at: number; action?: string; stdin?: string; code?: number }
         if (entry.phase === "start") starts.set(entry.id, entry)
-        else if (entry.phase === "action") actions.set(entry.id, entry.action!)
-        else ends.set(entry.id, entry.at)
+        else if (entry.phase === "action") {
+          if (typeof entry.action === "string") actions.set(entry.id, entry.action)
+          if (typeof entry.stdin === "string") stdins.set(entry.id, entry.stdin)
+        } else ends.set(entry.id, { at: entry.at, ...(entry.code === undefined ? {} : { code: entry.code }) })
       }
       return [...starts.values()].map((start) => ({
         id: start.id,
@@ -254,8 +261,10 @@ export function startFakeCli(options: { readonly dir?: string; readonly version?
         bin: start.bin,
         argv: start.argv,
         ...(actions.has(start.id) ? { action: actions.get(start.id)! } : {}),
+        ...(stdins.has(start.id) ? { stdin: stdins.get(start.id)! } : {}),
         startedAt: start.at,
-        endedAt: ends.get(start.id) ?? Number.POSITIVE_INFINITY,
+        endedAt: ends.get(start.id)?.at ?? Number.POSITIVE_INFINITY,
+        ...(ends.get(start.id)?.code === undefined ? {} : { code: ends.get(start.id)!.code }),
       }))
     },
     dispose() {
