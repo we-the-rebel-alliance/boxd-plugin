@@ -34,8 +34,8 @@ const spawnId = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice
 const spawnLog = `${statePath}.spawns.jsonl`
 const logLine = (value) => appendFileSync(spawnLog, `${JSON.stringify(value)}\n`)
 logLine({ phase: "start", id: spawnId, pid: process.pid, call: process.env.BOXD_PLUGIN_CALL ?? null, bin: asOpencode ? "opencode" : "boxd", argv, at: Date.now() })
-const ended = () => logLine({ phase: "end", id: spawnId, at: Date.now() })
-process.on("exit", ended)
+const ended = (code) => logLine({ phase: "end", id: spawnId, at: Date.now(), ...(typeof code === "number" ? { code } : {}) })
+process.on("exit", (code) => ended(code))
 for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, () => process.exit(143))
 
 const read = () => JSON.parse(readFileSync(statePath, "utf8"))

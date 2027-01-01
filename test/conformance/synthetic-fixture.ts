@@ -16,6 +16,7 @@
  * no real machine, session, provider or credential.
  */
 import { createHash } from "node:crypto"
+import { isDeepStrictEqual } from "node:util"
 import {
   type SyntheticAsk,
   type SyntheticAskDecision,
@@ -366,6 +367,88 @@ function deepFreeze<T>(value: T): T {
   return value
 }
 
+/** Exact own data descriptors, plain prototypes and recursive frozen contents, without invoking any accessor. */
+function frozenPublic(value: unknown, active = new Set<object>()): boolean {
+  if (value === null) return true
+  if (typeof value === "string" || typeof value === "boolean") return true
+  if (typeof value === "number") return Number.isFinite(value)
+  if (typeof value !== "object") return false
+  if (!Object.isFrozen(value) || active.has(value)) return false
+  const array = Array.isArray(value)
+  const keys = Reflect.ownKeys(value)
+  const prototype = Object.getPrototypeOf(value)
+  if (array ? prototype !== Array.prototype || keys.length !== value.length + 1 : prototype !== Object.prototype && prototype !== null) return false
+  active.add(value)
+  const ok = keys.every((key) => {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key)
+    if (descriptor === undefined || descriptor.configurable || !("value" in descriptor) || descriptor.writable) return false
+    if (array && key === "length") return descriptor.enumerable === false
+    return typeof key === "string" && descriptor.enumerable && frozenPublic(descriptor.value, active)
+  })
+  active.delete(value)
+  return ok
+}
+
+const FIXTURE_REQUIRED_FIELDS = ["accounts", "expectedEffects", "inputs", "kind", "plugin", "state"] as const
+const FIXTURE_OPTIONAL_FIELDS = ["options", "mcpStatus"] as const
+
+/**
+ * Validate the public result against the immutable pre-injection reference without invoking getters or checking any
+ * trust marker (the injected kit owns that). It requires exact own data descriptors, recursively frozen public
+ * contents, the reference plugin/state/inputs/effects/accounts, no hidden or symbol fields, and only the expected
+ * newer-kit options/mcpStatus values when present.
+ */
+function validateFixtureResult(
+  result: unknown,
+  reference: {
+    readonly plugin: string
+    readonly accounts: readonly never[]
+    readonly state: Readonly<Record<string, unknown>>
+    readonly inputs: Readonly<Record<string, Readonly<Record<string, unknown>>>>
+    readonly expectedEffects: Readonly<Record<string, SyntheticExpectedEffect>>
+  },
+  expected: { readonly options: Readonly<Record<string, unknown>>; readonly mcpStatus: Readonly<Record<string, unknown>> }
+): readonly string[] {
+  if (typeof result !== "object" || result === null || Array.isArray(result)) return ["the injected factory returned no synthetic provider fixture"]
+  const problems: string[] = []
+  if (!frozenPublic(result)) problems.push("the result is not recursively frozen with exact own data descriptors")
+  const allowed = new Set<string>([...FIXTURE_REQUIRED_FIELDS, ...FIXTURE_OPTIONAL_FIELDS])
+  for (const key of Reflect.ownKeys(result)) {
+    if (typeof key !== "string") problems.push(`the result carries a symbol field ${key.description ?? key.toString()}`)
+    else if (!allowed.has(key)) problems.push(`the result carries unexpected field ${key}`)
+  }
+  const data = new Map<string, unknown>()
+  for (const key of [...FIXTURE_REQUIRED_FIELDS, ...FIXTURE_OPTIONAL_FIELDS]) {
+    const descriptor = Object.getOwnPropertyDescriptor(result, key)
+    if (descriptor === undefined) {
+      if ((FIXTURE_REQUIRED_FIELDS as readonly string[]).includes(key)) problems.push(`the result is missing field ${key}`)
+      continue
+    }
+    if (!("value" in descriptor) || descriptor.get !== undefined || descriptor.set !== undefined) {
+      problems.push(`the result field ${key} is an accessor, not a data property`)
+      continue
+    }
+    if (descriptor.enumerable !== true || descriptor.configurable !== false || descriptor.writable !== false) {
+      problems.push(`the result field ${key} is not a frozen enumerable own data property`)
+    }
+    data.set(key, descriptor.value)
+  }
+  const value = (key: string): unknown => data.get(key)
+  if (value("kind") !== "synthetic-provider-fixture") problems.push("kind is not synthetic-provider-fixture")
+  if (value("plugin") !== reference.plugin) problems.push(`plugin is ${String(value("plugin"))}, not ${reference.plugin}`)
+  if (!isDeepStrictEqual(value("accounts"), reference.accounts)) problems.push("accounts differ from the account-free reference")
+  if (!isDeepStrictEqual(value("state"), reference.state)) problems.push("state differs from the pre-injection reference")
+  if (!isDeepStrictEqual(value("inputs"), reference.inputs)) problems.push("inputs differ from the pre-injection reference")
+  if (!isDeepStrictEqual(value("expectedEffects"), reference.expectedEffects)) problems.push("expectedEffects differ from the pre-injection reference")
+  if (data.has("options")) {
+    if (!isDeepStrictEqual(value("options"), expected.options)) problems.push("options differ from the expected fixture controls")
+  }
+  if (data.has("mcpStatus")) {
+    if (!isDeepStrictEqual(value("mcpStatus"), expected.mcpStatus)) problems.push("mcpStatus differ from the expected fixture controls")
+  }
+  return problems
+}
+
 function controlsOf(controls: BoxdFixtureControls): BoxdFixtureControls {
   if (controls.options !== undefined) {
     if (!isRecord(controls.options)) throw new Error("SYNTHETIC_FIXTURE_INVALID: options must be an object")
@@ -412,33 +495,30 @@ export function createFixture(
   // it. The injected kit still owns its own trust check; this module never creates or copies a trust marker.
   const reference = {
     plugin: manifest.plugin.name,
-    accounts: [] as const,
-    state: deepFreeze(createFixtureState()),
+    accounts: deepFreeze([] as never[]),
+    state: deepFreeze(createFixtureState() as unknown as Readonly<Record<string, unknown>>),
     inputs: deepFreeze(structuredClone(BOXD_FIXTURE_INPUTS)),
     expectedEffects: deepFreeze(structuredClone(BOXD_EXPECTED_EFFECTS))
   }
+  const expected = deepFreeze({
+    options: structuredClone(checked.options ?? {}) as Record<string, unknown>,
+    mcpStatus: structuredClone(checked.mcpStatus ?? {}) as unknown as Record<string, unknown>
+  })
   const spec: ExtendedFixtureSpec = deepFreeze({
     plugin: reference.plugin,
-    state: structuredClone(reference.state) as unknown as Readonly<Record<string, unknown>>,
+    state: structuredClone(reference.state),
     inputs: structuredClone(reference.inputs),
     expectedEffects: structuredClone(reference.expectedEffects),
     answerAsk: boxdAnswerAsk,
-    ...(checked.options === undefined ? {} : { options: structuredClone(checked.options) }),
-    ...(checked.mcpStatus === undefined ? {} : { mcpStatus: structuredClone(checked.mcpStatus) })
+    ...(Object.keys(expected.options).length === 0 ? {} : { options: structuredClone(expected.options) }),
+    ...(Object.keys(expected.mcpStatus).length === 0 ? {} : { mcpStatus: structuredClone(checked.mcpStatus ?? {}) })
   })
   const result: unknown = resolvedFactory(spec)
-  if (!isRecord(result)) throw new Error("SYNTHETIC_FIXTURE_MISMATCH: the injected factory returned no synthetic provider fixture")
-  const problems: string[] = []
-  if (result["kind"] !== "synthetic-provider-fixture") problems.push("kind is not synthetic-provider-fixture")
-  if (result["plugin"] !== reference.plugin) problems.push(`plugin is ${String(result["plugin"])}, not ${reference.plugin}`)
-  if (!Array.isArray(result["accounts"]) || result["accounts"].length !== 0) problems.push("accounts differ from the account-free reference")
-  if (!sameJson(result["state"], reference.state)) problems.push("state differs from the pre-injection reference")
-  if (!sameJson(result["inputs"], reference.inputs)) problems.push("inputs differ from the pre-injection reference")
-  if (!sameJson(result["expectedEffects"], reference.expectedEffects)) problems.push("expectedEffects differ from the pre-injection reference")
+  const problems = validateFixtureResult(result, reference, expected)
   if (problems.length > 0) {
     throw new Error(`SYNTHETIC_FIXTURE_MISMATCH: the injected factory returned a different fixture (${problems.join("; ")})`)
   }
-  return result as unknown as SyntheticProviderFixture
+  return result as SyntheticProviderFixture
 }
 
 /** The trusted programmatic fixture consumable by the public conformance surface. */
@@ -913,7 +993,9 @@ function applyExecPrompt(state: BoxdFixtureState, cli: ParsedCli, stdin: string)
   const allowed = new Set(["action", "helper", "directory", "sessionId", "title", "text", "delivery"])
   for (const key of Object.keys(request)) if (!allowed.has(key)) fail(`the fixture guest request has unknown field ${key}`)
   if (request["action"] !== "prompt") fail(`the fixture guest only simulates prompt, not ${String(request["action"])}`)
-  if (request["helper"] !== undefined && (typeof request["helper"] !== "string" || !SHA256.test(request["helper"]))) {
+  // guest.py main requires the helper digest for a change action, and action_prompt requires an explicit delivery and
+  // reports "started" when the session was idle, "queue"/"steer" only when it was already running.
+  if (typeof request["helper"] !== "string" || !SHA256.test(request["helper"])) {
     fail("the fixture guest helper must be a 64-hex sha256")
   }
   const workId = machine.name.startsWith("oc-") ? machine.name.slice("oc-".length) : ""
@@ -928,14 +1010,16 @@ function applyExecPrompt(state: BoxdFixtureState, cli: ParsedCli, stdin: string)
   if (request["title"] !== undefined && (typeof request["title"] !== "string" || request["title"].length > 200)) fail("the fixture prompt title must be a string of at most 200 characters")
   const text = request["text"]
   if (typeof text !== "string" || text.trim() === "") fail("the fixture prompt needs non-empty text")
-  const rawDelivery = request["delivery"]
-  const delivery = rawDelivery === undefined ? "steer" : rawDelivery
+  const delivery = request["delivery"]
   if (typeof delivery !== "string" || (delivery !== "steer" && delivery !== "queue" && delivery !== "interrupt")) {
     fail(`the fixture prompt has an invalid delivery ${String(delivery)}`)
   }
+  const wasBusy = session!.busy
+  const interrupted = delivery === "interrupt" && wasBusy
+  const running = wasBusy && delivery !== "interrupt"
   session!.prompts.push({ text: text as string, delivery: delivery as string })
   session!.busy = true
-  const answerDelivery = delivery === "queue" ? "queue" : "started"
+  const answerDelivery = running ? (delivery === "queue" ? "queue" : "steer") : "started"
   return {
     verb: "machine exec",
     response: {
@@ -943,7 +1027,7 @@ function applyExecPrompt(state: BoxdFixtureState, cli: ParsedCli, stdin: string)
       ok: true,
       sessionId,
       delivery: answerDelivery,
-      interrupted: false,
+      interrupted,
       inboxId: `msg_fixture_${session!.prompts.length}`,
       waitingBefore: 0
     }
@@ -1117,6 +1201,9 @@ export async function callBoxdFixture(
     if (observe !== undefined) for (const attempt of attempts) observe(attempt)
     throw error
   }
+  function observeAttempts(): void {
+    if (observe !== undefined) for (const attempt of attempts) observe(attempt)
+  }
   if (!isRecord(context) || !isRecord(context.state)) envelopeFailure("the fixture context has no provider state")
   if (typeof context.recordEffect !== "function") envelopeFailure("the fixture context has no recordEffect function")
   if (context.account !== undefined && context.account !== "default") envelopeFailure(`unknown fixture account ${String(context.account)}; boxd declares no accounts`)
@@ -1134,56 +1221,63 @@ export async function callBoxdFixture(
   const responses: unknown[] = []
   const applied: AppliedCommand[] = []
   let failure: Error | undefined
-  try {
-    for (let index = 0; index < rawEntries.length; index++) {
-      const rawCommand = rawEntries[index]!
-      const attempt = attempts[index]!
-      if (failure !== undefined) {
-        attempt.ok = false
-        attempt.error = "UNAVAILABLE: not attempted after an earlier command failed"
-        continue
-      }
-      try {
-        if (!isRecord(rawCommand)) fail("a fixture command must be an object")
-        for (const key of Object.keys(rawCommand)) if (key !== "argv" && key !== "stdin") fail(`a fixture command has unknown field ${key}`)
-        const rawArgv = rawCommand["argv"]
-        if (!Array.isArray(rawArgv) || rawArgv.length === 0 || !rawArgv.every((token) => typeof token === "string")) {
-          fail("a fixture command needs a non-empty string argv")
-        }
-        const rawStdin = rawCommand["stdin"]
-        if (rawStdin !== undefined && typeof rawStdin !== "string") fail("a fixture command stdin must be a string")
-        const command: BoxdFixtureCommand = {
-          argv: [...(rawArgv as string[])],
-          ...(rawStdin === undefined ? {} : { stdin: rawStdin as string })
-        }
-        const cli = parseCli(command.argv)
-        if (cli.verb === "machine exec") applied.push(applyExec(draft, command, cli))
-        else applied.push(applyCommand(draft, command))
-        attempt.ok = true
-        responses.push(applied.at(-1)!.response)
-      } catch (error) {
-        const failed = error instanceof Error ? error : new Error(String(error))
-        attempt.ok = false
-        attempt.error = failed.message
-        failure = failed
-      }
+  for (let index = 0; index < rawEntries.length; index++) {
+    const rawCommand = rawEntries[index]!
+    const attempt = attempts[index]!
+    if (failure !== undefined) {
+      attempt.ok = false
+      attempt.error = "UNAVAILABLE: not attempted after an earlier command failed"
+      continue
     }
-    if (failure === undefined) {
-      const hasMutation = applied.some((entry) => MUTATING_VERBS.has(entry.verb))
-      const derived = deriveEffect(before, draft, applied)
-      if (hasMutation && derived === undefined) fail("a mutating fixture command changed no provider state")
-      if (!hasMutation && derived !== undefined) fail("a read-only fixture command changed provider state")
-      for (const key of COLLECTIONS) {
-        if (!sameJson(state[key], draft[key])) stateRecord[key] = structuredClone(draft[key])
+    try {
+      if (!isRecord(rawCommand)) fail("a fixture command must be an object")
+      for (const key of Object.keys(rawCommand)) if (key !== "argv" && key !== "stdin") fail(`a fixture command has unknown field ${key}`)
+      const rawArgv = rawCommand["argv"]
+      if (!Array.isArray(rawArgv) || rawArgv.length === 0 || !rawArgv.every((token) => typeof token === "string")) {
+        fail("a fixture command needs a non-empty string argv")
       }
-      if (derived !== undefined) {
-        const effect: SyntheticEffectInput = { operation: derived.operation, account: "default", target: derived.target }
-        context.recordEffect(effect)
+      const rawStdin = rawCommand["stdin"]
+      if (rawStdin !== undefined && typeof rawStdin !== "string") fail("a fixture command stdin must be a string")
+      const command: BoxdFixtureCommand = {
+        argv: [...(rawArgv as string[])],
+        ...(rawStdin === undefined ? {} : { stdin: rawStdin as string })
       }
+      const cli = parseCli(command.argv)
+      if (cli.verb === "machine exec") applied.push(applyExec(draft, command, cli))
+      else applied.push(applyCommand(draft, command))
+      attempt.ok = true
+      responses.push(applied.at(-1)!.response)
+    } catch (error) {
+      const failed = error instanceof Error ? error : new Error(String(error))
+      attempt.ok = false
+      attempt.error = failed.message
+      failure = failed
     }
-  } finally {
-    if (observe !== undefined) for (const attempt of attempts) observe(attempt)
   }
-  if (failure !== undefined) throw failure
+  if (failure !== undefined) {
+    // Preserve every raw attempt outcome, including the refused one and later unattempted commands, before rejecting.
+    observeAttempts()
+    throw failure
+  }
+  const hasMutation = applied.some((entry) => MUTATING_VERBS.has(entry.verb))
+  let derived: { readonly operation: string; readonly target: string } | undefined
+  try {
+    derived = deriveEffect(before, draft, applied)
+    if (hasMutation && derived === undefined) fail("a mutating fixture command changed no provider state")
+    if (!hasMutation && derived !== undefined) fail("a read-only fixture command changed provider state")
+  } catch (error) {
+    observeAttempts()
+    throw error
+  }
+  // Raw attempt records are observed before the provider state commit and before recordEffect, so a failing effect
+  // callback or uncertain fault still leaves the exact ordered attempts behind.
+  observeAttempts()
+  for (const key of COLLECTIONS) {
+    if (!sameJson(state[key], draft[key])) stateRecord[key] = structuredClone(draft[key])
+  }
+  if (derived !== undefined) {
+    const effect: SyntheticEffectInput = { operation: derived.operation, account: "default", target: derived.target }
+    context.recordEffect(effect)
+  }
   return responses
 }

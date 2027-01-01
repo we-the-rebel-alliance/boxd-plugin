@@ -3,8 +3,12 @@
 // attempt counting separate from application, the two-page durable works cursor, and negative controls. Nothing here
 // spawns a real boxd CLI, machine, session or provider; the generic v0.8.3 worker is not run.
 import { afterEach, describe, expect, test } from "bun:test"
-import { isTrustedSyntheticFixture, syntheticProviderFixture, type SyntheticEffectInput, type SyntheticProviderContext } from "@we-the-rebel-alliance/plugin-contract/conformance"
-import { encodeBoundCursor } from "@we-the-rebel-alliance/plugin-contract/cursor"
+import { appendFileSync, cpSync, readdirSync, readFileSync } from "node:fs"
+import { createRequire } from "node:module"
+import { dirname, join } from "node:path"
+import { pathToFileURL } from "node:url"
+import { isTrustedSyntheticFixture, syntheticProviderFixture, type SyntheticEffectInput, type SyntheticProviderContext, type SyntheticProviderFixture } from "@we-the-rebel-alliance/plugin-contract/conformance"
+import { decodeBoundCursor, encodeBoundCursor } from "@we-the-rebel-alliance/plugin-contract/cursor"
 import { SourceError } from "@we-the-rebel-alliance/plugin-contract/events"
 import { identityOf } from "../../src/accounts.js"
 import { quote } from "../../src/fleet/exec.js"
@@ -24,6 +28,7 @@ import {
   BOXD_FIXTURE_LEDGER,
   BOXD_FIXTURE_NOW,
   BOXD_FIXTURE_WORK_PROFILES,
+  boxdAnswerAsk,
   boxdSyntheticFixture,
   callBoxdFixture,
   createFixture,
@@ -145,7 +150,7 @@ const actionCalls: ReadonlyArray<{
         protocol: 1,
         ok: true,
         sessionId: "ses_fixture_alpha",
-        delivery: "queue",
+        delivery: "started",
         interrupted: false,
         inboxId: "msg_fixture_1",
         waitingBefore: 0
@@ -302,6 +307,7 @@ describe("the programmatic Boxd fixture", () => {
     expect(canonicalJson(injected.expectedEffects)).toBe(referenceEffects)
     const answerAsk = baseline["answerAsk"] as (ask: { action: string; resources: readonly string[]; probe: string }) => string
     expect(typeof answerAsk).toBe("function")
+    expect(answerAsk).toBe(boxdAnswerAsk as unknown as typeof answerAsk)
     expect(answerAsk({ action: "boxd.submit", resources: ["default:boxd.machine.exec"], probe: "refusal" })).toBe("deny")
     expect(answerAsk({ action: "boxd.submit", resources: ["default:boxd.machine.exec"], probe: "approval" })).toBe("approve")
     expect(answerAsk({ action: "boxd.submit", resources: ["default:boxd.machine.exec"], probe: "repeat" })).toBe("approve")
@@ -339,9 +345,167 @@ describe("the programmatic Boxd fixture", () => {
     expect(() => createFixture(() => emptyBoxd)).toThrow(/SYNTHETIC_FIXTURE_MISMATCH/)
     const wrongState = syntheticProviderFixture({ plugin: manifest.plugin.name, state: { machines: [] }, inputs: structuredClone(BOXD_FIXTURE_INPUTS), expectedEffects: structuredClone(BOXD_EXPECTED_EFFECTS) })
     expect(() => createFixture(() => wrongState)).toThrow(/state differs|SYNTHETIC_FIXTURE_MISMATCH/)
-    // A separate kit's own trust check is not forged here: a plain object return is not trusted by the pinned factory.
-    const untrusted = createFixture((spec) => ({ ...syntheticProviderFixture(spec), plugin: "boxd" }) as never)
-    expect(isTrustedSyntheticFixture(untrusted)).toBe(false)
+    // Exact own data descriptors and recursively frozen public contents: hidden fields, symbols, accessors, mutable or
+    // nested-undefined copies, changed kind/options/mcpStatus and plain untrusted copies are refused without invoking a
+    // getter. A copy that keeps the untrusted identity is never accepted as trusted here.
+    const reject = (label: string, mutate: (value: Record<string, unknown>) => Record<string, unknown>) => {
+      expect(
+        () =>
+          createFixture((spec) => {
+            const value = { ...syntheticProviderFixture(spec) } as Record<string, unknown>
+            return mutate(value) as never
+          }),
+        label
+      ).toThrow(/SYNTHETIC_FIXTURE_MISMATCH/)
+    }
+    reject("null accounts", (value) => ({ ...value, accounts: null }))
+    expect(() =>
+      createFixture((spec) => {
+        const value = { ...syntheticProviderFixture(spec) }
+        Object.defineProperty(value, "uncertain", { value: Object.freeze({ method: "extra" }) })
+        return Object.freeze(value) as never
+      })
+    ).toThrow(/unexpected field uncertain/)
+    reject("extra field", (value) => ({ ...value, extra: null }))
+    expect(() =>
+      createFixture((spec) => {
+        const value = { ...syntheticProviderFixture(spec) }
+        Object.defineProperty(value, Symbol("extra"), { value: true })
+        return Object.freeze(value) as never
+      })
+    ).toThrow(/symbol field/)
+    reject("extra undefined", (value) => ({ ...value, uncertain: undefined }))
+    reject("mutable state", (value) => ({ ...value, state: { ...(value["state"] as object) } }))
+    expect(() =>
+      createFixture((spec) => {
+        const value = { ...syntheticProviderFixture(spec) }
+        ;(value as unknown as Record<string, unknown>)["inputs"] = Object.freeze({ ...(value["inputs"] as Record<string, unknown>), extra: undefined })
+        return Object.freeze(value) as never
+      })
+    ).toThrow(/inputs differ/)
+    let getters = 0
+    expect(() =>
+      createFixture((spec) => {
+        const value = { ...syntheticProviderFixture(spec) } as Record<string, unknown>
+        Object.defineProperty(value, "plugin", {
+          get() {
+            getters += 1
+            return manifest.plugin.name
+          },
+          enumerable: true
+        })
+        return Object.freeze(value) as never
+      })
+    ).toThrow(/accessor/)
+    expect(getters).toBe(0)
+    reject("changed kind", (value) => ({ ...value, kind: "replacement" }))
+    reject("changed options", (value) => ({ ...value, options: Object.freeze({ unrelated: true }) }))
+    reject("changed mcpStatus", (value) => ({ ...value, mcpStatus: Object.freeze({ unrelated: true }) }))
+    expect(() => createFixture((spec) => ({ ...syntheticProviderFixture(spec), plugin: "boxd" }) as never)).toThrow(/SYNTHETIC_FIXTURE_MISMATCH/)
+    // A plain copy that matches every field still fails the recursive frozen/data-descriptor requirement.
+    expect(() => createFixture((spec) => ({ ...syntheticProviderFixture(spec) }) as never)).toThrow(/recursively frozen/)
+  })
+
+  test("proves actual retained adapters and MCP declarations in a separate instrumented kit copy, and refuses hidden substitutions at that boundary", async () => {
+    const root = tempRoot("boxd-contract-")
+    roots.push(root)
+    const require = createRequire(import.meta.url)
+    const sourceDist = dirname(require.resolve("@we-the-rebel-alliance/plugin-contract/conformance"))
+    const dist = join(root, "dist")
+    cpSync(sourceDist, dist, { recursive: true })
+    const chunks = join(dist, "chunks")
+    const entries = readdirSync(chunks)
+      .filter((name) => name.endsWith(".js"))
+      .map((name) => join(chunks, name))
+      .filter((file) => readFileSync(file, "utf8").includes("function serializeSyntheticFixture("))
+    expect(entries).toHaveLength(1)
+    appendFileSync(entries[0]!, "\nexport { serializeSyntheticFixture as observeRealFixture }\n")
+    const probe = (await import(pathToFileURL(join(dist, "conformance.js")).href)) as {
+      readonly syntheticProviderFixture: typeof syntheticProviderFixture
+      readonly isTrustedSyntheticFixture: typeof isTrustedSyntheticFixture
+    }
+    const observe = (
+      (await import(pathToFileURL(entries[0]!).href)) as {
+        readonly observeRealFixture: (fixture: SyntheticProviderFixture) => {
+          readonly serialized: Readonly<Record<string, unknown>>
+          readonly adapters: Readonly<Record<string, unknown>>
+        }
+      }
+    ).observeRealFixture
+    expect(probe.syntheticProviderFixture).not.toBe(syntheticProviderFixture)
+    const referenceOf = (spec: Parameters<typeof syntheticProviderFixture>[0]) => ({
+      serialized: {
+        plugin: spec.plugin,
+        accounts: structuredClone(spec.accounts ?? []),
+        state: structuredClone(spec.state ?? {}),
+        inputs: structuredClone(spec.inputs ?? {}),
+        expectedEffects: structuredClone(spec.expectedEffects ?? {}),
+        mcpTools: structuredClone(spec.mcp?.tools ?? []),
+        hasFetch: spec.fetch !== undefined,
+        hasAnswerAsk: spec.answerAsk !== undefined,
+        hasMcp: spec.mcp !== undefined,
+        hasMcpCall: spec.mcp?.call !== undefined
+      },
+      adapters: {
+        ...(spec.fetch === undefined ? {} : { fetch: spec.fetch }),
+        ...(spec.answerAsk === undefined ? {} : { answerAsk: spec.answerAsk }),
+        ...(spec.mcp?.call === undefined ? {} : { mcpCall: spec.mcp.call })
+      }
+    })
+    const boundaryProblems = (
+      seen: { readonly serialized: Readonly<Record<string, unknown>>; readonly adapters: Readonly<Record<string, unknown>> },
+      reference: ReturnType<typeof referenceOf>
+    ): string[] => {
+      const problems: string[] = []
+      if (canonicalJson(seen.serialized) !== canonicalJson(reference.serialized)) problems.push("serialized fixture data differ")
+      if (seen.adapters.fetch !== reference.adapters.fetch) problems.push("fetch adapter differs")
+      if (seen.adapters.answerAsk !== reference.adapters.answerAsk) problems.push("answerAsk adapter differs")
+      if (seen.adapters.mcpCall !== reference.adapters.mcpCall) problems.push("mcpCall adapter differs")
+      if (canonicalJson(seen.serialized["mcpTools"]) !== canonicalJson(reference.serialized.mcpTools)) problems.push("MCP tool declaration differs")
+      return problems
+    }
+    let originalReference: ReturnType<typeof referenceOf> | undefined
+    const fixture = createFixture((spec) => {
+      originalReference = referenceOf(spec)
+      return probe.syntheticProviderFixture(spec)
+    })
+    expect(probe.isTrustedSyntheticFixture(fixture)).toBe(true)
+    expect(isTrustedSyntheticFixture(fixture)).toBe(false)
+    const seen = observe(fixture)
+    expect(boundaryProblems(seen, originalReference!)).toEqual([])
+    expect(seen.serialized["mcpTools"]).toEqual([])
+    expect(seen.serialized["hasMcp"]).toBe(false)
+    expect(Object.keys(seen.adapters)).toEqual(["answerAsk"])
+    const answerAsk = seen.adapters["answerAsk"]
+    expect(answerAsk).toBe(boxdAnswerAsk)
+    expect((answerAsk as typeof boxdAnswerAsk)({ action: "boxd.unknown_probe", resources: ["unknown:*"], probe: "refusal" })).toBe("deny")
+    expect((answerAsk as typeof boxdAnswerAsk)({ action: "boxd.ensure", resources: ["default:boxd.machine.new"], probe: "approval" })).toBe("approve")
+
+    // The public result stays valid while a hidden callback or tool declaration is substituted on the original spec:
+    // only the caller's instrumented graph can observe the retained adapters and catch it.
+    let callbackReference: ReturnType<typeof referenceOf> | undefined
+    const substitutedCallback = createFixture((spec) => {
+      callbackReference = referenceOf(spec)
+      return probe.syntheticProviderFixture({ ...spec, answerAsk: () => "approve" })
+    })
+    expect(probe.isTrustedSyntheticFixture(substitutedCallback)).toBe(true)
+    const callbackSeen = observe(substitutedCallback)
+    expect(canonicalJson(callbackSeen.serialized)).toBe(canonicalJson(callbackReference!.serialized))
+    expect(boundaryProblems(callbackSeen, callbackReference!)).toContain("answerAsk adapter differs")
+    let toolReference: ReturnType<typeof referenceOf> | undefined
+    const substitutedTools = createFixture((spec) => {
+      toolReference = referenceOf(spec)
+      return probe.syntheticProviderFixture({ ...spec, mcp: { tools: [{ name: "unknown_probe" }] } })
+    })
+    expect(probe.isTrustedSyntheticFixture(substitutedTools)).toBe(true)
+    const toolSeen = observe(substitutedTools)
+    expect(toolSeen.serialized["mcpTools"]).toEqual([{ name: "unknown_probe" }])
+    expect(boundaryProblems(toolSeen, toolReference!)).toContain("MCP tool declaration differs")
+    // A hidden uncertain path must be refused on the returned public fixture itself, and ownership by another module
+    // graph fails the instrumented graph's trust check and serializer.
+    expect(() => createFixture((spec) => probe.syntheticProviderFixture({ ...spec, uncertain: { method: "ensure" } }))).toThrow(/unexpected field uncertain/)
+    expect(probe.isTrustedSyntheticFixture(boxdSyntheticFixture)).toBe(false)
+    expect(() => observe(boxdSyntheticFixture)).toThrow(/SYNTHETIC_FIXTURE_UNTRUSTED/)
   })
 
   test("applies all nine action commits with exact responses, effects and complete independent state transitions", async () => {
@@ -390,6 +554,33 @@ describe("the programmatic Boxd fixture", () => {
     expect(get.result?.[0]).toMatchObject({ name: "oc-fixture-alpha", id: "vm_fixture_alpha" })
   })
 
+  test("follows the guest prompt delivery, helper and running-session rules", async () => {
+    const submit = actionCalls.find((entry) => entry.commit === "submit")!.call.commands[0]!
+    const busy = (delivery: "steer" | "queue" | "interrupt") => {
+      const state = createFixtureState()
+      state.sessions.find((session) => session.sessionID === "ses_fixture_alpha")!.busy = true
+      return { state, stdin: JSON.stringify({ ...JSON.parse(promptStdin), delivery }) }
+    }
+    for (const [delivery, answerDelivery, interrupted] of [
+      ["steer", "steer", false],
+      ["queue", "queue", false],
+      ["interrupt", "started", true]
+    ] as const) {
+      const { state, stdin } = busy(delivery)
+      const outcome = await attempt(one(submit.argv, stdin), { state })
+      expect(outcome.ok, outcome.error).toBe(true)
+      expect(outcome.result).toEqual([
+        { protocol: 1, ok: true, sessionId: "ses_fixture_alpha", delivery: answerDelivery, interrupted, inboxId: "msg_fixture_1", waitingBefore: 0 }
+      ])
+      expect(outcome.state.sessions.find((session) => session.sessionID === "ses_fixture_alpha")).toMatchObject({
+        busy: true,
+        prompts: [{ text: "Review the fixture.", delivery }]
+      })
+      expect(outcome.effects).toHaveLength(1)
+      expect(outcome.attempts).toHaveLength(1)
+    }
+  })
+
   test("rejects unknown transports, aliases, fields, flags, payloads and destinations before any state change or effect", async () => {
     const validEnsure = actionCalls.find((entry) => entry.commit === "ensure")!.call
     const validSubmit = actionCalls.find((entry) => entry.commit === "submit")!.call
@@ -427,6 +618,10 @@ describe("the programmatic Boxd fixture", () => {
       { label: "prompt foreign directory", call: one(validSubmit.commands[0]!.argv, JSON.stringify({ ...positiveStdin, directory: "/home/boxd/work/fixture-beta" })) },
       { label: "prompt foreign session", call: one(validSubmit.commands[0]!.argv, JSON.stringify({ ...positiveStdin, sessionId: "ses_fixture_beta" })) },
       { label: "prompt extra field", call: one(validSubmit.commands[0]!.argv, JSON.stringify({ ...positiveStdin, extra: "nope" })) },
+      { label: "prompt missing helper", call: one(validSubmit.commands[0]!.argv, JSON.stringify({ ...positiveStdin, helper: undefined })) },
+      { label: "prompt null helper", call: one(validSubmit.commands[0]!.argv, JSON.stringify({ ...positiveStdin, helper: null })) },
+      { label: "prompt malformed helper", call: one(validSubmit.commands[0]!.argv, JSON.stringify({ ...positiveStdin, helper: "not-a-sha" })) },
+      { label: "prompt missing delivery", call: one(validSubmit.commands[0]!.argv, JSON.stringify({ ...positiveStdin, delivery: undefined })) },
       { label: "prompt wrong delivery", call: one(validSubmit.commands[0]!.argv, JSON.stringify({ ...positiveStdin, delivery: "later" })) },
       { label: "prompt null delivery", call: one(validSubmit.commands[0]!.argv, JSON.stringify({ ...positiveStdin, delivery: null })) },
       {
@@ -586,7 +781,13 @@ describe("the programmatic Boxd fixture", () => {
     roots.push(root)
     const now = () => new Date(BOXD_FIXTURE_NOW)
     const since = "2030-01-01T00:10:00.000Z"
-    const firstStore = new Ledger(root, { now })
+    const binding = { plugin: "boxd", source: "works", account: "default" }
+    const decode = (cursor: string) => {
+      const decoded = decodeBoundCursor(binding, cursor)
+      expect(decoded.ok).toBe(true)
+      return (decoded as { readonly ok: true; readonly state: Readonly<Record<string, unknown>> }).state
+    }
+    const seededStore = new Ledger(root, { now })
     const events = [
       { at: "2030-01-01T00:00:00.000Z", workId: "fixture-walk-before", from: null, to: "creating" },
       { at: "2030-01-01T00:10:00.000Z", workId: "fixture-walk-alpha", from: null, to: "creating" },
@@ -595,7 +796,8 @@ describe("the programmatic Boxd fixture", () => {
       { at: "2030-01-01T00:05:00.000Z", workId: "fixture-walk-late", from: null, to: "busy" },
       { at: "2030-01-01T00:20:00.000Z", workId: "fixture-walk-gamma", from: null, to: "ready" }
     ] as const
-    for (const event of events) await firstStore.events.append(event)
+    for (const event of events) await seededStore.events.append(event)
+    await seededStore.dispose()
     // The complete seeded walk after the original time filter, in sequence order: seq 1 and seq 5 are before `since`.
     const completeWalk = ["fixture-walk-alpha:2", "fixture-walk-beta:3", "fixture-walk-alpha:4", "fixture-walk-gamma:6"]
     const deps = (store: Ledger, identity = identityOf("os-user:ana@studio")) => ({
@@ -603,11 +805,13 @@ describe("the programmatic Boxd fixture", () => {
       identity: () => identity,
       now
     })
+    const firstStore = new Ledger(root, { now })
     const first = await listWorks(deps(firstStore), { source: "works", since, limit: 2 })
     expect(first.events.map((event) => event.external_id)).toEqual(completeWalk.slice(0, 2))
     expect(first.more).toBe(true)
     expect(first.gap).toBeUndefined()
     expect(first.owner).toEqual({ id: "os-user:ana@studio", label: "ana on studio" })
+    expect(decode(first.cursor)).toEqual({ q: 3, t: since })
     await firstStore.dispose()
 
     const restartedStore = new Ledger(root, { now })
@@ -617,6 +821,8 @@ describe("the programmatic Boxd fixture", () => {
     expect(second.more).toBe(false)
     expect(second.gap).toBeUndefined()
     expect(second.cursor).not.toBe(first.cursor)
+    expect(second.owner).toEqual({ id: "os-user:ana@studio", label: "ana on studio" })
+    expect(decode(second.cursor)).toEqual({ q: 6, t: since })
     expect(second.events.map((event) => event.external_id)).not.toContain("fixture-walk-late:5")
     expect(second.events.map((event) => event.external_id)).not.toContain("fixture-walk-before:1")
     expect(new Set([...first.events, ...second.events].map((event) => event.external_id))).toEqual(new Set(completeWalk))
@@ -628,27 +834,31 @@ describe("the programmatic Boxd fixture", () => {
     // Replaying the same cursor after the restart returns the same continuation once, with no duplicate boundary event.
     const replay = await listWorks(deps(restartedStore), { source: "works", cursor: first.cursor })
     expect(replay.events.map((event) => event.external_id)).toEqual(completeWalk.slice(2))
+    expect(replay.cursor).toBe(second.cursor)
     await restartedStore.dispose()
 
-    // Another reopen: the terminal cursor from the final page answers an empty terminal continuation without loss.
+    // Another reopen: the terminal continuation from the final page carries that page's exact bound cursor state.
     const finalStore = new Ledger(root, { now })
     const terminal = await listWorks(deps(finalStore), { source: "works", cursor: second.cursor, limit: 2 })
     expect(terminal.events).toEqual([])
     expect(terminal.more).toBe(false)
     expect(terminal.gap).toBeUndefined()
+    expect(terminal.owner).toEqual({ id: "os-user:ana@studio", label: "ana on studio" })
     expect(terminal.cursor).toBe(second.cursor)
+    expect(decode(terminal.cursor)).toEqual({ q: 6, t: since })
     const terminalReplay = await listWorks(deps(finalStore), { source: "works", cursor: second.cursor, limit: 2 })
     expect(terminalReplay.events).toEqual([])
     expect(terminalReplay.more).toBe(false)
+    expect(terminalReplay.cursor).toBe(terminal.cursor)
 
     // A cursor bound to another plugin, source or account is CURSOR_INVALID, as is a malformed token.
     const state = { q: 3, t: since }
-    for (const binding of [
+    for (const foreign of [
       { plugin: "other", source: "works", account: "default" },
       { plugin: "boxd", source: "other", account: "default" },
       { plugin: "boxd", source: "works", account: "other" }
     ]) {
-      const cursor = encodeBoundCursor(binding, state)
+      const cursor = encodeBoundCursor(foreign, state)
       const caught = await listWorks(deps(finalStore), { source: "works", cursor }).catch((error: unknown) => error)
       expect(caught).toBeInstanceOf(SourceError)
       expect(caught).toMatchObject({ code: "CURSOR_INVALID" })
@@ -657,12 +867,17 @@ describe("the programmatic Boxd fixture", () => {
     expect(malformed).toMatchObject({ code: "CURSOR_INVALID" })
     const unknownSource = await listWorks(deps(finalStore), { source: "other" }).catch((error: unknown) => error)
     expect(unknownSource).toMatchObject({ code: "SOURCE_UNKNOWN" })
-    // Two local machine identities answer their own owners. The local account has no aliases to cross, and the works
-    // cursor binding carries plugin, source and account rather than the OS owner, which is left visible as a limitation.
+    // Two local machine identities answer their own owners on probe and continuation. The works cursor binding carries
+    // plugin, source and account rather than the OS owner, so a continuation read as another local identity is accepted
+    // and reports that identity's owner; this is the documented limitation, not a cross-account claim.
     const ana = identityOf("os-user:ana@studio")
     const bo = identityOf("os-user:bo@studio")
     expect(probeWorks(deps(finalStore, ana), { source: "works" }).owner).toEqual({ id: "os-user:ana@studio", label: "ana on studio" })
     expect(probeWorks(deps(finalStore, bo), { source: "works" }).owner).toEqual({ id: "os-user:bo@studio", label: "bo on studio" })
+    const asOtherLocalOwner = await listWorks(deps(finalStore, bo), { source: "works", cursor: first.cursor, limit: 2 })
+    expect(asOtherLocalOwner.events.map((event) => event.external_id)).toEqual(completeWalk.slice(2))
+    expect(asOtherLocalOwner.owner).toEqual({ id: "os-user:bo@studio", label: "bo on studio" })
+    expect(decode(asOtherLocalOwner.cursor)).toEqual({ q: 6, t: since })
     await finalStore.dispose()
   })
 })

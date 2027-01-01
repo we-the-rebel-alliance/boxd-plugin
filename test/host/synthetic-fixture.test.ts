@@ -1,32 +1,35 @@
-// The byte-checked packed Boxd entry on OpenCode 2.6.7's embedded host. The packed tarball is produced here under an
-// independent scratch root, then a fresh child test process with its own HOME, TMPDIR and ledger runs the whole
-// genuine-RPC, all-nine-actions, two-profile, permission, replay, persisted-state and durable-cursor scenario. Using a
-// child process keeps Bun's startup HOME and the packed plugin's ledger independent of every earlier suite's removed
-// temp directories, and ensures this file never writes a provider ledger outside its own scratch lifetime. No real
-// Boxd CLI, machine, session, provider or credential is involved.
+// The byte-checked packed Boxd entry on OpenCode 2.6.7's embedded host. The packed tarball is produced here under the
+// supplied disposable TMPDIR (or HOME), never beside it, then a fresh child test process with its own HOME, TMPDIR and
+// ledger inside that root runs the whole genuine-RPC, all-nine-actions, two-profile, permission, replay, persisted-state
+// and durable-cursor scenario. Using a child process keeps Bun's startup HOME and the packed plugin's ledger independent
+// of every earlier suite's removed temp directories, and ensures this file never writes a provider ledger outside its
+// own scratch lifetime. No real Boxd CLI, machine, session, provider or credential is involved.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync } from "node:fs"
-import { basename, join } from "node:path"
+import { tmpdir } from "node:os"
+import { basename, isAbsolute, join } from "node:path"
 
 const REPO = realpathSync(join(import.meta.dir, "..", ".."))
 const PACKED_SHA256 = "1f6f0044af76f689a440c38921c15a9aed18d77cb2de4f7de93f87e43d82337d"
 const DRIVER = join(REPO, "test", "support", "packed-boxd-host.test.ts")
 
-function stableScratchBase(): string {
-  for (const candidate of ["/tmp", "/var/tmp"]) {
+/** Use the supplied disposable TMPDIR or HOME as the only scratch base, falling back to the system temp only when absent. */
+function scratchBase(): string {
+  for (const candidate of [process.env["TMPDIR"], process.env["HOME"]]) {
+    if (candidate === undefined || candidate === "" || !isAbsolute(candidate)) continue
     try {
       if (existsSync(candidate) && statSync(candidate).isDirectory()) return realpathSync(candidate)
     } catch {
-      // Try the next stable base; never trust an inherited TMPDIR, which a previous suite may have removed.
+      // Try the next supplied disposable location.
     }
   }
-  throw new Error("no stable scratch base exists for the packed entry")
+  return realpathSync(tmpdir())
 }
 
 function packEntry(): { readonly root: string; readonly entry: string } {
-  const root = mkdtempSync(join(stableScratchBase(), "boxd-packed-"))
+  const root = mkdtempSync(join(scratchBase(), "boxd-packed-"))
   const tmp = join(root, "pack-tmp")
   const home = join(root, "pack-home")
   const cache = join(root, "pack-cache")

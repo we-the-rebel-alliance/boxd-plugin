@@ -39,47 +39,62 @@ before any comparison, so the command writes a drifted fixture and exits 0.
 
 `test/conformance/synthetic-fixture.ts` exports `createFixture(factory = syntheticProviderFixture)` and the trusted
 `boxdSyntheticFixture`. The fixture is built through the public `syntheticProviderFixture` surface, captures an
-immutable pre-injection reference, passes only frozen clones to an injected factory and checks that the returned
+immutable pre-injection reference, calls an injected factory once with only a frozen clone and checks that the returned
 fixture matches the reference plugin, state, inputs, expected effects and empty accounts; a trusted fixture for another
-plugin or an empty Boxd fixture is refused without forging the injected kit's trust check. It keeps the pinned
-contract's factory identity for an injected newer kit and offers optional `options` and `mcpStatus` controls for a newer
-factory without adding any by default. Boxd holds no account, so the fixture declares no account aliases; it models two
-sibling synthetic work profiles (`fixture-alpha` and `fixture-beta`) instead, and there are no dynamic account handlers
-whose host state a fixture could fake. Every declared action commit
+plugin or an empty Boxd fixture is refused without forging the injected kit's trust check. The public result must carry
+only exact own data descriptors, recursively frozen contents and the expected `kind`, accounts, plugin, state, inputs,
+effects and—when the newer kit returns them—`options` and `mcpStatus` values; hidden, symbol, accessor, mutable,
+nested-undefined, `uncertain` or extra fields are refused without invoking a getter. This module validates only the
+public fixture object and never reads or copies the kit's private trust marker. A disposable instrumented copy of the
+exact installed kit distribution (with a test-only observation export in its temporary copy) proves the actual retained
+`answerAsk` adapter identity and empty MCP tool declaration, exercises the callback, and shows that hidden callback or
+tool substitution, public `uncertain` insertion and another module graph's ownership fail at that combined caller
+boundary while the pre-injection spec stays intact. Boxd holds no account, so the fixture declares no account aliases;
+it models two sibling synthetic work profiles (`fixture-alpha` and `fixture-beta`) instead, and there are no dynamic
+account handlers whose host state a fixture could fake. Every declared action commit
 (`ensure`, `submit`, `harvest`, `sleep`, `resume`, `reassign`, `golden`, `exec`, `drop`) has exact positive input and an
 independent `expectedEffects` entry with operation, `default` account, target and complete before/after state.
 
 The exported `callBoxdFixture` adapter accepts only simulated `boxd` CLI argv and guest `prompt` stdin. It records every
 supplied command attempt with its exact bin, argv and stdin before validation, then validates the envelope, argv forms,
 destination, machine, session, timeout and payload before dispatch, applies commands atomically to a draft state,
-derives the effect from the state diff and the commands that ran, and records one effect only when the request changed
-that target. A later failure preserves earlier attempt outcomes and marks later commands as not attempted; rejected
-calls leave no state, effect or fabricated success.
+derives the effect from the state diff and the commands that ran, and records raw attempts before committing state or
+recording one effect only when the request changed that target. A later failure preserves earlier attempt outcomes and
+marks later commands as not attempted; rejected calls leave no state, effect or fabricated success. The simulated
+guest prompt follows `guest/guest.py`: it requires the helper sha256 digest and an explicit `steer`, `queue` or
+`interrupt` delivery, and answers `started` when the session was idle.
 
 The focused tests are:
 
 - `bun test test/conformance/synthetic-fixture.test.ts`: separated module load and immutable reference validation,
-  factory trust and injection controls, all nine effects and complete state transitions, sibling isolation, exact
-  responses, rejected transports, aliases, fields, flags, malformed timeouts, null payloads and destinations, exact
-  attempt outcomes, missing and double effect controls, and exact durable cursor pages against a complete seeded walk
-  with the original time filter, wrong-answer controls, terminal continuation after another reopen and foreign or
+  factory trust, injection controls and the instrumented-copy adapter/tool boundary, all nine effects and complete state
+  transitions, sibling isolation, exact responses, rejected transports, aliases, fields, flags, malformed timeouts,
+  null payloads and destinations, exact attempt outcomes including failures, missing and double effect controls, and
+  exact durable cursor pages against a complete seeded walk reopened before every page, with the original time filter,
+  decoded bound cursor state, wrong-answer controls, terminal continuation after another reopen and foreign or
   wrong-account cursor refusals.
 - `bun test test/host/synthetic-fixture.test.ts`: the byte-checked packed entry (`dist/index.js` from a real packed
   tarball) on the embedded OpenCode 2.6.7 host, run in a fresh child test process with its own HOME, TMPDIR and ledger
-  so the packed plugin's startup home and ledger have an independent scratch lifetime. The child scenario uses the
-  genuine SDK RPC door for all nine declared actions on both work profiles, checks every fresh permission action and
-  resource set before replying, proves decline with no effect, repeated rejected plans, one approval and plan replay
-  with zero second provider attempts, independent answers, provider effects and persisted ledger state, and exact
-  cursor pages against a complete seeded walk with the original time filter, wrong-answer controls and terminal
-  continuation after another host reopen.
+  inside the supplied disposable scratch base. Every host isolation root is created inside the caller's disposable
+  TMPDIR (else HOME), not beside it or in the system `/tmp`; the parent packs inside that same supplied base and never
+  reuses or collides with the child's harness root. The child scenario uses the genuine SDK RPC door for all nine
+  declared actions on both work profiles, checks no provider attempt, state or ledger change exists before every fresh
+  permission reply, proves decline with no effect, repeated rejected plans, one approval and plan replay with zero
+  second provider attempts, asserts the exact complete ordered attempts including failed attempts, full replies,
+  receipts and usage, complete fake provider and guest state, sibling/work records and exact ledger file trees, and
+  proves exact cursor pages across separate host reopens for both nonempty pages and the terminal continuation with the
+  page's decoded bound cursor state and exact supported owner. The child freezes its test clock and settles the watcher
+  before actions so elapsed-time accounting cannot race the raw ledger tree equality; no ledger or provider comparison
+  is weakened to mask a replay effect.
 
 The tests never run the real boxd CLI, a machine, a session, a provider, a credential or a release deployment. Pinned
 plugin-contract 0.8.3's generic `runConformance`, `t1` and worker have no CLI or guest transport bridge, so they are
 not invoked; its worker would otherwise spawn the real `boxd` binary. Full generic conformance for this plugin still
 needs shared host support for a simulated CLI and guest. The works cursor binds plugin, source and account rather than
-the machine's OS owner, so a wrong-owner continuation refusal is not implemented by the current runtime and the one
-local account offers no alias to cross. The fixture adapter covers the primary provider transactions of the nine
-declared actions, not every guest helper action or every CLI verb.
+the machine's OS owner: continuation and terminal pages report the current local owner, and a continuation under the
+same account from another local OS identity is accepted and reports that identity; a wrong-owner refusal is not
+implemented by the current runtime, and the one local account offers no alias to cross. The fixture adapter covers the
+primary provider transactions of the nine declared actions, not every guest helper action or every CLI verb.
 
 ## The docs site
 
