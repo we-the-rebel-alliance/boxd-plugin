@@ -358,6 +358,14 @@ interface ExtendedFixtureSpec extends SyntheticProviderFixtureSpec {
 const RESERVED_OPTIONS = new Set(["access", "accounts", "allowUntestedHost", "execution"])
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
 
+function deepFreeze<T>(value: T): T {
+  if (typeof value === "object" && value !== null && !Object.isFrozen(value)) {
+    Object.freeze(value)
+    for (const nested of Object.values(value as Record<string, unknown>)) deepFreeze(nested)
+  }
+  return value
+}
+
 function controlsOf(controls: BoxdFixtureControls): BoxdFixtureControls {
   if (controls.options !== undefined) {
     if (!isRecord(controls.options)) throw new Error("SYNTHETIC_FIXTURE_INVALID: options must be an object")
@@ -398,16 +406,39 @@ export function createFixture(
 ): SyntheticProviderFixture {
   const resolvedFactory = typeof factory === "function" ? factory : syntheticProviderFixture
   const checked = controlsOf(typeof factory === "function" ? controls : factory)
-  const spec: ExtendedFixtureSpec = {
+  // Capture an immutable pre-injection reference before the injected factory or any callback runs. The fixture passes
+  // the factory only clones, then validates the actual result against this reference: a trusted fixture for another
+  // plugin, or a boxd fixture with missing inputs, effects, state or accounts, is refused even when its own kit trusts
+  // it. The injected kit still owns its own trust check; this module never creates or copies a trust marker.
+  const reference = {
     plugin: manifest.plugin.name,
-    state: createFixtureState() as unknown as Readonly<Record<string, unknown>>,
-    inputs: structuredClone(BOXD_FIXTURE_INPUTS),
-    expectedEffects: structuredClone(BOXD_EXPECTED_EFFECTS),
+    accounts: [] as const,
+    state: deepFreeze(createFixtureState()),
+    inputs: deepFreeze(structuredClone(BOXD_FIXTURE_INPUTS)),
+    expectedEffects: deepFreeze(structuredClone(BOXD_EXPECTED_EFFECTS))
+  }
+  const spec: ExtendedFixtureSpec = deepFreeze({
+    plugin: reference.plugin,
+    state: structuredClone(reference.state) as unknown as Readonly<Record<string, unknown>>,
+    inputs: structuredClone(reference.inputs),
+    expectedEffects: structuredClone(reference.expectedEffects),
     answerAsk: boxdAnswerAsk,
     ...(checked.options === undefined ? {} : { options: structuredClone(checked.options) }),
     ...(checked.mcpStatus === undefined ? {} : { mcpStatus: structuredClone(checked.mcpStatus) })
+  })
+  const result: unknown = resolvedFactory(spec)
+  if (!isRecord(result)) throw new Error("SYNTHETIC_FIXTURE_MISMATCH: the injected factory returned no synthetic provider fixture")
+  const problems: string[] = []
+  if (result["kind"] !== "synthetic-provider-fixture") problems.push("kind is not synthetic-provider-fixture")
+  if (result["plugin"] !== reference.plugin) problems.push(`plugin is ${String(result["plugin"])}, not ${reference.plugin}`)
+  if (!Array.isArray(result["accounts"]) || result["accounts"].length !== 0) problems.push("accounts differ from the account-free reference")
+  if (!sameJson(result["state"], reference.state)) problems.push("state differs from the pre-injection reference")
+  if (!sameJson(result["inputs"], reference.inputs)) problems.push("inputs differ from the pre-injection reference")
+  if (!sameJson(result["expectedEffects"], reference.expectedEffects)) problems.push("expectedEffects differ from the pre-injection reference")
+  if (problems.length > 0) {
+    throw new Error(`SYNTHETIC_FIXTURE_MISMATCH: the injected factory returned a different fixture (${problems.join("; ")})`)
   }
-  return resolvedFactory(spec)
+  return result as unknown as SyntheticProviderFixture
 }
 
 /** The trusted programmatic fixture consumable by the public conformance surface. */
@@ -424,9 +455,9 @@ export interface BoxdFixtureCall {
 }
 
 export interface BoxdFixtureAttempt {
-  readonly bin: string
-  readonly argv: readonly string[]
-  readonly stdin?: string | undefined
+  readonly bin: unknown
+  readonly argv: unknown
+  readonly stdin?: unknown
   ok: boolean
   error?: string | undefined
 }
@@ -863,6 +894,8 @@ function applyCommand(state: BoxdFixtureState, command: BoxdFixtureCommand): App
 
 function applyExecPrompt(state: BoxdFixtureState, cli: ParsedCli, stdin: string): AppliedCommand {
   if (booleanFlag(cli, "--json")) fail("the fixture guest prompt exec takes no --json")
+  if (stringFlag(cli, "--timeout") === undefined) fail("machine exec needs --timeout")
+  optionalIntegerFlag(cli, "--timeout", 60, 1, 600)
   const region = regionOf(cli, false) as BoxdFixtureRegion
   const [nameOrId] = expectPositionals(cli, 1)
   if (cli.rest === undefined || cli.rest.length !== 1) fail("machine exec needs one command after --")
@@ -895,8 +928,11 @@ function applyExecPrompt(state: BoxdFixtureState, cli: ParsedCli, stdin: string)
   if (request["title"] !== undefined && (typeof request["title"] !== "string" || request["title"].length > 200)) fail("the fixture prompt title must be a string of at most 200 characters")
   const text = request["text"]
   if (typeof text !== "string" || text.trim() === "") fail("the fixture prompt needs non-empty text")
-  const delivery = request["delivery"] ?? "steer"
-  if (delivery !== "steer" && delivery !== "queue" && delivery !== "interrupt") fail(`the fixture prompt has an invalid delivery ${String(delivery)}`)
+  const rawDelivery = request["delivery"]
+  const delivery = rawDelivery === undefined ? "steer" : rawDelivery
+  if (typeof delivery !== "string" || (delivery !== "steer" && delivery !== "queue" && delivery !== "interrupt")) {
+    fail(`the fixture prompt has an invalid delivery ${String(delivery)}`)
+  }
   session!.prompts.push({ text: text as string, delivery: delivery as string })
   session!.busy = true
   const answerDelivery = delivery === "queue" ? "queue" : "started"
@@ -916,6 +952,8 @@ function applyExecPrompt(state: BoxdFixtureState, cli: ParsedCli, stdin: string)
 
 function applyExec(state: BoxdFixtureState, command: BoxdFixtureCommand, cli: ParsedCli): AppliedCommand {
   if (command.stdin !== undefined) return applyExecPrompt(state, cli, command.stdin)
+  if (stringFlag(cli, "--timeout") === undefined) fail("machine exec needs --timeout")
+  if (booleanFlag(cli, "--json")) fail("the fixture exec only simulates the non-json run")
   const region = regionOf(cli, false) as BoxdFixtureRegion
   const [nameOrId] = expectPositionals(cli, 1)
   if (cli.rest === undefined || cli.rest.length !== 1) fail("machine exec needs one command after --")
@@ -924,7 +962,6 @@ function applyExec(state: BoxdFixtureState, command: BoxdFixtureCommand, cli: Pa
   const timeoutSeconds = optionalIntegerFlag(cli, "--timeout", 60, 1, 600)
   const machine = findMachine(state, region, nameOrId!)
   if (machine.status !== "running") fail(`${machine.name} is ${machine.status}; the fixture exec only runs on a running machine`)
-  if (booleanFlag(cli, "--json")) fail("the fixture exec only simulates the non-json run")
   let entry = state.commands.find((item) => item.machine === machine.name)
   if (entry === undefined) {
     entry = { machine: machine.name, runs: [] }
@@ -1055,92 +1092,94 @@ export async function callBoxdFixture(
   context: SyntheticProviderContext,
   observe?: (attempt: BoxdFixtureAttempt) => void
 ): Promise<readonly unknown[]> {
-  function rejectEnvelope(message: string): never {
-    const error = new Error(`UNAVAILABLE: ${message}`)
-    if (observe !== undefined) {
-      const raw: unknown = call
-      const rawRecord = isRecord(raw) ? raw : {}
-      const rawCommands = Array.isArray(rawRecord["commands"]) ? (rawRecord["commands"] as unknown[]) : []
-      const first = rawCommands[0]
-      const rawArgv = isRecord(first) && Array.isArray(first["argv"]) ? (first["argv"] as unknown[]) : []
-      const rawStdin = isRecord(first) && typeof first["stdin"] === "string" ? first["stdin"] : undefined
-      observe({
-        bin: typeof rawRecord["bin"] === "string" ? rawRecord["bin"] : "",
-        argv: rawArgv.filter((token): token is string => typeof token === "string"),
-        ...(rawStdin === undefined ? {} : { stdin: rawStdin }),
-        ok: false,
-        error: error.message
-      })
+  const rawCall: unknown = call
+  const rawRecord = isRecord(rawCall) ? rawCall : undefined
+  const rawBin = rawRecord === undefined ? undefined : rawRecord["bin"]
+  const rawCommandsValue = rawRecord === undefined ? undefined : rawRecord["commands"]
+  const rawEntries: unknown[] = Array.isArray(rawCommandsValue) ? rawCommandsValue : []
+  const attempts: BoxdFixtureAttempt[] = rawEntries.map((rawCommand) => {
+    const record = isRecord(rawCommand) ? rawCommand : undefined
+    const rawArgv = record === undefined ? rawCommand : record["argv"]
+    const rawStdin = record === undefined ? undefined : record["stdin"]
+    return {
+      bin: rawBin,
+      argv: Array.isArray(rawArgv) ? [...rawArgv] : rawArgv,
+      ...(rawStdin === undefined ? {} : { stdin: rawStdin }),
+      ok: false
     }
+  })
+  function envelopeFailure(message: string): never {
+    const error = new Error(`UNAVAILABLE: ${message}`)
+    for (const attempt of attempts) {
+      attempt.ok = false
+      attempt.error = error.message
+    }
+    if (observe !== undefined) for (const attempt of attempts) observe(attempt)
     throw error
   }
-  if (!isRecord(context) || !isRecord(context.state)) rejectEnvelope("the fixture context has no provider state")
-  if (typeof context.recordEffect !== "function") rejectEnvelope("the fixture context has no recordEffect function")
-  if (context.account !== undefined && context.account !== "default") rejectEnvelope(`unknown fixture account ${String(context.account)}; boxd declares no accounts`)
+  if (!isRecord(context) || !isRecord(context.state)) envelopeFailure("the fixture context has no provider state")
+  if (typeof context.recordEffect !== "function") envelopeFailure("the fixture context has no recordEffect function")
+  if (context.account !== undefined && context.account !== "default") envelopeFailure(`unknown fixture account ${String(context.account)}; boxd declares no accounts`)
   if (context.credentials !== undefined && Object.keys(context.credentials).length > 0) {
-    rejectEnvelope("boxd holds no account credentials; the fixture accepts none")
+    envelopeFailure("boxd holds no account credentials; the fixture accepts none")
   }
-  const rawCall: unknown = call
-  if (!isRecord(rawCall)) rejectEnvelope("the fixture call must be an object")
-  for (const key of Object.keys(rawCall)) if (key !== "bin" && key !== "commands") rejectEnvelope(`the fixture call has unknown field ${key}`)
-  if (rawCall["bin"] !== "boxd") rejectEnvelope(`the fixture only simulates the boxd CLI, not ${String(rawCall["bin"])}`)
-  const rawCommands = rawCall["commands"]
-  if (!Array.isArray(rawCommands) || rawCommands.length === 0) rejectEnvelope("the fixture call needs at least one command")
-  const commands: BoxdFixtureCommand[] = []
-  for (const rawCommand of rawCommands as unknown[]) {
-    if (!isRecord(rawCommand)) rejectEnvelope("a fixture command must be an object")
-    for (const key of Object.keys(rawCommand)) if (key !== "argv" && key !== "stdin") rejectEnvelope(`a fixture command has unknown field ${key}`)
-    const rawArgv = rawCommand["argv"]
-    if (!Array.isArray(rawArgv) || rawArgv.length === 0 || !rawArgv.every((token) => typeof token === "string")) {
-      rejectEnvelope("a fixture command needs a non-empty string argv")
-    }
-    const rawStdin = rawCommand["stdin"]
-    if (rawStdin !== undefined && typeof rawStdin !== "string") rejectEnvelope("a fixture command stdin must be a string")
-    commands.push({
-      argv: [...(rawArgv as string[])],
-      ...(rawStdin === undefined ? {} : { stdin: rawStdin as string })
-    })
-  }
+  if (!isRecord(rawRecord)) envelopeFailure("the fixture call must be an object")
+  for (const key of Object.keys(rawRecord)) if (key !== "bin" && key !== "commands") envelopeFailure(`the fixture call has unknown field ${key}`)
+  if (rawRecord["bin"] !== "boxd") envelopeFailure(`the fixture only simulates the boxd CLI, not ${String(rawRecord["bin"])}`)
+  if (!Array.isArray(rawCommandsValue) || rawCommandsValue.length === 0) envelopeFailure("the fixture call needs at least one command")
   const state = context.state as unknown as BoxdFixtureState
   const stateRecord = context.state as unknown as Record<string, unknown>
   const before = structuredClone(state)
   const draft = structuredClone(state)
-  const attempts: BoxdFixtureAttempt[] = []
   const responses: unknown[] = []
   const applied: AppliedCommand[] = []
-  let failure: unknown
+  let failure: Error | undefined
   try {
-    for (const command of commands) {
-      const attempt: BoxdFixtureAttempt = {
-        bin: "boxd",
-        argv: [...command.argv],
-        ...(command.stdin === undefined ? {} : { stdin: command.stdin }),
-        ok: false
+    for (let index = 0; index < rawEntries.length; index++) {
+      const rawCommand = rawEntries[index]!
+      const attempt = attempts[index]!
+      if (failure !== undefined) {
+        attempt.ok = false
+        attempt.error = "UNAVAILABLE: not attempted after an earlier command failed"
+        continue
       }
-      attempts.push(attempt)
-      const cli = parseCli(command.argv)
-      if (cli.verb === "machine exec") applied.push(applyExec(draft, command, cli))
-      else applied.push(applyCommand(draft, command))
-      attempt.ok = true
-      responses.push(applied.at(-1)!.response)
+      try {
+        if (!isRecord(rawCommand)) fail("a fixture command must be an object")
+        for (const key of Object.keys(rawCommand)) if (key !== "argv" && key !== "stdin") fail(`a fixture command has unknown field ${key}`)
+        const rawArgv = rawCommand["argv"]
+        if (!Array.isArray(rawArgv) || rawArgv.length === 0 || !rawArgv.every((token) => typeof token === "string")) {
+          fail("a fixture command needs a non-empty string argv")
+        }
+        const rawStdin = rawCommand["stdin"]
+        if (rawStdin !== undefined && typeof rawStdin !== "string") fail("a fixture command stdin must be a string")
+        const command: BoxdFixtureCommand = {
+          argv: [...(rawArgv as string[])],
+          ...(rawStdin === undefined ? {} : { stdin: rawStdin as string })
+        }
+        const cli = parseCli(command.argv)
+        if (cli.verb === "machine exec") applied.push(applyExec(draft, command, cli))
+        else applied.push(applyCommand(draft, command))
+        attempt.ok = true
+        responses.push(applied.at(-1)!.response)
+      } catch (error) {
+        const failed = error instanceof Error ? error : new Error(String(error))
+        attempt.ok = false
+        attempt.error = failed.message
+        failure = failed
+      }
     }
-    const hasMutation = applied.some((entry) => MUTATING_VERBS.has(entry.verb))
-    const derived = deriveEffect(before, draft, applied)
-    if (hasMutation && derived === undefined) fail("a mutating fixture command changed no provider state")
-    if (!hasMutation && derived !== undefined) fail("a read-only fixture command changed provider state")
-    for (const key of COLLECTIONS) {
-      if (!sameJson(state[key], draft[key])) stateRecord[key] = structuredClone(draft[key])
-    }
-    if (derived !== undefined) {
-      const effect: SyntheticEffectInput = { operation: derived.operation, account: "default", target: derived.target }
-      context.recordEffect(effect)
-    }
-  } catch (error) {
-    failure = error
-    const message = error instanceof Error ? error.message : String(error)
-    for (const attempt of attempts) {
-      attempt.ok = false
-      attempt.error = message
+    if (failure === undefined) {
+      const hasMutation = applied.some((entry) => MUTATING_VERBS.has(entry.verb))
+      const derived = deriveEffect(before, draft, applied)
+      if (hasMutation && derived === undefined) fail("a mutating fixture command changed no provider state")
+      if (!hasMutation && derived !== undefined) fail("a read-only fixture command changed provider state")
+      for (const key of COLLECTIONS) {
+        if (!sameJson(state[key], draft[key])) stateRecord[key] = structuredClone(draft[key])
+      }
+      if (derived !== undefined) {
+        const effect: SyntheticEffectInput = { operation: derived.operation, account: "default", target: derived.target }
+        context.recordEffect(effect)
+      }
     }
   } finally {
     if (observe !== undefined) for (const attempt of attempts) observe(attempt)

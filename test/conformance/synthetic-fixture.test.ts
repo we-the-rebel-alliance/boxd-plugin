@@ -262,19 +262,51 @@ describe("the programmatic Boxd fixture", () => {
     }
   })
 
-  test("keeps an injected factory's identity and newer-kit controls opt-in", () => {
+  test("keeps an injected factory's identity and newer-kit controls opt-in", async () => {
+    // Load a separate module instance and capture its immutable pre-injection fixture before any injection runs.
+    const moduleUrl = new URL("./synthetic-fixture.ts", import.meta.url)
+    const separate = (await import(`${moduleUrl.href}?reference=1`)) as typeof import("./synthetic-fixture.js")
+    const reference = separate.boxdSyntheticFixture
+    const referenceState = canonicalJson(reference.state)
+    const referenceInputs = canonicalJson(reference.inputs)
+    const referenceEffects = canonicalJson(reference.expectedEffects)
+    expect(Object.isFrozen(reference)).toBe(true)
+    expect(Object.isFrozen(reference.state)).toBe(true)
+    expect(Object.isFrozen(reference.inputs)).toBe(true)
+    expect(Object.isFrozen(reference.expectedEffects)).toBe(true)
+    expect(referenceState).not.toBe("{}")
+    expect(referenceInputs).not.toBe("{}")
+    expect(referenceEffects).not.toBe("{}")
+
     const seen: Parameters<typeof syntheticProviderFixture>[0][] = []
     const injected = createFixture((spec) => {
       seen.push(spec)
+      expect(Object.isFrozen(spec.state)).toBe(true)
+      expect(Object.isFrozen(spec.inputs)).toBe(true)
+      expect(Object.isFrozen(spec.expectedEffects)).toBe(true)
+      expect(() => {
+        ;(spec.state as { machines?: unknown }).machines = []
+      }).toThrow()
       return syntheticProviderFixture(spec)
     })
     expect(isTrustedSyntheticFixture(injected)).toBe(true)
+    expect(injected).not.toBe(reference)
     expect(seen).toHaveLength(1)
     const baseline = seen[0] as unknown as Record<string, unknown>
     expect(Object.keys(baseline).sort()).toEqual(["answerAsk", "expectedEffects", "inputs", "plugin", "state"])
     expect(Object.hasOwn(baseline, "accounts")).toBe(false)
     expect(Object.hasOwn(baseline, "fetch")).toBe(false)
     expect(Object.hasOwn(baseline, "mcp")).toBe(false)
+    expect(canonicalJson(injected.state)).toBe(referenceState)
+    expect(canonicalJson(injected.inputs)).toBe(referenceInputs)
+    expect(canonicalJson(injected.expectedEffects)).toBe(referenceEffects)
+    const answerAsk = baseline["answerAsk"] as (ask: { action: string; resources: readonly string[]; probe: string }) => string
+    expect(typeof answerAsk).toBe("function")
+    expect(answerAsk({ action: "boxd.submit", resources: ["default:boxd.machine.exec"], probe: "refusal" })).toBe("deny")
+    expect(answerAsk({ action: "boxd.submit", resources: ["default:boxd.machine.exec"], probe: "approval" })).toBe("approve")
+    expect(answerAsk({ action: "boxd.submit", resources: ["default:boxd.machine.exec"], probe: "repeat" })).toBe("approve")
+    expect(separate.boxdAnswerAsk({ action: "boxd.submit", resources: ["default:boxd.machine.exec"], probe: "refusal" })).toBe("deny")
+    expect(separate.boxdAnswerAsk({ action: "boxd.submit", resources: ["default:boxd.machine.exec"], probe: "approval" })).toBe("approve")
 
     const controlledSeen: Parameters<typeof syntheticProviderFixture>[0][] = []
     const withControls = createFixture(
@@ -298,6 +330,15 @@ describe("the programmatic Boxd fixture", () => {
     expect(() => createFixture({ mcpStatus: { work: { status: "failed" } as never } })).toThrow(/error is required/)
     expect(() => createFixture({ mcpStatus: { work: { status: "connected", error: "x" } as never } })).toThrow(/only status/)
     expect(() => createFixture({ mcpStatus: { work: { status: "unknown" as never } } })).toThrow(/status is invalid/)
+    // An injected kit's trusted fixture for another plugin or an empty Boxd fixture is refused by the reference check.
+    const otherPlugin = syntheticProviderFixture({ plugin: "another", state: { other: true }, inputs: {}, expectedEffects: {} })
+    expect(isTrustedSyntheticFixture(otherPlugin)).toBe(true)
+    expect(() => createFixture(() => otherPlugin)).toThrow(/SYNTHETIC_FIXTURE_MISMATCH/)
+    const emptyBoxd = syntheticProviderFixture({ plugin: manifest.plugin.name, state: {}, inputs: {}, expectedEffects: {} })
+    expect(isTrustedSyntheticFixture(emptyBoxd)).toBe(true)
+    expect(() => createFixture(() => emptyBoxd)).toThrow(/SYNTHETIC_FIXTURE_MISMATCH/)
+    const wrongState = syntheticProviderFixture({ plugin: manifest.plugin.name, state: { machines: [] }, inputs: structuredClone(BOXD_FIXTURE_INPUTS), expectedEffects: structuredClone(BOXD_EXPECTED_EFFECTS) })
+    expect(() => createFixture(() => wrongState)).toThrow(/state differs|SYNTHETIC_FIXTURE_MISMATCH/)
     // A separate kit's own trust check is not forged here: a plain object return is not trusted by the pinned factory.
     const untrusted = createFixture((spec) => ({ ...syntheticProviderFixture(spec), plugin: "boxd" }) as never)
     expect(isTrustedSyntheticFixture(untrusted)).toBe(false)
@@ -387,6 +428,20 @@ describe("the programmatic Boxd fixture", () => {
       { label: "prompt foreign session", call: one(validSubmit.commands[0]!.argv, JSON.stringify({ ...positiveStdin, sessionId: "ses_fixture_beta" })) },
       { label: "prompt extra field", call: one(validSubmit.commands[0]!.argv, JSON.stringify({ ...positiveStdin, extra: "nope" })) },
       { label: "prompt wrong delivery", call: one(validSubmit.commands[0]!.argv, JSON.stringify({ ...positiveStdin, delivery: "later" })) },
+      { label: "prompt null delivery", call: one(validSubmit.commands[0]!.argv, JSON.stringify({ ...positiveStdin, delivery: null })) },
+      {
+        label: "prompt malformed timeout",
+        call: one(validSubmit.commands[0]!.argv.map((token, index) => (token === "28" ? "nope" : index === 6 ? "not-a-number" : token)), promptStdin)
+      },
+      {
+        label: "prompt missing timeout flag",
+        call: one(validSubmit.commands[0]!.argv.filter((token, index) => token !== "--timeout" && index !== 6), promptStdin)
+      },
+      {
+        label: "prompt timeout out of range",
+        call: one(validSubmit.commands[0]!.argv.map((token) => (token === "28" ? "999" : token)), promptStdin)
+      },
+      { label: "exec malformed timeout", call: one(["machine", "exec", "oc-fixture-exec", "--region", "fra", "--timeout", "nope", "--", "git status"]) },
       { label: "prompt wrong helper exec", call: one(execArgs("fra", "oc-fixture-alpha" as MachineName, "python3 /tmp/other.py", 28, false), promptStdin) },
       { label: "unknown guest action", call: one(validSubmit.commands[0]!.argv, JSON.stringify({ ...positiveStdin, action: "export" })) },
       { label: "missing sleep target", call: one(["machine", "hibernate", "vm_missing", "--region", "fra", "--json"]) },
@@ -404,7 +459,8 @@ describe("the programmatic Boxd fixture", () => {
       expect(outcome.effects, `${item.label} effect count`).toEqual([])
       expect(canonicalJson(outcome.state), `${item.label} state unchanged`).toBe(canonicalJson(initial))
       expect(outcome.calls, `${item.label} call attempt count`).toBe(1)
-      if (outcome.attempts.length > 0) expect(outcome.attempts.every((entryAttempt) => !entryAttempt.ok), item.label).toBe(true)
+      expect(outcome.attempts.length, `${item.label} attempt count`).toBe(item.call.commands.length)
+      if (outcome.attempts.length > 0) expect(outcome.attempts.at(-1)?.ok, item.label).toBe(false)
     }
     // Missing and double effects, wrong targets and sibling state changes are caught by the independent checks.
     const initial = createFixtureState()
@@ -438,59 +494,175 @@ describe("the programmatic Boxd fixture", () => {
     expect(repeated.attempts[0]).toMatchObject({ ok: false })
   })
 
-  test("proves two nonempty distinguishable cursor pages across a fresh ledger and refuses foreign or wrong-alias cursors", async () => {
+  test("records every exact CLI attempt before validation and preserves per-command outcomes", async () => {
+    const validSleepCall = actionCalls.find((entry) => entry.commit === "sleep")!.call
+    const validDropCall = actionCalls.find((entry) => entry.commit === "drop")!.call
+    const initial = createFixtureState()
+    const malformedSecond: BoxdFixtureCall = {
+      bin: "boxd",
+      commands: [
+        validSleepCall.commands[0]!,
+        { argv: validSleepCall.commands[0]!.argv, extra: true } as never,
+        validDropCall.commands[0]!
+      ]
+    }
+    const malformed = await attempt(malformedSecond, { state: initial })
+    expect(malformed.ok).toBe(false)
+    expect(malformed.error).toMatch(/unknown field extra/)
+    expect(malformed.effects).toEqual([])
+    expect(canonicalJson(malformed.state)).toBe(canonicalJson(initial))
+    expect(malformed.attempts).toHaveLength(3)
+    expect(malformed.attempts[0]).toMatchObject({ bin: "boxd", argv: validSleepCall.commands[0]!.argv, ok: true })
+    expect(malformed.attempts[0]?.error).toBeUndefined()
+    expect(malformed.attempts[1]).toMatchObject({ bin: "boxd", argv: validSleepCall.commands[0]!.argv, ok: false })
+    expect(malformed.attempts[1]?.error).toContain("unknown field extra")
+    expect(malformed.attempts[2]).toMatchObject({ bin: "boxd", argv: validDropCall.commands[0]!.argv, ok: false })
+    expect(malformed.attempts[2]?.error).toContain("not attempted")
+
+    // A malformed second argv and null stdin are recorded exactly, not dropped or coerced.
+    const badArgv = {
+      bin: "boxd",
+      commands: [
+        validSleepCall.commands[0]!,
+        { argv: "not-an-array", stdin: null } as never,
+        validDropCall.commands[0]!
+      ]
+    }
+    const exact = await attempt(badArgv, { state: initial })
+    expect(exact.ok).toBe(false)
+    expect(exact.attempts).toHaveLength(3)
+    expect(exact.attempts[1]).toMatchObject({ bin: "boxd", argv: "not-an-array", stdin: null, ok: false })
+    expect(exact.attempts[1]?.error).toContain("non-empty string argv")
+    expect(exact.attempts[0]?.ok).toBe(true)
+    expect(exact.attempts[2]?.error).toContain("not attempted")
+    expect(exact.effects).toEqual([])
+    expect(canonicalJson(exact.state)).toBe(canonicalJson(initial))
+
+    // A non-object command is also preserved as the exact attempt value, never dropped before validation.
+    const bare = {
+      bin: "boxd",
+      commands: [validSleepCall.commands[0]!, "not-a-command", validDropCall.commands[0]!]
+    } as BoxdFixtureCall
+    const bareOutcome = await attempt(bare, { state: initial })
+    expect(bareOutcome.ok).toBe(false)
+    expect(bareOutcome.attempts).toHaveLength(3)
+    expect(bareOutcome.attempts[1]).toMatchObject({ bin: "boxd", argv: "not-a-command", ok: false })
+    expect(bareOutcome.attempts[1]?.error).toContain("fixture command must be an object")
+    expect(bareOutcome.effects).toEqual([])
+    expect(canonicalJson(bareOutcome.state)).toBe(canonicalJson(initial))
+
+    // A later apply failure does not overwrite an earlier successful or failed outcome.
+    const laterFailure: BoxdFixtureCall = {
+      bin: "boxd",
+      commands: [
+        { argv: ["machine", "list", "--region", "all", "--json"] },
+        { argv: ["machine", "hibernate", "vm_fixture_sleep", "--region", "fra", "--json"] },
+        { argv: ["machine", "remove", "vm_fixture_drop", "--region", "fra", "--json"] }
+      ]
+    }
+    const preserved = await attempt(laterFailure, { state: initial })
+    expect(preserved.ok).toBe(false)
+    expect(preserved.attempts).toHaveLength(3)
+    expect(preserved.attempts[0]?.ok).toBe(true)
+    expect(preserved.attempts[0]?.error).toBeUndefined()
+    expect(preserved.attempts[1]?.ok).toBe(true)
+    expect(preserved.attempts[2]).toMatchObject({ ok: false })
+    expect(preserved.attempts[2]?.error).toContain("needs -y")
+    expect(preserved.effects).toEqual([])
+    expect(canonicalJson(preserved.state)).toBe(canonicalJson(initial))
+
+    // Envelope rejection still records every supplied CLI attempt before validation with its exact raw fields.
+    const foreign = await attempt({ ...malformedSecond, bin: "opencode" } as BoxdFixtureCall, { state: initial })
+    expect(foreign.ok).toBe(false)
+    expect(foreign.attempts).toHaveLength(3)
+    expect(foreign.attempts.map((entryAttempt) => entryAttempt.bin)).toEqual(["opencode", "opencode", "opencode"])
+    expect(foreign.attempts.every((entryAttempt) => !entryAttempt.ok)).toBe(true)
+    expect(foreign.effects).toEqual([])
+    expect(canonicalJson(foreign.state)).toBe(canonicalJson(initial))
+  })
+
+  test("proves exact cursor pages against a complete seeded walk, original filter and terminal continuation after another reopen", async () => {
     const root = tempRoot("boxd-fixture-cursor-")
     roots.push(root)
     const now = () => new Date(BOXD_FIXTURE_NOW)
+    const since = "2030-01-01T00:10:00.000Z"
     const firstStore = new Ledger(root, { now })
     const events = [
-      { workId: "fixture-alpha", from: null, to: "creating" },
-      { workId: "fixture-beta", from: null, to: "creating" },
-      { workId: "fixture-alpha", from: "creating", to: "ready" },
-      { workId: "fixture-beta", from: "creating", to: "ready" }
+      { at: "2030-01-01T00:00:00.000Z", workId: "fixture-walk-before", from: null, to: "creating" },
+      { at: "2030-01-01T00:10:00.000Z", workId: "fixture-walk-alpha", from: null, to: "creating" },
+      { at: "2030-01-01T00:10:00.000Z", workId: "fixture-walk-beta", from: null, to: "creating" },
+      { at: "2030-01-01T00:15:00.000Z", workId: "fixture-walk-alpha", from: "creating", to: "ready" },
+      { at: "2030-01-01T00:05:00.000Z", workId: "fixture-walk-late", from: null, to: "busy" },
+      { at: "2030-01-01T00:20:00.000Z", workId: "fixture-walk-gamma", from: null, to: "ready" }
     ] as const
     for (const event of events) await firstStore.events.append(event)
+    // The complete seeded walk after the original time filter, in sequence order: seq 1 and seq 5 are before `since`.
+    const completeWalk = ["fixture-walk-alpha:2", "fixture-walk-beta:3", "fixture-walk-alpha:4", "fixture-walk-gamma:6"]
     const deps = (store: Ledger, identity = identityOf("os-user:ana@studio")) => ({
       ledger: { eventsSince: (q: number) => store.events.since(q) },
       identity: () => identity,
       now
     })
-    const first = await listWorks(deps(firstStore), { source: "works", since: "2026-11-16T00:00:00Z", limit: 2 })
-    expect(first.events.map((event) => event.external_id)).toEqual(["fixture-alpha:1", "fixture-beta:2"])
+    const first = await listWorks(deps(firstStore), { source: "works", since, limit: 2 })
+    expect(first.events.map((event) => event.external_id)).toEqual(completeWalk.slice(0, 2))
     expect(first.more).toBe(true)
+    expect(first.gap).toBeUndefined()
     expect(first.owner).toEqual({ id: "os-user:ana@studio", label: "ana on studio" })
     await firstStore.dispose()
+
     const restartedStore = new Ledger(root, { now })
-    const second = await listWorks(deps(restartedStore), { source: "works", cursor: first.cursor, limit: 2 })
-    expect(second.events.map((event) => event.external_id)).toEqual(["fixture-alpha:3", "fixture-beta:4"])
+    // Passing a contradictory since with the cursor still applies the original window carried by the cursor.
+    const second = await listWorks(deps(restartedStore), { source: "works", cursor: first.cursor, since: "2031-01-01T00:00:00Z", limit: 2 })
+    expect(second.events.map((event) => event.external_id)).toEqual(completeWalk.slice(2))
     expect(second.more).toBe(false)
-    expect(second.events.map((event) => event.external_id).some((id) => first.events.some((other) => other.external_id === id))).toBe(false)
-    expect(new Set([...first.events, ...second.events].map((event) => event.external_id)).size).toBe(4)
+    expect(second.gap).toBeUndefined()
+    expect(second.cursor).not.toBe(first.cursor)
+    expect(second.events.map((event) => event.external_id)).not.toContain("fixture-walk-late:5")
+    expect(second.events.map((event) => event.external_id)).not.toContain("fixture-walk-before:1")
+    expect(new Set([...first.events, ...second.events].map((event) => event.external_id))).toEqual(new Set(completeWalk))
+    expect([...first.events, ...second.events].map((event) => event.external_id)).toEqual(completeWalk)
+    // A wrong-answer control: a page claiming the pre-since higher sequence or a repeated boundary event fails.
+    expect(first.events.map((event) => event.external_id)).not.toEqual(completeWalk.slice(2))
+    expect(second.events.map((event) => event.external_id)).not.toEqual(completeWalk.slice(0, 2))
+    expect(new Set([...first.events, ...second.events].map((event) => event.external_id)).size).toBe(completeWalk.length)
     // Replaying the same cursor after the restart returns the same continuation once, with no duplicate boundary event.
     const replay = await listWorks(deps(restartedStore), { source: "works", cursor: first.cursor })
-    expect(replay.events.map((event) => event.external_id)).toEqual(["fixture-alpha:3", "fixture-beta:4"])
+    expect(replay.events.map((event) => event.external_id)).toEqual(completeWalk.slice(2))
+    await restartedStore.dispose()
+
+    // Another reopen: the terminal cursor from the final page answers an empty terminal continuation without loss.
+    const finalStore = new Ledger(root, { now })
+    const terminal = await listWorks(deps(finalStore), { source: "works", cursor: second.cursor, limit: 2 })
+    expect(terminal.events).toEqual([])
+    expect(terminal.more).toBe(false)
+    expect(terminal.gap).toBeUndefined()
+    expect(terminal.cursor).toBe(second.cursor)
+    const terminalReplay = await listWorks(deps(finalStore), { source: "works", cursor: second.cursor, limit: 2 })
+    expect(terminalReplay.events).toEqual([])
+    expect(terminalReplay.more).toBe(false)
+
     // A cursor bound to another plugin, source or account is CURSOR_INVALID, as is a malformed token.
-    const state = { q: 2, t: "2026-11-16T00:00:00.000Z" }
+    const state = { q: 3, t: since }
     for (const binding of [
       { plugin: "other", source: "works", account: "default" },
       { plugin: "boxd", source: "other", account: "default" },
       { plugin: "boxd", source: "works", account: "other" }
     ]) {
       const cursor = encodeBoundCursor(binding, state)
-      const caught = await listWorks(deps(restartedStore), { source: "works", cursor }).catch((error: unknown) => error)
+      const caught = await listWorks(deps(finalStore), { source: "works", cursor }).catch((error: unknown) => error)
       expect(caught).toBeInstanceOf(SourceError)
       expect(caught).toMatchObject({ code: "CURSOR_INVALID" })
     }
-    const malformed = await listWorks(deps(restartedStore), { source: "works", cursor: `${first.cursor}x` }).catch((error: unknown) => error)
+    const malformed = await listWorks(deps(finalStore), { source: "works", cursor: `${first.cursor}x` }).catch((error: unknown) => error)
     expect(malformed).toMatchObject({ code: "CURSOR_INVALID" })
-    const unknownSource = await listWorks(deps(restartedStore), { source: "other" }).catch((error: unknown) => error)
+    const unknownSource = await listWorks(deps(finalStore), { source: "other" }).catch((error: unknown) => error)
     expect(unknownSource).toMatchObject({ code: "SOURCE_UNKNOWN" })
     // Two local machine identities answer their own owners. The local account has no aliases to cross, and the works
     // cursor binding carries plugin, source and account rather than the OS owner, which is left visible as a limitation.
     const ana = identityOf("os-user:ana@studio")
     const bo = identityOf("os-user:bo@studio")
-    expect(probeWorks(deps(restartedStore, ana), { source: "works" }).owner).toEqual({ id: "os-user:ana@studio", label: "ana on studio" })
-    expect(probeWorks(deps(restartedStore, bo), { source: "works" }).owner).toEqual({ id: "os-user:bo@studio", label: "bo on studio" })
-    await restartedStore.dispose()
+    expect(probeWorks(deps(finalStore, ana), { source: "works" }).owner).toEqual({ id: "os-user:ana@studio", label: "ana on studio" })
+    expect(probeWorks(deps(finalStore, bo), { source: "works" }).owner).toEqual({ id: "os-user:bo@studio", label: "bo on studio" })
+    await finalStore.dispose()
   })
 })
