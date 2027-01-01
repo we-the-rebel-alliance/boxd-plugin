@@ -87,6 +87,8 @@ export interface HostInput {
   readonly wrap?: (ctx: Plugin.Context) => Plugin.Context
   /** A persisted control plane and ledger to mount another host over, as after a restart. */
   readonly state?: HostState
+  /** A packed server entry to load instead of the source plugin; the same fake CLI, guest and host surround it. */
+  readonly entry?: string
 }
 
 /** A git repository inside the temp root: the guest's work directory and the path a harvest imports into. */
@@ -134,8 +136,17 @@ export async function startHost(input: HostInput = {}) {
   const ownsState = input.state === undefined
   const { base, configDir, work, guest, boxd } = state
   const model = input.model ? startMockModel() : undefined
-  const plugin = createBoxdPlugin({ boxdBin: boxd.bin, ledger: state.ledger })
-  const withOptions = Plugin.define({ id: plugin.id, setup: (ctx) => plugin.setup({ ...(input.wrap ? input.wrap(ctx) : ctx), options: input.options ?? {} }) })
+  const plugin =
+    input.entry === undefined
+      ? createBoxdPlugin({ boxdBin: boxd.bin, ledger: state.ledger })
+      : ((await import(pathToFileURL(input.entry).href)) as { readonly default: { readonly id: string; readonly setup: (ctx: Plugin.Context) => Promise<unknown> | unknown } }).default
+  const withOptions = Plugin.define({
+    id: plugin.id,
+    setup: async (ctx) => {
+      const cleanup = await plugin.setup({ ...(input.wrap ? input.wrap(ctx) : ctx), options: input.options ?? {} })
+      return typeof cleanup === "function" ? (cleanup as () => Promise<void>) : undefined
+    }
+  })
   const probes = new Map<string, Plugin.Context>()
   const probe = Plugin.define({
     id: "boxd.host-test.probe",
