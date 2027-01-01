@@ -7,7 +7,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { canonicalJson } from "../conformance/fixture-checks.js"
 
@@ -43,6 +43,13 @@ const FROZEN_NOW = new Date("2030-01-01T00:00:30.000Z")
 const FIXED_TIME = FROZEN_NOW.toISOString()
 const FIXED_LEDGER_ID = "236a236236"
 const WORKS_BINDING = { plugin: manifest.plugin.name, source: "works", account: "default" } as const
+const DECLINE_NEXT =
+  "The person declined this change, or cannot be asked in this run. Do not ask again, do not try another tool for the same change, and do not look for another way. Tell the person it was not done."
+const declineError = (method: string): string => `PERMISSION_DENIED: boxd.${method} was refused: Synthetic person declined. Next step: ${DECLINE_NEXT}`
+const CURSOR_INVALID_NEXT = "Call events_list again without a cursor, with since, to start over."
+const CURSOR_INVALID_ERROR = `CURSOR_INVALID: The cursor is not one this source issued for the works of this machine. Next step: ${CURSOR_INVALID_NEXT}`
+const SOURCE_UNKNOWN_NEXT = 'Call it with source "works", or without a source.'
+const SOURCE_UNKNOWN_ERROR = `SOURCE_UNKNOWN: boxd has no source named other. Next step: ${SOURCE_UNKNOWN_NEXT}`
 const previousDay = new Date(FROZEN_NOW)
 previousDay.setDate(previousDay.getDate() - 1)
 const RECONCILE_DAY = `${previousDay.getFullYear()}-${String(previousDay.getMonth() + 1).padStart(2, "0")}-${String(previousDay.getDate()).padStart(2, "0")}`
@@ -220,6 +227,30 @@ async function rpcDoor(
   return { ...outcome, asks }
 }
 
+/** A refusal that must leave the complete provider, ledger tree and attempt trace untouched. */
+async function expectRefusedWithoutEffect(
+  host: Host,
+  sessionID: string,
+  method: string,
+  input: Record<string, unknown>,
+  expectedError: string,
+  expectedData: unknown
+): Promise<DoorOutcome> {
+  const providerBefore = providerStateOf(host)
+  const ledgerBefore = ledgerTreeOf()
+  const spawnCount = host.boxd.fake.spawns().length
+  const refused = await rpcDoor(host, sessionID, method, input, "reject")
+  expect(refused.ok).toBe(false)
+  expect(refused.error).toBe(expectedError)
+  if (expectedData === undefined) expect(refused.data).toBeUndefined()
+  else expect(refused.data).toEqual(expectedData)
+  expect(refused.asks).toEqual([])
+  expect(spawnViews(spawnsSince(host, spawnCount))).toEqual([])
+  expect(providerStateOf(host)).toEqual(providerBefore)
+  expect(ledgerTreeOf()).toEqual(ledgerBefore)
+  return refused
+}
+
 async function planAction(host: Host, sessionID: string, method: string, input: Record<string, unknown>): Promise<string> {
   const planned = await rpcDoor(host, sessionID, `plan_${method}`, input, "reject")
   expect(planned.ok, `${method} plan: ${String(planned.error)}`).toBe(true)
@@ -305,6 +336,7 @@ function spawnView(spawn: Spawn): unknown {
     bin: spawn.bin,
     argv: [...spawn.argv],
     ...(spawn.action === undefined ? {} : { action: spawn.action }),
+    ...(spawn.stdin === undefined ? {} : { stdin: spawn.stdin }),
     code: spawn.code,
     ended: Number.isFinite(spawn.endedAt)
   }
@@ -365,7 +397,8 @@ async function exerciseProtected(
     const spawnCount = host.boxd.fake.spawns().length
     const refused = await rpcDoor(host, sessionID, method, { planId: declinedPlan }, "reject")
     expect(refused.ok, `${method} decline ${round}`).toBe(false)
-    expect(String(refused.error), `${method} decline ${round}`).toContain("PERMISSION_DENIED")
+    expect(refused.error, `${method} decline ${round} exact refusal`).toBe(declineError(method))
+    expect(refused.data, `${method} decline ${round} refusal data`).toEqual({ code: "PERMISSION_DENIED", next: DECLINE_NEXT })
     expect(refused.asks, `${method} decline ${round} asks`).toHaveLength(1)
     expect(spawnViews(spawnsSince(host, spawnCount)), `${method} decline ${round} spawns`).toEqual([])
     expect(providerStateOf(host), `${method} decline ${round} provider`).toEqual(providerBefore)
@@ -498,10 +531,14 @@ describe("the byte-checked packed Boxd entry over the simulated host", () => {
       expect(typeof owner?.label).toBe("string")
       const tools = (await host.probe().tool.list()).filter((tool) => tool.options?.namespace === "boxd")
       expect(tools.map((tool) => tool.id).sort()).toEqual(Object.keys(manifest.methods).map((method) => `boxd_${method}`).sort())
-      const withAccount = await rpcDoor(host, sessionID, "plan_submit", { workId: "packed-alpha", text: "Account prompt.", account: "default" }, "reject")
-      expect(withAccount.ok).toBe(false)
-      expect(String(withAccount.error)).toMatch(/account/i)
-      expect(withAccount.asks).toEqual([])
+      await expectRefusedWithoutEffect(
+        host,
+        sessionID,
+        "plan_submit",
+        { workId: "packed-alpha", text: "Account prompt.", account: "default" },
+        'input: Unrecognized key: "account"',
+        undefined
+      )
 
       // Full independent provider, persisted work and file-tree observations for every action. The initial provider
       // snapshot is taken before the first action; every later expected state is built from it plus the exact known
@@ -510,6 +547,25 @@ describe("the byte-checked packed Boxd entry over the simulated host", () => {
       executionCallIds.clear()
       const initialProvider = providerStateOf(host) as ProviderSnapshot
       const guestSource = resolve(entry, "..", "..", "guest", "guest.py")
+      const guestHelperSha256 = createHash("sha256").update(readFileSync(guestSource)).digest("hex")
+      expect(guestHelperSha256).toMatch(/^[0-9a-f]{64}$/)
+      const stdinSetup = (workId: string) =>
+        JSON.stringify({ action: "setup", helper: guestHelperSha256, directory: `/home/boxd/work/${workId}`, env: [], secrets: [], opencode: "2.6.7" })
+      const stdinUpgrade = JSON.stringify({ action: "upgrade", helper: guestHelperSha256, version: "2.6.7" })
+      const stdinScrub = JSON.stringify({ action: "scrub", helper: guestHelperSha256 })
+      const stdinPrompt = JSON.stringify({
+        action: "prompt",
+        helper: guestHelperSha256,
+        directory: "/home/boxd/work/packed-alpha",
+        sessionId: null,
+        title: "packed-alpha",
+        text: "Review the packed entry.",
+        delivery: "queue"
+      })
+      const stdinExport = JSON.stringify({ action: "export", helper: guestHelperSha256, rootId: "ses_guest_root" })
+      const stdinGit = (workId: string, rootId?: string) =>
+        JSON.stringify({ action: "git", helper: guestHelperSha256, directory: `/home/boxd/work/${workId}`, ...(rootId === undefined ? {} : { rootId }) })
+      const stdinPhase = JSON.stringify({ action: "phase", sessionId: "ses_guest_root" })
       const exportFileOnLaptop = join(ledgerRoot, "v1", "works", "packed-alpha", "exports", "ses_guest_root.json")
       const exportStagingDir = `${join(ledgerRoot, "v1", "works", "packed-alpha", "exports")}/`
       const exportText = JSON.stringify({
@@ -521,14 +577,20 @@ describe("the byte-checked packed Boxd entry over the simulated host", () => {
       })
       const exportBytes = Buffer.byteLength(exportText)
       const exportSha = createHash("sha256").update(exportText).digest("hex")
+      const expectedEvents: Array<Record<string, unknown>> = []
+      const expectedReservations = new Map<string, Record<string, unknown>>()
+      const addEvent = (event: Record<string, unknown>): void => {
+        expectedEvents.push({ seq: expectedEvents.length + 1, at: FIXED_TIME, ...event })
+      }
       let repoHead = ""
       let repoBranch = ""
       let builderName = ""
 
-      const attempt = (bin: "boxd" | "opencode", argv: readonly string[], extra: { readonly action?: string; readonly code?: number } = {}) => ({
+      const attempt = (bin: "boxd" | "opencode", argv: readonly string[], extra: { readonly action?: string; readonly code?: number; readonly stdin?: string } = {}) => ({
         bin,
         argv: [...argv],
         ...(extra.action === undefined ? {} : { action: extra.action }),
+        ...(extra.stdin === undefined ? {} : { stdin: extra.stdin }),
         code: extra.code ?? 0,
         ended: true
       })
@@ -557,31 +619,85 @@ describe("the byte-checked packed Boxd entry over the simulated host", () => {
         })
         expect(actual as unknown).toEqual(expected.map((item) => ({ call: "<call>", ...item })))
       }
+      const expectedReservationFor = (usage: Record<string, unknown>): Record<string, unknown> | undefined => {
+        const reservation = usage["reservation"] as { readonly id?: unknown; readonly state?: unknown; readonly recorded?: unknown } | null | undefined
+        if (reservation === null || reservation === undefined) return undefined
+        if (reservation.state !== "retained-uncertain" || typeof reservation.id !== "string" || reservation.recorded !== true) return undefined
+        const operations = Array.isArray(usage["operations"]) ? (usage["operations"] as Array<Record<string, unknown>>) : []
+        return {
+          format: 1,
+          callId: reservation.id,
+          state: "retained-uncertain",
+          at: FIXED_TIME,
+          operations: operations.map((operation) => {
+            const out: Record<string, unknown> = { kind: operation["kind"] }
+            for (const key of ["workId", "machine", "region", "size", "hoursMax", "hourlyMaximum"]) {
+              if (operation[key] !== undefined) out[key] = operation[key]
+            }
+            return out
+          }),
+          rates: usage["rates"],
+          rateProvenance: usage["rateProvenance"],
+          estimate: usage["estimate"],
+          measured: usage["measured"],
+          next: 'Reconcile the next closed local day with boxd_status({ include: ["cost"], day: "<YYYY-MM-DD>" }) once boxd marks that day\'s usage complete; do not retry the paid operation.'
+        }
+      }
       const expectReply = (result: ProtectedResult, receipt: Record<string, unknown>, usage?: unknown): void => {
         expect(result.receipt).toEqual(receipt)
         expect(result.approved.output).toEqual({
           output: { input: result.input, receipt, ...(usage === undefined ? {} : { usage }) },
           trust: "untrusted"
         })
+        if (usage !== undefined && typeof usage === "object" && usage !== null) {
+          const expectedReservation = expectedReservationFor(usage as Record<string, unknown>)
+          if (expectedReservation !== undefined) expectedReservations.set(String(expectedReservation["callId"]), expectedReservation)
+        }
+      }
+      const savedStateOf = (record: Record<string, unknown>): "fresh" | "stale" | "none" => {
+        const saved = record["saved"] as { readonly complete?: unknown; readonly at?: unknown } | undefined
+        if (saved === undefined || saved === null) return "none"
+        if (saved.complete !== true) return "stale"
+        const last = record["lastSubmit"] as { readonly at?: unknown } | undefined
+        if (typeof last?.at === "string" && typeof saved.at === "string" && saved.at < last.at) return "stale"
+        return "fresh"
       }
       const expectLedger = (expectedWorks: Readonly<Record<string, Record<string, unknown>>>, exports: readonly string[] = []): void => {
         const tree = ledgerTreeOf()
         const paths = ["ledger-id", "v1", "v1/events.jsonl", "v1/index.json", "v1/spend-reservations", "v1/works"]
         for (const id of reservationIds) paths.push(`v1/spend-reservations/${encodeURIComponent(id)}.json`)
+        const expectedIndexWorks: Record<string, unknown> = {}
         for (const [id, record] of Object.entries(expectedWorks).sort(([left], [right]) => left.localeCompare(right))) {
           paths.push(`v1/works/${id}`, `v1/works/${id}/work.json`)
           const entry = tree[`v1/works/${id}/work.json`] as { readonly text: string } | undefined
           expect(entry, `${id} work.json`).toBeDefined()
           expect(JSON.parse(entry!.text)).toEqual(record)
+          const hours = record["hours"] as { readonly phase?: unknown } | undefined
+          expectedIndexWorks[id] = {
+            state: record["state"],
+            region: record["region"],
+            phase: record["state"] === "closed" ? "closed" : (hours?.phase ?? null),
+            saved: savedStateOf(record),
+            mtimeMs: statSync(join(ledgerRoot, "v1", "works", id, "work.json")).mtimeMs
+          }
           if (exports.includes(id)) {
             paths.push(`v1/works/${id}/exports`, `v1/works/${id}/exports/ses_guest_root.json`)
             expect(tree[`v1/works/${id}/exports/ses_guest_root.json`]).toEqual({ kind: "file", bytes: exportBytes, sha256: exportSha, text: exportText })
           }
         }
         expect(Object.keys(tree).sort()).toEqual([...new Set(paths)].sort())
+        expect(JSON.parse((tree["v1/index.json"] as { readonly text: string }).text)).toEqual({ format: 1, works: expectedIndexWorks })
+        const eventLines = (tree["v1/events.jsonl"] as { readonly text: string }).text
+          .split("\n")
+          .filter((line) => line !== "")
+          .map((line) => JSON.parse(line) as Record<string, unknown>)
+        expect(eventLines).toEqual(expectedEvents)
+        expect(reservationIds.slice().sort()).toEqual([...expectedReservations.keys()].sort())
         for (const id of reservationIds) {
           const parsed = JSON.parse((tree[`v1/spend-reservations/${encodeURIComponent(id)}.json`] as { readonly text: string }).text) as Record<string, unknown>
-          expect(parsed).toMatchObject({ format: 1, callId: id, state: "retained-uncertain", at: FIXED_TIME })
+          const expectedReservation = expectedReservations.get(id)
+          expect(expectedReservation, `expected reservation ${id}`).toBeDefined()
+          expect(parsed).toEqual(expectedReservation!)
         }
       }
       const expectProvider = (
@@ -785,11 +901,13 @@ describe("the byte-checked packed Boxd entry over the simulated host", () => {
           attempt("boxd", ["machine", "list", "--region", "all", "--json"]),
           attempt("boxd", ["snapshots", "list", "--region", "all", "--json"]),
           attempt("boxd", ["machine", "new", "oc-packed-alpha", "--region", "fra", "--from-snapshot", "oc-golden-2.6.7-2x8", "--label", `ledger=${FIXED_LEDGER_ID}`, "--label", "owner=boxd", "--label", "role=session", "--label", "work=packed-alpha", "--auto-suspend-timeout", "0", "--auto-hibernate-timeout", "7200", "--idle-ignore-outbound=off", "--json"]),
-          attempt("boxd", ["machine", "exec", "oc-packed-alpha", "--region", "fra", "--timeout", "28", "--", "python3 /home/boxd/.boxd-plugin/guest.py"], { action: "setup", code: 2 }),
+          attempt("boxd", ["machine", "exec", "oc-packed-alpha", "--region", "fra", "--timeout", "28", "--", "python3 /home/boxd/.boxd-plugin/guest.py"], { action: "setup", code: 2, stdin: stdinSetup("packed-alpha") }),
           attempt("boxd", ["machine", "cp", guestSource, "oc-packed-alpha:/home/boxd/.boxd-plugin-upload.py", "--region", "fra"]),
-          attempt("boxd", ["machine", "exec", "oc-packed-alpha", "--region", "fra", "--timeout", "28", "--", "python3 /home/boxd/.boxd-plugin-upload.py --install"], { action: "setup" })
+          attempt("boxd", ["machine", "exec", "oc-packed-alpha", "--region", "fra", "--timeout", "28", "--", "python3 /home/boxd/.boxd-plugin-upload.py --install"], { action: "setup", stdin: stdinSetup("packed-alpha") })
         ])
         expectProvider(host!, { machines: [alphaMachine()], snapshots: baseSnapshots(), nextId: 1, guest: guestAt("empty") })
+        addEvent({ workId: "packed-alpha", from: null, to: "creating" })
+        addEvent({ workId: "packed-alpha", from: "creating", to: "ready", warm: false, readySeconds: 0 })
         expectLedger({ "packed-alpha": alphaReady() })
       })
 
@@ -822,11 +940,13 @@ describe("the byte-checked packed Boxd entry over the simulated host", () => {
         expectAttempts(spawns, approved, [
           attempt("boxd", ["machine", "list", "--region", "all", "--json"]),
           attempt("boxd", ["machine", "new", "oc-packed-beta", "--region", "nyc", "--from-snapshot", "oc-golden-2.6.7-2x8", "--label", `ledger=${FIXED_LEDGER_ID}`, "--label", "owner=boxd", "--label", "role=session", "--label", "work=packed-beta", "--auto-suspend-timeout", "0", "--auto-hibernate-timeout", "7200", "--idle-ignore-outbound=off", "--json"]),
-          attempt("boxd", ["machine", "exec", "oc-packed-beta", "--region", "nyc", "--timeout", "28", "--", "python3 /home/boxd/.boxd-plugin/guest.py"], { action: "setup", code: 2 }),
+          attempt("boxd", ["machine", "exec", "oc-packed-beta", "--region", "nyc", "--timeout", "28", "--", "python3 /home/boxd/.boxd-plugin/guest.py"], { action: "setup", code: 2, stdin: stdinSetup("packed-beta") }),
           attempt("boxd", ["machine", "cp", guestSource, "oc-packed-beta:/home/boxd/.boxd-plugin-upload.py", "--region", "nyc"]),
-          attempt("boxd", ["machine", "exec", "oc-packed-beta", "--region", "nyc", "--timeout", "28", "--", "python3 /home/boxd/.boxd-plugin-upload.py --install"], { action: "setup" })
+          attempt("boxd", ["machine", "exec", "oc-packed-beta", "--region", "nyc", "--timeout", "28", "--", "python3 /home/boxd/.boxd-plugin-upload.py --install"], { action: "setup", stdin: stdinSetup("packed-beta") })
         ])
         expectProvider(host!, { machines: [alphaMachine(), betaMachine()], snapshots: baseSnapshots(), nextId: 2, guest: guestAt("empty") })
+        addEvent({ workId: "packed-beta", from: null, to: "creating" })
+        addEvent({ workId: "packed-beta", from: "creating", to: "ready", warm: false, readySeconds: 0 })
         expectLedger({ "packed-alpha": alphaReady(), "packed-beta": betaReady() })
       })
 
@@ -852,10 +972,10 @@ describe("the byte-checked packed Boxd entry over the simulated host", () => {
         expectReply(result, expectedReceipt, expectedUsage)
         expectAttempts(spawns, approved, [
           attempt("boxd", ["machine", "new", "<golden-builder>", "--region", "fra", "--vcpu", "2", "--label", "role=golden-builder", "--delete-after", "2h", "--json"]),
-          attempt("boxd", ["machine", "exec", "<golden-builder>", "--region", "fra", "--timeout", "178", "--", "python3 /home/boxd/.boxd-plugin/guest.py"], { action: "upgrade", code: 2 }),
+          attempt("boxd", ["machine", "exec", "<golden-builder>", "--region", "fra", "--timeout", "178", "--", "python3 /home/boxd/.boxd-plugin/guest.py"], { action: "upgrade", code: 2, stdin: stdinUpgrade }),
           attempt("boxd", ["machine", "cp", guestSource, "<golden-builder>:/home/boxd/.boxd-plugin-upload.py", "--region", "fra"]),
-          attempt("boxd", ["machine", "exec", "<golden-builder>", "--region", "fra", "--timeout", "178", "--", "python3 /home/boxd/.boxd-plugin-upload.py --install"], { action: "upgrade" }),
-          attempt("boxd", ["machine", "exec", "<golden-builder>", "--region", "fra", "--timeout", "28", "--", "python3 /home/boxd/.boxd-plugin/guest.py"], { action: "scrub" }),
+          attempt("boxd", ["machine", "exec", "<golden-builder>", "--region", "fra", "--timeout", "178", "--", "python3 /home/boxd/.boxd-plugin-upload.py --install"], { action: "upgrade", stdin: stdinUpgrade }),
+          attempt("boxd", ["machine", "exec", "<golden-builder>", "--region", "fra", "--timeout", "28", "--", "python3 /home/boxd/.boxd-plugin/guest.py"], { action: "scrub", stdin: stdinScrub }),
           attempt("boxd", ["snapshots", "save", "vm_0003", "oc-golden-2.6.7-2x8", "--region", "fra", "--json"]),
           attempt("boxd", ["machine", "get", "<golden-builder>", "--region", "fra", "--json"]),
           attempt("boxd", ["machine", "remove", "vm_0003", "-y", "--region", "fra", "--json"]),
@@ -897,11 +1017,12 @@ describe("the byte-checked packed Boxd entry over the simulated host", () => {
         expectAttempts(spawns, approved, [
           attempt("boxd", ["machine", "list", "--region", "all", "--json"]),
           attempt("boxd", ["machine", "get", "oc-packed-alpha", "--region", "fra", "--json"]),
-          attempt("boxd", ["machine", "exec", "oc-packed-alpha", "--region", "fra", "--timeout", "28", "--", "python3 /home/boxd/.boxd-plugin/guest.py"], { action: "prompt" })
+          attempt("boxd", ["machine", "exec", "oc-packed-alpha", "--region", "fra", "--timeout", "28", "--", "python3 /home/boxd/.boxd-plugin/guest.py"], { action: "prompt", stdin: stdinPrompt })
         ])
         alphaGuestSession = String(result.receipt["sessionId"])
         expect(alphaGuestSession).toBe("ses_guest_root")
         expectProvider(host!, { machines: [alphaMachine(), betaMachine(), builderMachine()], snapshots: goldenSnapshots(), nextId: 3, guest: guestAt("busy") })
+        addEvent({ workId: "packed-alpha", from: null, to: "busy" })
         expectLedger({ "packed-alpha": alphaSubmitted(), "packed-beta": betaReady() })
       })
       host.guest.complete(alphaGuestSession)
@@ -920,9 +1041,9 @@ describe("the byte-checked packed Boxd entry over the simulated host", () => {
         expectReply(result, expectedReceipt, UNCHARGED_USAGE)
         expectAttempts(spawns, approved, [
           attempt("boxd", ["machine", "get", "oc-packed-alpha", "--region", "fra", "--json"]),
-          attempt("boxd", ["machine", "exec", "oc-packed-alpha", "--region", "fra", "--timeout", "28", "--", "python3 /home/boxd/.boxd-plugin/guest.py"], { action: "export" }),
+          attempt("boxd", ["machine", "exec", "oc-packed-alpha", "--region", "fra", "--timeout", "28", "--", "python3 /home/boxd/.boxd-plugin/guest.py"], { action: "export", stdin: stdinExport }),
           attempt("boxd", ["machine", "cp", "oc-packed-alpha:/home/boxd/.boxd-plugin/exports/ses_guest_root.json", "<staged-export>", "--region", "fra"]),
-          attempt("boxd", ["machine", "exec", "oc-packed-alpha", "--region", "fra", "--timeout", "28", "--", "python3 /home/boxd/.boxd-plugin/guest.py"], { action: "git" }),
+          attempt("boxd", ["machine", "exec", "oc-packed-alpha", "--region", "fra", "--timeout", "28", "--", "python3 /home/boxd/.boxd-plugin/guest.py"], { action: "git", stdin: stdinGit("packed-alpha") }),
           attempt("opencode", ["session", "delete", "ses_guest_root", "--standalone"], { code: 1 }),
           attempt("opencode", ["session", "import", exportFileOnLaptop, "--directory", state.work, "--standalone"])
         ])
@@ -946,6 +1067,7 @@ describe("the byte-checked packed Boxd entry over the simulated host", () => {
           attempt("boxd", ["machine", "hibernate", "vm_0001", "--region", "fra", "--json"])
         ])
         expectProvider(host!, { machines: [alphaMachine({ status: "hibernated" }), betaMachine(), builderMachine()], snapshots: goldenSnapshots(), nextId: 3, guest: guestAt("complete"), laptopSessions: laptopSessions() })
+        addEvent({ workId: "packed-alpha", from: null, to: "asleep", asleepBy: "boxd_sleep" })
         expectLedger({ "packed-alpha": alphaSlept(), "packed-beta": betaReady() }, ["packed-alpha"])
       })
 
@@ -980,11 +1102,12 @@ describe("the byte-checked packed Boxd entry over the simulated host", () => {
         expectAttempts(spawns, approved, [
           attempt("boxd", ["machine", "get", "oc-packed-alpha", "--region", "fra", "--json"]),
           attempt("boxd", ["machine", "wake", "vm_0001", "--region", "fra", "--json"]),
-          attempt("boxd", ["machine", "exec", "oc-packed-alpha", "--region", "fra", "--timeout", "28", "--", "python3 /home/boxd/.boxd-plugin/guest.py"], { action: "setup" }),
+          attempt("boxd", ["machine", "exec", "oc-packed-alpha", "--region", "fra", "--timeout", "28", "--", "python3 /home/boxd/.boxd-plugin/guest.py"], { action: "setup", stdin: stdinSetup("packed-alpha") }),
           attempt("boxd", ["machine", "list", "--region", "all", "--json"]),
-          attempt("boxd", ["machine", "exec", "oc-packed-alpha", "--region", "fra", "--timeout", "8", "--", "python3 /home/boxd/.boxd-plugin/guest.py"], { action: "phase" })
+          attempt("boxd", ["machine", "exec", "oc-packed-alpha", "--region", "fra", "--timeout", "8", "--", "python3 /home/boxd/.boxd-plugin/guest.py"], { action: "phase", stdin: stdinPhase })
         ])
         expectProvider(host!, { machines: [alphaMachine({ downPolls: 0 }), betaMachine(), builderMachine()], snapshots: goldenSnapshots(), nextId: 3, guest: guestAt("complete"), laptopSessions: laptopSessions() })
+        addEvent({ workId: "packed-alpha", from: "asleep", to: "idle", warm: false })
         expectLedger({ "packed-alpha": alphaResumed(), "packed-beta": betaReady() }, ["packed-alpha"])
       })
 
@@ -1031,16 +1154,17 @@ describe("the byte-checked packed Boxd entry over the simulated host", () => {
         expectAttempts(spawns, approved, [
           attempt("boxd", ["machine", "list", "--region", "all", "--json"]),
           attempt("boxd", ["machine", "get", "oc-packed-beta", "--region", "nyc", "--json"]),
-          attempt("boxd", ["machine", "exec", "oc-packed-beta", "--region", "nyc", "--timeout", "28", "--", "python3 /home/boxd/.boxd-plugin/guest.py"], { action: "git" }),
+          attempt("boxd", ["machine", "exec", "oc-packed-beta", "--region", "nyc", "--timeout", "28", "--", "python3 /home/boxd/.boxd-plugin/guest.py"], { action: "git", stdin: stdinGit("packed-beta") }),
           attempt("boxd", ["machine", "get", "vm_0002", "--region", "nyc", "--json"]),
           attempt("boxd", ["machine", "get", "oc-packed-beta", "--region", "nyc", "--json"]),
           attempt("boxd", ["machine", "rename", "vm_0002", "oc-packed-gamma", "-y", "--region", "nyc", "--json"]),
           attempt("boxd", ["machine", "get", "oc-packed-gamma", "--region", "nyc", "--json"]),
           attempt("boxd", ["machine", "label", "set", "vm_0002", "work", "packed-gamma", "--region", "nyc"]),
           attempt("boxd", ["machine", "get", "oc-packed-gamma", "--region", "nyc", "--json"]),
-          attempt("boxd", ["machine", "exec", "oc-packed-gamma", "--region", "nyc", "--timeout", "28", "--", "python3 /home/boxd/.boxd-plugin/guest.py"], { action: "setup" })
+          attempt("boxd", ["machine", "exec", "oc-packed-gamma", "--region", "nyc", "--timeout", "28", "--", "python3 /home/boxd/.boxd-plugin/guest.py"], { action: "setup", stdin: stdinSetup("packed-gamma") })
         ])
         expectProvider(host!, { machines: [alphaMachine({ downPolls: 0 }), gammaMachine({ agentSilent: false }), builderMachine()], snapshots: goldenSnapshots(), nextId: 3, guest: guestAt("complete"), laptopSessions: laptopSessions() })
+        addEvent({ workId: "packed-beta", from: "ready", to: "closed" })
         expectLedger({ "packed-alpha": alphaResumed(), "packed-beta": betaClosed(), "packed-gamma": gammaReady() }, ["packed-alpha"])
       })
 
@@ -1051,10 +1175,11 @@ describe("the byte-checked packed Boxd entry over the simulated host", () => {
         expectReply(result, expectedReceipt)
         expectAttempts(spawns, approved, [
           attempt("boxd", ["machine", "get", "oc-packed-alpha", "--region", "fra", "--json"]),
-          attempt("boxd", ["machine", "exec", "oc-packed-alpha", "--region", "fra", "--timeout", "28", "--", "python3 /home/boxd/.boxd-plugin/guest.py"], { action: "git" }),
+          attempt("boxd", ["machine", "exec", "oc-packed-alpha", "--region", "fra", "--timeout", "28", "--", "python3 /home/boxd/.boxd-plugin/guest.py"], { action: "git", stdin: stdinGit("packed-alpha", "ses_guest_root") }),
           attempt("boxd", ["machine", "remove", "vm_0001", "-y", "--region", "fra", "--json"])
         ])
         expectProvider(host!, { machines: [alphaMachine({ status: "destroyed", downPolls: 0 }), gammaMachine({ agentSilent: false }), builderMachine()], snapshots: goldenSnapshots(), nextId: 3, guest: guestAt("complete"), laptopSessions: laptopSessions() })
+        addEvent({ workId: "packed-alpha", from: "asleep", to: "closed" })
         expectLedger({ "packed-alpha": alphaClosed(), "packed-beta": betaClosed(), "packed-gamma": gammaReady() }, ["packed-alpha"])
       })
 
@@ -1066,9 +1191,21 @@ describe("the byte-checked packed Boxd entry over the simulated host", () => {
       const settling = await startHost({ state, entry, options })
       await settleBackground(settling)
       await settling.close()
+      const lifeCost = { day: "life", seconds: { ...ZERO_SECONDS }, amount: 0, currency: "EUR", ratesSource: "public" }
+      addEvent({ workId: "packed-alpha", from: "closed", to: "closed", cost: { ...lifeCost, seconds: { ...ZERO_SECONDS } } })
+      addEvent({ workId: "packed-beta", from: "closed", to: "closed", cost: { ...lifeCost, seconds: { ...ZERO_SECONDS } } })
       const seed = new Ledger(ledgerRoot, { now: () => new Date("2030-01-01T00:00:00.000Z") })
       const walkLines: Array<{ readonly seq: number }> = []
-      for (const event of SEEDED_WALK) walkLines.push(await seed.events.append(event))
+      for (const event of SEEDED_WALK) {
+        const line = await seed.events.append(event)
+        expect(line.seq).toBe(expectedEvents.length + 1)
+        expect(line.at).toBe(event.at)
+        expect(line.workId).toBe(event.workId)
+        expect(line.from).toBe(event.from)
+        expect(line.to).toBe(event.to)
+        expectedEvents.push({ seq: line.seq, at: line.at, workId: line.workId, from: line.from, to: line.to })
+        walkLines.push(line)
+      }
       await seed.dispose()
       const expectedWalk = SEEDED_WALK.flatMap((event, index) => {
         if (Date.parse(event.at) < Date.parse(WALK_SINCE)) return []
@@ -1161,15 +1298,23 @@ describe("the byte-checked packed Boxd entry over the simulated host", () => {
       expect(cursorStateOf(terminal.cursor)).toEqual(page2Cursor)
       const forged = encodeBoundCursor({ plugin: WORKS_BINDING.plugin, source: "works", account: "other" }, { q: 1, t: WALK_SINCE })
       for (const badCursor of [forged, `${page1.cursor}x`]) {
-        const refused = await rpcDoor(pageHost, sessionID, "events_list", { source: "works", cursor: badCursor }, "reject")
-        expect(refused.ok).toBe(false)
-        expect(String(refused.error)).toContain("CURSOR_INVALID")
-        expect(refused.asks).toEqual([])
+        await expectRefusedWithoutEffect(
+          pageHost,
+          sessionID,
+          "events_list",
+          { source: "works", cursor: badCursor },
+          CURSOR_INVALID_ERROR,
+          { code: "CURSOR_INVALID", next: CURSOR_INVALID_NEXT }
+        )
       }
-      const unknownSource = await rpcDoor(pageHost, sessionID, "events_list", { source: "other" }, "reject")
-      expect(unknownSource.ok).toBe(false)
-      expect(String(unknownSource.error)).toContain("SOURCE_UNKNOWN")
-      expect(unknownSource.asks).toEqual([])
+      await expectRefusedWithoutEffect(
+        pageHost,
+        sessionID,
+        "events_list",
+        { source: "other" },
+        SOURCE_UNKNOWN_ERROR,
+        { code: "SOURCE_UNKNOWN", next: SOURCE_UNKNOWN_NEXT }
+      )
       await pageHost.close()
       host = undefined
 

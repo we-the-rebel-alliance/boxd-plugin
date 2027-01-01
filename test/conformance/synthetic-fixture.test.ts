@@ -24,6 +24,7 @@ import { removeRoot, tempRoot } from "../support/temp.js"
 import { canonicalJson, effectProblems, stateProblems } from "./fixture-checks.js"
 import {
   BOXD_EXPECTED_EFFECTS,
+  BOXD_FIXTURE_HELPER_SHA256,
   BOXD_FIXTURE_INPUTS,
   BOXD_FIXTURE_LEDGER,
   BOXD_FIXTURE_NOW,
@@ -97,9 +98,10 @@ const one = (argv: readonly string[], stdin?: string): BoxdFixtureCall => ({
 })
 
 const fresh = createFixtureState()
+expect(BOXD_FIXTURE_HELPER_SHA256).toMatch(/^[0-9a-f]{64}$/)
 const promptStdin = JSON.stringify({
   action: "prompt",
-  helper: "0".repeat(64),
+  helper: BOXD_FIXTURE_HELPER_SHA256,
   directory: "/home/boxd/work/fixture-alpha",
   sessionId: "ses_fixture_alpha",
   title: "Fixture prompt",
@@ -382,7 +384,7 @@ describe("the programmatic Boxd fixture", () => {
         ;(value as unknown as Record<string, unknown>)["inputs"] = Object.freeze({ ...(value["inputs"] as Record<string, unknown>), extra: undefined })
         return Object.freeze(value) as never
       })
-    ).toThrow(/inputs differ/)
+    ).toThrow(/recursively frozen|inputs differ/)
     let getters = 0
     expect(() =>
       createFixture((spec) => {
@@ -398,6 +400,27 @@ describe("the programmatic Boxd fixture", () => {
       })
     ).toThrow(/accessor/)
     expect(getters).toBe(0)
+    for (const field of ["state", "inputs", "expectedEffects", "accounts"]) {
+      let nestedGetters = 0
+      expect(
+        () =>
+          createFixture((spec) => {
+            const value = syntheticProviderFixture(spec)
+            const nested: Record<string, unknown> = {}
+            Object.defineProperty(nested, "trap", {
+              enumerable: true,
+              get() {
+                nestedGetters += 1
+                return { tapped: true }
+              }
+            })
+            Object.freeze(nested)
+            return Object.freeze({ ...value, [field]: nested }) as never
+          }),
+        `${field} nested accessor`
+      ).toThrow(/recursively frozen/)
+      expect(nestedGetters, `${field} nested getter`).toBe(0)
+    }
     reject("changed kind", (value) => ({ ...value, kind: "replacement" }))
     reject("changed options", (value) => ({ ...value, options: Object.freeze({ unrelated: true }) }))
     reject("changed mcpStatus", (value) => ({ ...value, mcpStatus: Object.freeze({ unrelated: true }) }))
@@ -621,6 +644,12 @@ describe("the programmatic Boxd fixture", () => {
       { label: "prompt missing helper", call: one(validSubmit.commands[0]!.argv, JSON.stringify({ ...positiveStdin, helper: undefined })) },
       { label: "prompt null helper", call: one(validSubmit.commands[0]!.argv, JSON.stringify({ ...positiveStdin, helper: null })) },
       { label: "prompt malformed helper", call: one(validSubmit.commands[0]!.argv, JSON.stringify({ ...positiveStdin, helper: "not-a-sha" })) },
+      { label: "prompt wrong well-formed helper", call: one(validSubmit.commands[0]!.argv, JSON.stringify({ ...positiveStdin, helper: "0".repeat(64) })) },
+      { label: "prompt missing stdin", call: one(validSubmit.commands[0]!.argv) },
+      { label: "prompt empty stdin", call: one(validSubmit.commands[0]!.argv, "") },
+      { label: "prompt whitespace stdin", call: one(validSubmit.commands[0]!.argv, "   ") },
+      { label: "ordinary exec with guest stdin", call: one(execArgs("fra", "oc-fixture-exec" as MachineName, "git status", 30, false), promptStdin) },
+      { label: "ordinary exec empty command", call: one(["machine", "exec", "oc-fixture-exec", "--region", "fra", "--timeout", "30", "--", ""]) },
       { label: "prompt missing delivery", call: one(validSubmit.commands[0]!.argv, JSON.stringify({ ...positiveStdin, delivery: undefined })) },
       { label: "prompt wrong delivery", call: one(validSubmit.commands[0]!.argv, JSON.stringify({ ...positiveStdin, delivery: "later" })) },
       { label: "prompt null delivery", call: one(validSubmit.commands[0]!.argv, JSON.stringify({ ...positiveStdin, delivery: null })) },
@@ -711,7 +740,10 @@ describe("the programmatic Boxd fixture", () => {
     expect(malformed.attempts[0]?.error).toBeUndefined()
     expect(malformed.attempts[1]).toMatchObject({ bin: "boxd", argv: validSleepCall.commands[0]!.argv, ok: false })
     expect(malformed.attempts[1]?.error).toContain("unknown field extra")
+    expect(malformed.attempts[1]?.raw).toEqual({ argv: validSleepCall.commands[0]!.argv, extra: true })
+    expect(malformed.attempts[1]?.rawCall).toBe(malformedSecond)
     expect(malformed.attempts[2]).toMatchObject({ bin: "boxd", argv: validDropCall.commands[0]!.argv, ok: false })
+    expect(malformed.attempts[2]?.raw).toEqual(validDropCall.commands[0])
     expect(malformed.attempts[2]?.error).toContain("not attempted")
 
     // A malformed second argv and null stdin are recorded exactly, not dropped or coerced.
@@ -727,6 +759,7 @@ describe("the programmatic Boxd fixture", () => {
     expect(exact.ok).toBe(false)
     expect(exact.attempts).toHaveLength(3)
     expect(exact.attempts[1]).toMatchObject({ bin: "boxd", argv: "not-an-array", stdin: null, ok: false })
+    expect(exact.attempts[1]?.raw).toEqual({ argv: "not-an-array", stdin: null })
     expect(exact.attempts[1]?.error).toContain("non-empty string argv")
     expect(exact.attempts[0]?.ok).toBe(true)
     expect(exact.attempts[2]?.error).toContain("not attempted")
@@ -767,13 +800,51 @@ describe("the programmatic Boxd fixture", () => {
     expect(canonicalJson(preserved.state)).toBe(canonicalJson(initial))
 
     // Envelope rejection still records every supplied CLI attempt before validation with its exact raw fields.
-    const foreign = await attempt({ ...malformedSecond, bin: "opencode" } as BoxdFixtureCall, { state: initial })
+    const foreignCall = { ...malformedSecond, bin: "opencode" } as BoxdFixtureCall
+    const foreign = await attempt(foreignCall, { state: initial })
     expect(foreign.ok).toBe(false)
     expect(foreign.attempts).toHaveLength(3)
     expect(foreign.attempts.map((entryAttempt) => entryAttempt.bin)).toEqual(["opencode", "opencode", "opencode"])
+    expect(foreign.attempts.map((entryAttempt) => entryAttempt.raw)).toEqual([...malformedSecond.commands])
+    expect(foreign.attempts.every((entryAttempt) => entryAttempt.rawCall === foreignCall)).toBe(true)
     expect(foreign.attempts.every((entryAttempt) => !entryAttempt.ok)).toBe(true)
     expect(foreign.effects).toEqual([])
     expect(canonicalJson(foreign.state)).toBe(canonicalJson(initial))
+
+    // A failed guest prompt keeps the complete raw stdin, raw command and raw call beside its outcome.
+    const validSubmit = actionCalls.find((entry) => entry.commit === "submit")!.call
+    const wrongHelperStdin = JSON.stringify({ ...JSON.parse(promptStdin), helper: "0".repeat(64) })
+    const wrongHelperCall = one(validSubmit.commands[0]!.argv, wrongHelperStdin)
+    const wrongHelper = await attempt(wrongHelperCall, { state: initial })
+    expect(wrongHelper.ok).toBe(false)
+    expect(wrongHelper.effects).toEqual([])
+    expect(canonicalJson(wrongHelper.state)).toBe(canonicalJson(initial))
+    expect(wrongHelper.attempts).toEqual([
+      expect.objectContaining({
+        bin: "boxd",
+        argv: validSubmit.commands[0]!.argv,
+        stdin: wrongHelperStdin,
+        raw: { argv: validSubmit.commands[0]!.argv, stdin: wrongHelperStdin },
+        rawCall: wrongHelperCall,
+        ok: false,
+        error: expect.stringContaining("exact packed guest.py sha256")
+      })
+    ])
+    const missingStdinCall = one(validSubmit.commands[0]!.argv)
+    const missingStdinOutcome = await attempt(missingStdinCall, { state: initial })
+    expect(missingStdinOutcome.ok).toBe(false)
+    expect(missingStdinOutcome.effects).toEqual([])
+    expect(canonicalJson(missingStdinOutcome.state)).toBe(canonicalJson(initial))
+    expect(missingStdinOutcome.attempts).toEqual([
+      {
+        bin: "boxd",
+        argv: validSubmit.commands[0]!.argv,
+        raw: { argv: validSubmit.commands[0]!.argv },
+        rawCall: missingStdinCall,
+        ok: false,
+        error: expect.stringContaining("needs its JSON request on stdin")
+      }
+    ])
   })
 
   test("proves exact cursor pages against a complete seeded walk, original filter and terminal continuation after another reopen", async () => {

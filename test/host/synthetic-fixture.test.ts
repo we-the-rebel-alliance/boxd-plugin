@@ -1,9 +1,10 @@
 // The byte-checked packed Boxd entry on OpenCode 2.6.7's embedded host. The packed tarball is produced here under the
-// supplied disposable TMPDIR (or HOME), never beside it, then a fresh child test process with its own HOME, TMPDIR and
-// ledger inside that root runs the whole genuine-RPC, all-nine-actions, two-profile, permission, replay, persisted-state
-// and durable-cursor scenario. Using a child process keeps Bun's startup HOME and the packed plugin's ledger independent
-// of every earlier suite's removed temp directories, and ensures this file never writes a provider ledger outside its
-// own scratch lifetime. No real Boxd CLI, machine, session, provider or credential is involved.
+// supplied disposable TMPDIR (or the system temp directory when none is supplied), never beside it, then a fresh child
+// test process with its own HOME, TMPDIR and ledger inside that root runs the whole genuine-RPC, all-nine-actions,
+// two-profile, permission, replay, persisted-state and durable-cursor scenario. Using a child process keeps Bun's
+// startup HOME and the packed plugin's ledger independent of every earlier suite's removed temp directories, and
+// ensures this file never writes a provider ledger outside its own scratch lifetime. No real Boxd CLI, machine,
+// session, provider or credential is involved.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
@@ -15,14 +16,14 @@ const REPO = realpathSync(join(import.meta.dir, "..", ".."))
 const PACKED_SHA256 = "1f6f0044af76f689a440c38921c15a9aed18d77cb2de4f7de93f87e43d82337d"
 const DRIVER = join(REPO, "test", "support", "packed-boxd-host.test.ts")
 
-/** Use the supplied disposable TMPDIR or HOME as the only scratch base, falling back to the system temp only when absent. */
+/** Use the supplied disposable TMPDIR as the only scratch base, falling back to the system temp only when absent. */
 function scratchBase(): string {
-  for (const candidate of [process.env["TMPDIR"], process.env["HOME"]]) {
+  for (const candidate of [process.env["BOXD_HOST_BASE"], process.env["TMPDIR"]]) {
     if (candidate === undefined || candidate === "" || !isAbsolute(candidate)) continue
     try {
       if (existsSync(candidate) && statSync(candidate).isDirectory()) return realpathSync(candidate)
     } catch {
-      // Try the next supplied disposable location.
+      // Try the next supplied disposable location; earlier host suites may have removed one temp root.
     }
   }
   return realpathSync(tmpdir())

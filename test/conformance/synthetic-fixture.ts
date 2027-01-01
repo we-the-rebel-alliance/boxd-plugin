@@ -16,6 +16,7 @@
  * no real machine, session, provider or credential.
  */
 import { createHash } from "node:crypto"
+import { readFileSync } from "node:fs"
 import { isDeepStrictEqual } from "node:util"
 import {
   type SyntheticAsk,
@@ -34,6 +35,8 @@ import { sameJson } from "./fixture-checks.js"
 export const BOXD_FIXTURE_NOW = Date.parse("2026-11-16T10:00:00.000Z")
 /** The plugin's own fixed ledger id in created machine labels, never a real ledger's id. */
 export const BOXD_FIXTURE_LEDGER = "236a236236"
+/** The exact sha256 digest of the packaged guest helper this fixture simulates; a prompt requires it verbatim. */
+export const BOXD_FIXTURE_HELPER_SHA256 = createHash("sha256").update(readFileSync(new URL("../../guest/guest.py", import.meta.url))).digest("hex")
 /** The two sibling synthetic work profiles: no account aliases exist because the plugin declares none. */
 export const BOXD_FIXTURE_WORK_PROFILES = ["fixture-alpha", "fixture-beta"] as const
 
@@ -411,7 +414,8 @@ function validateFixtureResult(
 ): readonly string[] {
   if (typeof result !== "object" || result === null || Array.isArray(result)) return ["the injected factory returned no synthetic provider fixture"]
   const problems: string[] = []
-  if (!frozenPublic(result)) problems.push("the result is not recursively frozen with exact own data descriptors")
+  const publicFrozen = frozenPublic(result)
+  if (!publicFrozen) problems.push("the result is not recursively frozen with exact own data descriptors")
   const allowed = new Set<string>([...FIXTURE_REQUIRED_FIELDS, ...FIXTURE_OPTIONAL_FIELDS])
   for (const key of Reflect.ownKeys(result)) {
     if (typeof key !== "string") problems.push(`the result carries a symbol field ${key.description ?? key.toString()}`)
@@ -436,15 +440,19 @@ function validateFixtureResult(
   const value = (key: string): unknown => data.get(key)
   if (value("kind") !== "synthetic-provider-fixture") problems.push("kind is not synthetic-provider-fixture")
   if (value("plugin") !== reference.plugin) problems.push(`plugin is ${String(value("plugin"))}, not ${reference.plugin}`)
-  if (!isDeepStrictEqual(value("accounts"), reference.accounts)) problems.push("accounts differ from the account-free reference")
-  if (!isDeepStrictEqual(value("state"), reference.state)) problems.push("state differs from the pre-injection reference")
-  if (!isDeepStrictEqual(value("inputs"), reference.inputs)) problems.push("inputs differ from the pre-injection reference")
-  if (!isDeepStrictEqual(value("expectedEffects"), reference.expectedEffects)) problems.push("expectedEffects differ from the pre-injection reference")
-  if (data.has("options")) {
-    if (!isDeepStrictEqual(value("options"), expected.options)) problems.push("options differ from the expected fixture controls")
-  }
-  if (data.has("mcpStatus")) {
-    if (!isDeepStrictEqual(value("mcpStatus"), expected.mcpStatus)) problems.push("mcpStatus differ from the expected fixture controls")
+  // Deep comparison can walk nested getters. It is safe only once every nested public property is proven to be an
+  // enumerable frozen data property; otherwise the descriptor rejection above is the refusal and nothing is read.
+  if (publicFrozen) {
+    if (!isDeepStrictEqual(value("accounts"), reference.accounts)) problems.push("accounts differ from the account-free reference")
+    if (!isDeepStrictEqual(value("state"), reference.state)) problems.push("state differs from the pre-injection reference")
+    if (!isDeepStrictEqual(value("inputs"), reference.inputs)) problems.push("inputs differ from the pre-injection reference")
+    if (!isDeepStrictEqual(value("expectedEffects"), reference.expectedEffects)) problems.push("expectedEffects differ from the pre-injection reference")
+    if (data.has("options")) {
+      if (!isDeepStrictEqual(value("options"), expected.options)) problems.push("options differ from the expected fixture controls")
+    }
+    if (data.has("mcpStatus")) {
+      if (!isDeepStrictEqual(value("mcpStatus"), expected.mcpStatus)) problems.push("mcpStatus differ from the expected fixture controls")
+    }
   }
   return problems
 }
@@ -538,6 +546,10 @@ export interface BoxdFixtureAttempt {
   readonly bin: unknown
   readonly argv: unknown
   readonly stdin?: unknown
+  /** The complete raw call exactly as supplied, including any extra top-level fields and commands. */
+  readonly rawCall: unknown
+  /** The complete raw command entry exactly as supplied, including unknown fields and non-object values. */
+  readonly raw: unknown
   ok: boolean
   error?: string | undefined
 }
@@ -696,7 +708,6 @@ const SNAPSHOT_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/
 const LABEL_KEY = /^[a-z0-9._/-]{1,63}$/
 const LABEL_VALUE = /^(?:[A-Za-z0-9._/@:][A-Za-z0-9._/@:-]{0,62})?$/
 const DURATION = /^\d+[smhd]$|^\d+h\d+m$/
-const SHA256 = /^[0-9a-f]{64}$/
 const SESSION = /^ses_[A-Za-z0-9_-]{1,80}$/
 const WORK_DIRECTORY = /^\/home\/boxd\/work\/[a-z][a-z0-9-]{0,24}$/
 const GUEST_FILE = /^\/home\/boxd\/[A-Za-z0-9_./-]+$/
@@ -972,17 +983,23 @@ function applyCommand(state: BoxdFixtureState, command: BoxdFixtureCommand): App
   }
 }
 
-function applyExecPrompt(state: BoxdFixtureState, cli: ParsedCli, stdin: string): AppliedCommand {
-  if (booleanFlag(cli, "--json")) fail("the fixture guest prompt exec takes no --json")
+const GUEST_PROMPT_COMMAND = "python3 /home/boxd/.boxd-plugin/guest.py"
+
+function execTarget(state: BoxdFixtureState, cli: ParsedCli): { readonly machine: BoxdFixtureState["machines"][number]; readonly text: string; readonly timeoutSeconds: number } {
   if (stringFlag(cli, "--timeout") === undefined) fail("machine exec needs --timeout")
-  optionalIntegerFlag(cli, "--timeout", 60, 1, 600)
+  if (booleanFlag(cli, "--json")) fail("the fixture exec only simulates the non-json run")
+  const timeoutSeconds = optionalIntegerFlag(cli, "--timeout", 60, 1, 600)
   const region = regionOf(cli, false) as BoxdFixtureRegion
   const [nameOrId] = expectPositionals(cli, 1)
   if (cli.rest === undefined || cli.rest.length !== 1) fail("machine exec needs one command after --")
+  const text = cli.rest[0]!
+  if (text.trim() === "") fail("machine exec needs a non-empty command")
   const machine = findMachine(state, region, nameOrId!)
-  if (machine.status !== "running") fail(`${machine.name} is ${machine.status}; the fixture prompt needs a running machine`)
-  const command = cli.rest[0]!
-  if (!/^python3 \/home\/boxd\/\.boxd-plugin\/guest\.py$/.test(command)) fail("the fixture guest exec needs python3 /home/boxd/.boxd-plugin/guest.py")
+  if (machine.status !== "running") fail(`${machine.name} is ${machine.status}; the fixture exec only runs on a running machine`)
+  return { machine, text, timeoutSeconds }
+}
+
+function applyExecPrompt(state: BoxdFixtureState, machine: BoxdFixtureState["machines"][number], stdin: string): AppliedCommand {
   let request: unknown
   try {
     request = JSON.parse(stdin)
@@ -993,10 +1010,10 @@ function applyExecPrompt(state: BoxdFixtureState, cli: ParsedCli, stdin: string)
   const allowed = new Set(["action", "helper", "directory", "sessionId", "title", "text", "delivery"])
   for (const key of Object.keys(request)) if (!allowed.has(key)) fail(`the fixture guest request has unknown field ${key}`)
   if (request["action"] !== "prompt") fail(`the fixture guest only simulates prompt, not ${String(request["action"])}`)
-  // guest.py main requires the helper digest for a change action, and action_prompt requires an explicit delivery and
-  // reports "started" when the session was idle, "queue"/"steer" only when it was already running.
-  if (typeof request["helper"] !== "string" || !SHA256.test(request["helper"])) {
-    fail("the fixture guest helper must be a 64-hex sha256")
+  // guest.py main requires the exact packaged helper digest for a change action, and action_prompt requires an explicit
+  // delivery and reports "started" when the session was idle, "queue"/"steer" only when it was already running.
+  if (request["helper"] !== BOXD_FIXTURE_HELPER_SHA256) {
+    fail("the fixture guest helper must be the exact packed guest.py sha256")
   }
   const workId = machine.name.startsWith("oc-") ? machine.name.slice("oc-".length) : ""
   if (typeof request["directory"] !== "string" || !WORK_DIRECTORY.test(request["directory"]) || request["directory"] !== `/home/boxd/work/${workId}`) {
@@ -1035,24 +1052,22 @@ function applyExecPrompt(state: BoxdFixtureState, cli: ParsedCli, stdin: string)
 }
 
 function applyExec(state: BoxdFixtureState, command: BoxdFixtureCommand, cli: ParsedCli): AppliedCommand {
-  if (command.stdin !== undefined) return applyExecPrompt(state, cli, command.stdin)
-  if (stringFlag(cli, "--timeout") === undefined) fail("machine exec needs --timeout")
-  if (booleanFlag(cli, "--json")) fail("the fixture exec only simulates the non-json run")
-  const region = regionOf(cli, false) as BoxdFixtureRegion
-  const [nameOrId] = expectPositionals(cli, 1)
-  if (cli.rest === undefined || cli.rest.length !== 1) fail("machine exec needs one command after --")
-  const text = cli.rest[0]!
-  if (text.trim() === "") fail("machine exec needs a non-empty command")
-  const timeoutSeconds = optionalIntegerFlag(cli, "--timeout", 60, 1, 600)
-  const machine = findMachine(state, region, nameOrId!)
-  if (machine.status !== "running") fail(`${machine.name} is ${machine.status}; the fixture exec only runs on a running machine`)
-  let entry = state.commands.find((item) => item.machine === machine.name)
+  const target = execTarget(state, cli)
+  if (target.text === GUEST_PROMPT_COMMAND) {
+    if (command.stdin === undefined) fail("the fixture guest helper exec needs its JSON request on stdin")
+    return applyExecPrompt(state, target.machine, command.stdin)
+  }
+  if (command.stdin !== undefined) fail("the fixture ordinary machine exec takes no stdin; the guest prompt needs the exact guest helper command")
+  if (/^python3 \/home\/boxd\/\.boxd-plugin\//.test(target.text)) {
+    fail(`the fixture guest exec must be exactly ${GUEST_PROMPT_COMMAND} with its JSON request on stdin`)
+  }
+  let entry = state.commands.find((item) => item.machine === target.machine.name)
   if (entry === undefined) {
-    entry = { machine: machine.name, runs: [] }
+    entry = { machine: target.machine.name, runs: [] }
     state.commands.push(entry)
   }
-  entry.runs.push({ command: text, timeoutSeconds })
-  return { verb: "machine exec", response: { stdout: "", stderr: "", code: 0, command: text, timeout: timeoutSeconds } }
+  entry.runs.push({ command: target.text, timeoutSeconds: target.timeoutSeconds })
+  return { verb: "machine exec", response: { stdout: "", stderr: "", code: 0, command: target.text, timeout: target.timeoutSeconds } }
 }
 
 const MUTATING_VERBS = new Set([
@@ -1189,6 +1204,8 @@ export async function callBoxdFixture(
       bin: rawBin,
       argv: Array.isArray(rawArgv) ? [...rawArgv] : rawArgv,
       ...(rawStdin === undefined ? {} : { stdin: rawStdin }),
+      rawCall,
+      raw: rawCommand,
       ok: false
     }
   })

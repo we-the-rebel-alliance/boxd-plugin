@@ -33,7 +33,6 @@ const argv = process.argv.slice(asOpencode ? 3 : 2)
 const spawnId = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 const spawnLog = `${statePath}.spawns.jsonl`
 const logLine = (value) => appendFileSync(spawnLog, `${JSON.stringify(value)}\n`)
-logLine({ phase: "start", id: spawnId, pid: process.pid, call: process.env.BOXD_PLUGIN_CALL ?? null, bin: asOpencode ? "opencode" : "boxd", argv, at: Date.now() })
 const ended = (code) => logLine({ phase: "end", id: spawnId, at: Date.now(), ...(typeof code === "number" ? { code } : {}) })
 process.on("exit", (code) => ended(code))
 for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, () => process.exit(143))
@@ -47,6 +46,12 @@ process.on("exit", () => {
   if (holdingLock) release(lock)
 })
 
+function writeState(current) {
+  const temp = `${statePath}.${process.pid}.tmp`
+  writeFileSync(temp, JSON.stringify(current, null, 1))
+  renameSync(temp, statePath)
+}
+
 /** Every change to the state happens under the lock (`fake-lock.mjs`), on a fresh read, and lands by rename. */
 function update(change) {
   acquire(lock)
@@ -54,9 +59,7 @@ function update(change) {
   try {
     const current = read()
     const result = change(current)
-    const temp = `${statePath}.${process.pid}.tmp`
-    writeFileSync(temp, JSON.stringify(current, null, 1))
-    renameSync(temp, statePath)
+    writeState(current)
     return result
   } finally {
     holdingLock = false
@@ -71,6 +74,23 @@ function fail(message, code = 1) {
   process.exit(code)
 }
 
+// Record the spawn start and, for a boxd command, its state-log line under one lock in the same order. Concurrent
+// plugin calls then have one deterministic command-log order equal to their spawn order, not a lock-acquisition race.
+const isHelp = !asOpencode && argv.length === 1 && argv[0] === "--help"
+acquire(lock)
+holdingLock = true
+try {
+  logLine({ phase: "start", id: spawnId, pid: process.pid, call: process.env.BOXD_PLUGIN_CALL ?? null, bin: asOpencode ? "opencode" : "boxd", argv, at: Date.now() })
+  if (!asOpencode && !isHelp) {
+    const current = read()
+    current.log.push(argv.join(" "))
+    writeState(current)
+  }
+} finally {
+  holdingLock = false
+  release(lock)
+}
+
 {
   const latency = read().latencyMs
   if (Array.isArray(latency)) sleep(latency[0] + Math.random() * Math.max(0, latency[1] - latency[0]))
@@ -82,7 +102,7 @@ if (asOpencode) {
 }
 
 // `boxd --help` reads nothing: it answers the laptop CLI's help, or the in-VM one's when the state says so.
-if (argv.length === 1 && argv[0] === "--help") {
+if (isHelp) {
   const state = read()
   process.stdout.write(
     state.inVm
@@ -91,8 +111,6 @@ if (argv.length === 1 && argv[0] === "--help") {
   )
   process.exit(0)
 }
-
-update((state) => { state.log.push(argv.join(" ")) })
 
 // ── Argv, as clap reads it ────────────────────────────────────────────────────────────────────────────────────────
 
@@ -468,38 +486,41 @@ function exec() {
     // The helper talks to its own localhost OpenCode; here that is the test's loopback fake.
     const input = readFileSync(0, "utf8")
     let request = input
+    let parsed
     try {
-      const parsed = JSON.parse(input)
-      // The helper action this exec asked for, logged beside its spawn, so a test can tell a prompt from a read.
-      if (parsed && typeof parsed === "object" && typeof parsed.action === "string") logLine({ phase: "action", id: spawnId, action: parsed.action })
-      if (parsed && typeof parsed === "object" && parsed.action && state.port) {
-        const slot = typeof parsed.slot === "string" ? parsed.slot : undefined
-        const port = slot ? (state.guestPorts?.[slot] ?? state.port) : state.port
-        // A guest action that talks to OpenCode counts as one look at the waking server; `health` reads /proc only.
-        const down =
-          parsed.action !== "health" &&
-          update((current) => {
-            const target = current.machines.find((item) => item.id === machine.id)
-            if (!target?.downPolls) return false
-            target.downPolls -= 1
-            return true
-          })
-        // A slot records this setup's port and then reaches its own server by it: a base on every later action would
-        // make a helper that forgot the slot still read the right server, which is what the slot tests must catch.
-        if (parsed.action !== "slots" && (slot === undefined || parsed.action === "setup")) {
-          request = JSON.stringify({ ...parsed, base: `http://127.0.0.1:${down ? 1 : port}` })
-        }
-        // The loopback server stands for one this helper already started with no declared variables.
-        if (parsed.action === "setup" && !down) {
-          const names = slot ? join(root, HOME, ".boxd-plugin", "slots", slot, "env.json") : join(root, HOME, ".boxd-plugin", "env.json")
-          if (!existsSync(names)) {
-            mkdirSync(dirname(names), { recursive: true, mode: 0o700 })
-            writeFileSync(names, "[]")
-          }
+      parsed = JSON.parse(input)
+    } catch {
+      // Not JSON: the helper answers that itself, and the spawn log still keeps the complete raw stdin below.
+    }
+    const action = parsed && typeof parsed === "object" && typeof parsed.action === "string" ? parsed.action : undefined
+    // The helper action and complete raw stdin are logged beside the spawn, so a test can tell a prompt from a read and
+    // inspect the exact helper digest, delivery and request payload (or malformed input) that reached the guest.
+    logLine({ phase: "action", id: spawnId, ...(action === undefined ? {} : { action }), stdin: input })
+    if (parsed && typeof parsed === "object" && parsed.action && state.port) {
+      const slot = typeof parsed.slot === "string" ? parsed.slot : undefined
+      const port = slot ? (state.guestPorts?.[slot] ?? state.port) : state.port
+      // A guest action that talks to OpenCode counts as one look at the waking server; `health` reads /proc only.
+      const down =
+        parsed.action !== "health" &&
+        update((current) => {
+          const target = current.machines.find((item) => item.id === machine.id)
+          if (!target?.downPolls) return false
+          target.downPolls -= 1
+          return true
+        })
+      // A slot records this setup's port and then reaches its own server by it: a base on every later action would
+      // make a helper that forgot the slot still read the right server, which is what the slot tests must catch.
+      if (parsed.action !== "slots" && (slot === undefined || parsed.action === "setup")) {
+        request = JSON.stringify({ ...parsed, base: `http://127.0.0.1:${down ? 1 : port}` })
+      }
+      // The loopback server stands for one this helper already started with no declared variables.
+      if (parsed.action === "setup" && !down) {
+        const names = slot ? join(root, HOME, ".boxd-plugin", "slots", slot, "env.json") : join(root, HOME, ".boxd-plugin", "env.json")
+        if (!existsSync(names)) {
+          mkdirSync(dirname(names), { recursive: true, mode: 0o700 })
+          writeFileSync(names, "[]")
         }
       }
-    } catch {
-      // Not JSON: the helper answers that itself.
     }
     result = spawnSync("python3", [join(root, helper[1]), ...(helper[2] ? ["--install"] : [])], { input: request, env, timeout: timeoutMs, encoding: "utf8", cwd: join(root, HOME) })
   } else {

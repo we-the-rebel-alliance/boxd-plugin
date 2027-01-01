@@ -2,9 +2,9 @@
 // Bun os.homedir() ignores a changed HOME, so the whole environment is replaced: HOME, OPENCODE_TEST_HOME, XDG_* and
 // TMPDIR point into a fresh temp root, nothing else is inherited (no parent OpenCode, provider key or proxy), and the
 // working directory moves there too, because the host also opens a location at it. The root is created inside the
-// supplied disposable TMPDIR (else HOME, else the system temp directory), never beside it, and is itself a git
-// repository: OpenCode looks for `.opencode` folders and project config upwards from a location, and stops at the
-// repository's root, so it never finds the agents or skills of whoever runs the test.
+// supplied disposable TMPDIR (or the sibling system temp directory when a runner supplies none), never beside it, and is
+// itself a git repository: OpenCode looks for `.opencode` folders and project config upwards from a location, and stops
+// at the repository's root, so it never finds the agents or skills of whoever runs the test.
 import { spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -32,7 +32,7 @@ function suppliedBase(candidates: readonly (string | undefined)[]): string {
   }
   return realpathSync(tmpdir())
 }
-const base = suppliedBase([process.env.TMPDIR, process.env.HOME])
+const base = suppliedBase([process.env.BOXD_HOST_BASE, process.env.TMPDIR])
 export const ROOT = realpathSync(mkdtempSync(join(base, "boxd-host-")))
 const init = spawnSync("git", ["init", "--quiet", ROOT], { encoding: "utf8" })
 if (init.status !== 0) throw new Error(`git init ${ROOT} failed: ${init.stderr}`)
@@ -48,6 +48,7 @@ Object.assign(process.env, {
   XDG_CACHE_HOME: join(home, ".cache"),
   XDG_STATE_HOME: join(home, ".local", "state"),
   TMPDIR: temp,
+  BOXD_HOST_BASE: base,
 })
 for (const dir of [home, temp]) mkdirSync(dir, { recursive: true })
 process.chdir(home)
